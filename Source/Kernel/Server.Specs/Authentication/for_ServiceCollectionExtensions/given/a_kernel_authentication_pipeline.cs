@@ -69,13 +69,14 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         Proxy = 21,
         ProxyWithBadBearer = 22,
         ProxyWithLeftoverCookie = 23,
-        UnreadableIdentityTicket = 24
+        UnreadableIdentityTicket = 24,
+        UnverifiedProxy = 25
     }
 
     protected async Task<Outcome> Call(Caller caller, string? route = null)
     {
         var external = caller is Caller.ExternalJwt or Caller.ForeignJwt or Caller.ExternalIdentityTicket;
-        var proxy = caller is Caller.Proxy or Caller.ProxyWithBadBearer or Caller.ProxyWithLeftoverCookie;
+        var proxy = caller is Caller.Proxy or Caller.ProxyWithBadBearer or Caller.ProxyWithLeftoverCookie or Caller.UnverifiedProxy;
         await using var app = await StartHost(external, proxy, caller);
         using var client = ClientFor(app);
         var path = route ?? (caller is Caller.NonAdministratorCookie or Caller.NonAdministratorToken ? AdministratorOperation : Operation);
@@ -92,9 +93,12 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
             request.Headers.Add("Cookie", ProxyLeftoverCookie(app.Services));
         }
 
-        if (caller is Caller.Proxy or Caller.ProxyWithBadBearer)
+        if (caller is Caller.Proxy or Caller.ProxyWithBadBearer or Caller.UnverifiedProxy)
         {
             request.Headers.Add("X-Forwarded-User", ProxyUser);
+        }
+        if (caller is Caller.Proxy or Caller.ProxyWithBadBearer)
+        {
             request.Headers.Add("X-Chronicle-Proxy-Secret", ProxySecret);
         }
 

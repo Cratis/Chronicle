@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Net.Http.Headers;
 using OpenIddict.Validation.AspNetCore;
 using User = Cratis.Chronicle.Storage.Security.User;
 
@@ -26,6 +27,8 @@ namespace Cratis.Chronicle.Server.Authentication;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    const string MultiScheme = "MultiScheme";
+
     /// <summary>
     /// Adds Chronicle authentication services.
     /// </summary>
@@ -128,17 +131,20 @@ public static class ServiceCollectionExtensions
         // Use a policy scheme that tries cookie first, then bearer token
         var authBuilder = services.AddAuthentication(options =>
         {
-            options.DefaultScheme = "MultiScheme";
+            options.DefaultScheme = MultiScheme;
             options.DefaultChallengeScheme = bearerScheme;
         })
-        .AddPolicyScheme("MultiScheme", "Cookie or Bearer", options =>
+        .AddPolicyScheme(MultiScheme, "Cookie or Bearer", options =>
         {
             options.ForwardDefaultSelector = context =>
             {
                 // Explicit bearer credentials take precedence over an ambient browser cookie.
-                if (context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                var authorization = context.Request.Headers.Authorization.ToString();
+                if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                 {
-                    return bearerScheme;
+                    return IdentityBearerTicket.Applies(context, authorization, MultiScheme)
+                        ? IdentityConstants.BearerScheme
+                        : bearerScheme;
                 }
 
                 // A trusted proxy's identity headers, on an HTTP request. The handler still checks that the peer is a
@@ -178,7 +184,8 @@ public static class ServiceCollectionExtensions
 
         if (authentication.Http.IsTrustedProxy)
         {
-            authBuilder.AddScheme<AuthenticationSchemeOptions, TrustedProxyAuthenticationHandler>(TrustedProxyAuthenticationHandler.SchemeName, null);
+            authBuilder.AddScheme<AuthenticationSchemeOptions, TrustedProxyAuthenticationHandler>(TrustedProxyAuthenticationHandler.SchemeName, options =>
+                options.ForwardChallenge = IdentityConstants.BearerScheme);
         }
 
         // Add cookie authentication for Identity API endpoints
@@ -190,17 +197,28 @@ public static class ServiceCollectionExtensions
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.ExpireTimeSpan = TimeSpan.FromDays(14);
             options.SlidingExpiration = true;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.TryAdd(HeaderNames.WWWAuthenticate, "Bearer");
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
         });
 
         // Add claims transformation to include Chronicle-specific claims
         services.AddScoped<IClaimsTransformation, ChronicleClaimsTransformation>();
 
         services.AddAuthorizationBuilder()
-            .AddAdministratorPolicies("MultiScheme", IdentityConstants.BearerScheme)
+            .AddAdministratorPolicies(MultiScheme)
 
             // Require authentication for all endpoints except those with [AllowAnonymous]
             // This applies zero-trust security across all gRPC services and HTTP endpoints
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder("MultiScheme", IdentityConstants.BearerScheme)
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(MultiScheme)
                 .RequireAuthenticatedUser()
                 .Build());
 

@@ -8,10 +8,12 @@ namespace Cratis.Chronicle.Server.Authentication.for_ServiceCollectionExtensions
 public class when_the_identity_ticket_reader_throws : given.a_kernel_authentication_pipeline
 {
     [Fact]
-    async Task should_refuse_the_ticket_as_unauthenticated()
+    async Task should_refuse_the_ticket_as_an_invalid_bearer()
     {
         var result = await Call(Caller.UnreadableIdentityTicket);
 
         result.Status.ShouldEqual(HttpStatusCode.Unauthorized);
+        result.HasLocation.ShouldBeFalse();
+        result.Challenges.StartsWith("Bearer error=\"invalid_token\",", StringComparison.Ordinal).ShouldBeTrue();
     }
 }
