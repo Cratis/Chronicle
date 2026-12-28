@@ -27,9 +27,9 @@ public partial class Sink
         var guarded = IsGuardedWrite(destination.Options.Mode, plan, destination.EventSequenceNumber);
 
         // A guarded run must return its own outcome before any later join or direct run can proceed.
-        // Immediate options also keep its null-parent repairs out of the bulk queue.
+        // Immediate options also keep it and its null-parent repairs out of the bulk queue.
         var options = guarded
-            ? destination.Options with { DrainedBatches = destination.Options.DrainedBatches ?? [] }
+            ? destination.Options with { DrainedBatches = destination.Options.DrainedBatches ?? [], Queues = false }
             : destination.Options;
         var context = new ChangesetWriteContext(destination.Key, destination.EventSequenceNumber, DirectWritesFor(options.TimeMode), childRemoved => RemoveChildFromAll(childRemoved, options.TimeMode));
         var currentPlan = plan;
