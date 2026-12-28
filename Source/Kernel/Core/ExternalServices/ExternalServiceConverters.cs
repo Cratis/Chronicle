@@ -162,7 +162,7 @@ public static class ExternalServiceConverters
             var (headers, missingHeader) = PreserveHeaders(operation.OperationHeaders, previousOperation.OperationHeaders, sameAddress);
             if (missingHeader is not null)
             {
-                return (writes.Operations, $"The value of header '{missingHeader}' on operation '{name}' must be given again when the address of the service changes.");
+                return (writes.Operations, $"The value of header '{missingHeader}' on operation '{name}' must be given again, because the address of the service changed or several stored headers share that name.");
             }
 
             operations.Add(name, operation with { Headers = headers });
@@ -176,19 +176,20 @@ public static class ExternalServiceConverters
         IReadOnlyDictionary<string, string> previous,
         bool sameAddress)
     {
-        var storedValues = previous.Where(_ => !string.IsNullOrEmpty(_.Value)).ToLookup(_ => _.Key, _ => _.Value, StringComparer.OrdinalIgnoreCase);
+        var stored = previous.ToLookup(_ => _.Key, _ => _.Value, StringComparer.OrdinalIgnoreCase);
         var updated = new Dictionary<string, string>();
         foreach (var (name, value) in headers)
         {
-            if (string.IsNullOrEmpty(value) && storedValues[name].FirstOrDefault() is { } stored)
-            {
-                if (!sameAddress) return (headers, name);
-                updated.Add(name, stored);
-            }
-            else
+            // An exact name wins, so headers that differ only in case keep their own values.
+            string[] candidates = previous.TryGetValue(name, out var exact) ? [exact] : [.. stored[name]];
+            if (!string.IsNullOrEmpty(value) || candidates.All(string.IsNullOrEmpty))
             {
                 updated.Add(name, value);
+                continue;
             }
+
+            if (!sameAddress || candidates.Length > 1) return (headers, name);
+            updated.Add(name, candidates[0]);
         }
 
         return (updated, null);

@@ -78,6 +78,39 @@ public class when_registering_operation_headers : given.stored_headers
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_keep_each_value_when_names_differ_only_in_case(bool batch)
+    {
+        _operationHeaders["X-Operation-Set"] = "synthetic-operation-other-case";
+
+        var result = await Register(batch, Definition("service", "https://example.com", new Dictionary<string, string>
+        {
+            ["x-operation-set"] = string.Empty,
+            ["X-Operation-Set"] = string.Empty
+        }));
+
+        result.IsSuccess.ShouldBeTrue();
+        var headers = _saved.Single().Endpoint.Writes!.Operations["upsert"].OperationHeaders;
+        headers["x-operation-set"].ShouldEqual("synthetic-operation-value");
+        headers["X-Operation-Set"].ShouldEqual("synthetic-operation-other-case");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_require_the_value_again_when_the_name_matches_several_stored_headers(bool batch)
+    {
+        _operationHeaders["X-Operation-Set"] = "synthetic-operation-other-case";
+
+        var result = await Register(batch, Definition("service", "https://example.com", new Dictionary<string, string> { ["X-OPERATION-SET"] = string.Empty }));
+
+        result.IsValid.ShouldBeFalse();
+        result.ValidationResults.Single().Message.ShouldContain("X-OPERATION-SET");
+        _saved.ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData("service")]
     [InlineData("another-service")]
     public async Task should_allow_blank_headers_without_a_stored_value(string id)

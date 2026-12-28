@@ -118,7 +118,7 @@ Custom header values are write-only: configure them when registering an HTTP ser
 
 This filtering applies when a definition is read, including definitions stored before the upgrade; no migration or replay is needed. HTTP delivery still uses the configured values. For service-level headers, registration remains a full replacement, not a header patch: do not re-register a query result as configuration, since redacted values cannot restore the originals. Workbench header editing is not available in this version.
 
-Queries return operation header names and whether each value is set, but not the values. Leaving an operation header blank at registration keeps its stored value when the endpoint type, scheme, host, and port are unchanged; otherwise, supply any previously set value again.
+Queries return operation header names and whether each value is set, but not the values. Leaving an operation header blank at registration keeps its stored value when the endpoint type, scheme, host, and port are unchanged; otherwise, supply any previously set value again. Only an empty value keeps the stored one; whitespace counts as a new value. Under a new operation name, supply every header value again.
 
 An older Kernel still returns legacy header values until upgraded. Upgrade every Kernel serving queries to protect list and observable responses during a rolling deployment.
 
