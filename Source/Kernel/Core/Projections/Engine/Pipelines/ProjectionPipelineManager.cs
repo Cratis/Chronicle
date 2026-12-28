@@ -366,13 +366,11 @@ public partial class ProjectionPipelineManager(
         lock (_registryGate) return CheckPublication(key, observation, projection, isCurrent);
     }
 
-    ProjectionPipelineBinding? CheckPublication(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent, bool publishing = false)
+    ProjectionPipelineBinding? CheckPublication(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent)
     {
         if (isCurrent?.Invoke() == false) throw new ProjectionPipelineAcquisitionSuperseded();
-        var superseded = observation.ClearRevision != _clearRevision || observation.Revision != observation.Publication.Revision;
-        // After a cache miss, a binding at the same revision is a swept session owner that reattached, not a new publication.
-        if ((!publishing || superseded) && _pipelines.TryGetValue(key, out var current) && current.IsFor(projection)) return current;
-        if (superseded)
+        if (_pipelines.TryGetValue(key, out var current) && current.IsFor(projection)) return current;
+        if (WasReplaced(observation))
         {
             throw new ProjectionPipelineAcquisitionSuperseded();
         }
@@ -384,7 +382,9 @@ public partial class ProjectionPipelineManager(
     {
         lock (_registryGate)
         {
-            if (CheckPublication(key, observation, projection, isCurrent, publishing: true) is { } winner) return winner;
+            var winner = CheckPublication(key, observation, projection, isCurrent);
+            // After the cache miss, a binding at the same revision can only be a swept owner that reattached.
+            if (winner is not null && WasReplaced(observation)) return winner;
             if (_pipelines.TryGetValue(key, out var previous))
             {
                 previous.Pipeline.ClearPreparedPage();
@@ -403,9 +403,12 @@ public partial class ProjectionPipelineManager(
         }
     }
 
+    bool WasReplaced(BuildObservation observation) =>
+        observation.ClearRevision != _clearRevision || observation.Revision != observation.Publication.Revision;
+
     bool WasInvalidated(BuildObservation published)
     {
-        lock (_registryGate) return published.ClearRevision != _clearRevision || published.Revision != published.Publication.Revision;
+        lock (_registryGate) return WasReplaced(published);
     }
 
     void Rebind(string key, ProjectionPipelineBinding binding, BuildObservation published)
