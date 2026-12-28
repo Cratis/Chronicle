@@ -37,6 +37,11 @@ internal sealed class StagedWrite(IDictionary<object, ExpandoObject> published)
     internal bool IsSuperseded { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the write includes a direct change to the keyed row.
+    /// </summary>
+    internal bool WroteDirect { get; set; }
+
+    /// <summary>
     /// Gets the keys of every row the write can see: the published rows followed by the rows only staged so far.
     /// </summary>
     /// <returns>A snapshot of the keys.</returns>

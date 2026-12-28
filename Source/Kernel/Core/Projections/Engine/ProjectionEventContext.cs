@@ -157,6 +157,11 @@ public record ProjectionEventContext(
     internal EventSequenceNumber? RefusedBy { get; init; }
 
     /// <summary>
+    /// Gets whether parking should treat this retry as replayed without changing the event used by the projection.
+    /// </summary>
+    internal bool IsReplayRetry { get; init; }
+
+    /// <summary>
     /// Gets the dispatch that gives the event to the subscriptions of a projection.
     /// </summary>
     internal ProjectionDispatch Dispatch { get; } = new();

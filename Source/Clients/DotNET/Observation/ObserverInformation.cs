@@ -26,6 +26,11 @@ public record ObserverInformation(
     ulong HandledEventCount)
 {
     /// <summary>
+    /// Gets whether a replay has been requested but has no job yet.
+    /// </summary>
+    public bool IsReplayWaiting { get; init; }
+
+    /// <summary>
     /// Gets the UTC time the observer last entered its current running state (for example, "disconnected since"); null when unknown.
     /// </summary>
     public DateTimeOffset? RunningStateChangedAt { get; init; }

@@ -662,10 +662,17 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                var retryPipeline = _pipeline as ProjectionPipeline;
-                var pipelineContext = handledContext = retryPipeline is not null && delivery.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position }
-                    ? await retryPipeline.HandleRetry(eventToHandle, position)
-                    : await _pipeline.Handle(eventToHandle);
+                // A replay retry carries its epoch even on the legacy path with no retry origin. The retry of a single
+                // partition replay stops at ReplayUpTo. The retry of a whole-observer replay has no limit, so newer events it reads
+                // count as replayed too: they park nothing, and the next live event does.
+                var isReplayRetry = delivery.Context.ReplayEpoch is not null && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
+                var projectionPipeline = _pipeline as ProjectionPipeline;
+                var pipelineContext = handledContext = (projectionPipeline, delivery.Context) switch
+                {
+                    ({ } replayRetry, _) when isReplayRetry => await replayRetry.HandleReplayRetry(eventToHandle),
+                    ({ } retry, { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position }) => await retry.HandleRetry(eventToHandle, position),
+                    _ => await _pipeline.Handle(eventToHandle)
+                };
                 if (pipelineContext.RefusedBy is { } storedPosition)
                 {
                     var refusal = ObserverSubscriberResult.Failed(

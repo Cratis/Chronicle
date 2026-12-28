@@ -178,6 +178,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Released a refused replay without starting a replay job: {Reason}")]
     internal static partial void ReleasedRefusedReplayStart(this ILogger<Observer> logger, Exception? exception, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Starting the requested replay was refused and the replay is still waiting: {Reason}")]
+    internal static partial void WaitingReplayStartRefused(this ILogger<Observer> logger, Exception? exception, string reason);
+
     [LoggerMessage(LogLevel.Debug, "Skipping partition catch-up because observer is replaying")]
     internal static partial void SkippingPartitionCatchUpBecauseObserverIsReplaying(this ILogger<Observer> logger);
 
@@ -332,6 +335,12 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is no longer connected. Dropping its registration.")]
     internal static partial void SupersededClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
+
+    [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is connected but no longer observes. Dropping its registration.")]
+    internal static partial void SupersededClientStoppedObserving(this ILogger<Observer> logger, ConnectionId connectionId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not ask whether the client {ConnectionId} still observes. It is taken to observe.")]
+    internal static partial void AskingWhetherClientStoppedObservingFailed(this ILogger<Observer> logger, Exception exception, ConnectionId connectionId);
 
     [LoggerMessage(LogLevel.Debug, "Client {ConnectionId} disconnected; subscribed to {SubscribedConnectionIds}: {Outcome}")]
     internal static partial void ClientDisconnectedFromObserver(this ILogger<Observer> logger, ConnectionId connectionId, string subscribedConnectionIds, string outcome);
@@ -552,6 +561,21 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Could not replay the observer in the rehearsal or branch {Name} after it was replayed in production")]
     internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, BranchName name);
+
+    [LoggerMessage(LogLevel.Warning, "The observer refused to replay in {Scoped} after it was replayed in production")]
+    internal static partial void ReplayRefusedInRehearsalOrBranch(this ILogger<Observer> logger, EventStoreNamespaceName scoped);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused: the observer is removed, retired, not replayable or not a projection or reducer that could wait")]
+    internal static partial void RequestedReplayRefused(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused, as replaying this observer is not supported")]
+    internal static partial void RequestedReplayNotSupported(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is stored and waits to start (subscribed: {Subscribed}, quarantined: {Quarantined})")]
+    internal static partial void RequestedReplayIsWaiting(this ILogger<Observer> logger, bool subscribed, bool quarantined);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: it could not be stored")]
+    internal static partial void RequestedReplayWasNotStored(this ILogger<Observer> logger, ObserverId observerId);
 }
 
 internal static class ObserverScopes

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -52,6 +53,31 @@ public record ObserverJobScope(ClaimHolderKind Holder, Key? Partition)
         var scope = Of(request);
         return request.OwnershipEpoch is ulong epoch && scope.IsClaimed && scope.EpochIn(state)?.Value != epoch;
     }
+
+    /// <summary>
+    /// Gets whether a replay of the whole observer that was requested earlier is still without a job.
+    /// </summary>
+    /// <param name="state">The <see cref="ObserverState"/> holding the persisted claims.</param>
+    /// <returns>True while the replay is waiting for its job; false otherwise.</returns>
+    /// <remarks>
+    /// Such a replay is stored as a claim that names no job by <see cref="JobId.NotSet"/>. The claim keeps doing so until its
+    /// job is known, so a server lost while the job is starting leaves the replay waiting.
+    /// </remarks>
+    public static bool HasRequestedReplayWaiting(ObserverState state) =>
+        state.IsReplaying &&
+        state.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverReplay } claim &&
+        claim.Job == JobId.NotSet;
+
+    /// <summary>
+    /// Gets whether a job replays the whole observer, but was not started for the requested replay that is waiting.
+    /// </summary>
+    /// <param name="request">The <see cref="IObserverJobRequest"/> of the job.</param>
+    /// <param name="state">The <see cref="ObserverState"/> holding the persisted claims.</param>
+    /// <returns>True when running the job would skip events the requested replay has to replay; false otherwise.</returns>
+    public static bool PredatesRequestedReplay(IObserverJobRequest request, ObserverState state) =>
+        request is ReplayObserverRequest &&
+        HasRequestedReplayWaiting(state) &&
+        request.OwnershipEpoch != state.ObserverWideClaim!.Epoch.Value;
 
     /// <summary>
     /// Gets the epoch of the claim this scope holds in persisted observer state.
