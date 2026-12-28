@@ -81,14 +81,15 @@ public class an_observer_with_an_unfinished_replay : an_observer_ending_a_replay
     /// </summary>
     /// <param name="lastHandled">The last event the job handled.</param>
     /// <param name="handledAllEvents">Whether the job reached its end.</param>
+    /// <param name="replayedEventTypes">The event types the job reports that it replayed.</param>
     /// <returns>Awaitable task.</returns>
-    protected async Task LastContinuedReplayEnds(EventSequenceNumber lastHandled, bool handledAllEvents = false)
+    protected async Task LastContinuedReplayEnds(EventSequenceNumber lastHandled, bool handledAllEvents = false, params EventType[] replayedEventTypes)
     {
         var (job, request) = _continued[^1];
         _storedJobs[job].Status = handledAllEvents ? JobStatus.CompletedSuccessfully : JobStatus.CompletedWithFailures;
         _storedJobs[job].HandledAllEvents = handledAllEvents;
         _storedJobs[job].LastHandledEventSequenceNumber = lastHandled;
-        await _observer.PartitionReplayed(request.Key, lastHandled, handledAllEvents ? request.ToSequenceNumber : EventSequenceNumber.Unavailable, [], request.OwnershipEpoch, job);
+        await _observer.PartitionReplayed(request.Key, lastHandled, handledAllEvents ? request.ToSequenceNumber : EventSequenceNumber.Unavailable, replayedEventTypes, request.OwnershipEpoch, job);
         await RunTimers();
     }
 

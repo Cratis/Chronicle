@@ -15,7 +15,7 @@ public class and_one_partition_has_failed : given.an_observer_with_an_unfinished
     void Establish()
     {
         _storedJobs[_replayJob].IncompletePartitions!.Add(new(_failed, 9UL, 0UL));
-        _failedPartitionsState.RegisterAttempt(_failed, 10UL, ["boom"], string.Empty);
+        _failedPartitionsState.RegisterAttempt(_failed, 10UL, ["boom"], string.Empty).ReplayEpoch = new(_replayJob.Value);
     }
 
     async Task Because()

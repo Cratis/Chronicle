@@ -131,6 +131,22 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Checks whether the retry of a failed partition delivers everything a replay left unread in it.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="replays">The replay job that left the events unread, and the job that continued it.</param>
+    /// <returns>True when one of the jobs recorded the failure.</returns>
+    /// <remarks>
+    /// A replay stops at the event it fails on, and recording that failure never moves the start of the retry past it. A
+    /// failure from before the replay can start after unread events; a replay that gets past it settles it.
+    /// </remarks>
+    bool IsRetriedForReplay(Key partition, params JobId?[] replays) =>
+        Failures.TryGet(partition, out var failure) &&
+        failure.ReplayEpoch is { } epoch &&
+        RetryStartOf(failure).IsActualValue &&
+        replays.Any(replay => replay is not null && replay.Value == epoch.Value);
+
+    /// <summary>
     /// Moves the cursor behind an unfinished replay and holds the partitions it left unread. The caller stores both in one write.
     /// </summary>
     /// <param name="jobId">The replay job.</param>
@@ -139,9 +155,8 @@ public partial class Observer
     {
         var end = replay.ReplayEndSequenceNumber;
 
-        // The retry of a failed partition owns what is left of it.
         var unread = replay.IncompletePartitions!
-            .Where(_ => !Failures.IsFailed(_.Partition))
+            .Where(_ => !IsRetriedForReplay(_.Partition, jobId))
             .Select(_ => (_.Partition, From: FirstUnreadEventOf(_)))
             .Where(_ => _.From <= end)
             .DistinctBy(_ => _.Partition)
@@ -184,7 +199,7 @@ public partial class Observer
     async Task<EventSequenceNumber?> FindUnreadPartOfContinuedReplay(PartitionClaim claim, JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber)
     {
         var job = await ReadReplayJob(jobId);
-        return job?.HandledAllEvents is true || Failures.IsFailed(claim.Partition)
+        return job?.HandledAllEvents is true || IsRetriedForReplay(claim.Partition, claim.Job!, jobId)
             ? null
             : FirstUnreadEventAfter(lastHandledEventSequenceNumber, claim.ResumePosition);
     }
@@ -288,12 +303,6 @@ public partial class Observer
         try
         {
             if (!IsCurrentContinuedReplay(claim)) return false;
-            if (Failures.TryGet(partition, out var failure))
-            {
-                await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure);
-                return false;
-            }
-
             if (job?.WasEverPrepared() is true)
             {
                 var ended = await ReadReplayJob(job.Id);
@@ -308,6 +317,12 @@ public partial class Observer
                     var next = await NextAfterCheckpoint(job.Id, ended);
                     if (next > claim.ResumePosition) claim = claim with { ResumePosition = next };
                 }
+            }
+
+            if (IsRetriedForReplay(partition, claim.Job!, job?.Id) && IsCurrentContinuedReplay(claim) && Failures.TryGet(partition, out var failure))
+            {
+                await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure);
+                return false;
             }
 
             if (!origins.TryGetValue(claim.Job!, out var origin))
