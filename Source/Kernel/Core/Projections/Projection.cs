@@ -217,6 +217,31 @@ public class Projection(
         return [.. sink.ReadModels.Where(readModel => ProjectionInitialization.IsChildOnly(projection) || !ReadModelInitialization.IsUninitialized(readModel.State)).Select(readModel => WithIdentifier(readModel, identifierPropertyName))];
     }
 
+    static SingleReadModelProjectionState ApplySingleReadModelChanges(EngineProjection projection, ProjectionEventContext context, SingleReadModelProjectionState state, string identifierPropertyName)
+    {
+        var changeset = context.Changeset;
+        if (changeset.HasBeenRemoved())
+        {
+            return SingleReadModelProjectionState.Empty;
+        }
+
+        if (!ShouldMaterializeReadModel(state.Exists, context.Key, [.. changeset.Changes], CreatesInstance(projection, context)))
+        {
+            return state;
+        }
+
+        var model = InMemoryChanges.Apply(context.Key, changeset.Changes, state.Model);
+        if (context.Key is not FlatCompositeKey)
+        {
+            ((IDictionary<string, object?>)model)[identifierPropertyName] = context.Key.Value.ToString();
+        }
+
+        ReadModelSubjects.TrackChanges(model, changeset.Changes, context.Event);
+        var isInitialized = state.IsInitialized || CreatesInstance(projection, context) ||
+            ProjectionInitialization.CanInitializeFromChildren(projection, context);
+        return new(model, true, isInitialized);
+    }
+
     static bool SuppressesDirectRootUpdate(Change[] changes) =>
         changes.OfType<Joined>().Any(joined => joined.ArrayIndexers.IsEmpty) &&
         !changes.OfType<Joined>().Any(joined => joined.HasKeyedFrom) &&
@@ -456,31 +481,6 @@ public class Projection(
         }
 
         return result;
-    }
-
-    static SingleReadModelProjectionState ApplySingleReadModelChanges(EngineProjection projection, ProjectionEventContext context, SingleReadModelProjectionState state, string identifierPropertyName)
-    {
-        var changeset = context.Changeset;
-        if (changeset.HasBeenRemoved())
-        {
-            return SingleReadModelProjectionState.Empty;
-        }
-
-        if (!ShouldMaterializeReadModel(state.Exists, context.Key, [.. changeset.Changes], CreatesInstance(projection, context)))
-        {
-            return state;
-        }
-
-        var model = InMemoryChanges.Apply(context.Key, changeset.Changes, state.Model);
-        if (context.Key is not FlatCompositeKey)
-        {
-            ((IDictionary<string, object?>)model)[identifierPropertyName] = context.Key.Value.ToString();
-        }
-
-        ReadModelSubjects.TrackChanges(model, changeset.Changes, context.Event);
-        var isInitialized = state.IsInitialized || CreatesInstance(projection, context) ||
-            ProjectionInitialization.CanInitializeFromChildren(projection, context);
-        return new(model, true, isInitialized);
     }
 
     async Task<IEnumerable<ExpandoObject>> Project(EventStoreNamespaceName eventStoreNamespace, IEnumerable<AppendedEvent> events)

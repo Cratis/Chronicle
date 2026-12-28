@@ -1012,11 +1012,13 @@ public class ProjectionObserverSubscriber(
         }
     }
 
-    bool MatchesExpectedReadModel(ProjectionPipelineBinding binding) =>
-        ReadModels.ReadModelDefinitions.AreEqual(binding.ReadModel,
-            announcedReadModels is not null && announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced)
-                ? announced
-                : _binding?.ReadModel);
+    bool MatchesExpectedReadModel(ProjectionPipelineBinding binding)
+    {
+        var expected = announcedReadModels is not null && announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced)
+            ? announced
+            : _binding?.ReadModel;
+        return expected is not null && ReadModels.ReadModelDefinitions.AreEqual(binding.ReadModel, expected);
+    }
 
     bool MatchesRegistration(EngineProjection projection) =>
         (!engineProjectionsManager.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out var fingerprint) ||
