@@ -28,10 +28,11 @@ public class and_an_unbounded_replay_partition_retry_meets_a_newer_stored_positi
     async Task Because()
     {
         var performed = await _jobStep.InvokePerformStep(_stateStorage.State);
-        _completedAt = performed.TryGetResult(out var stepResult) &&
-            stepResult!.TryGetFullResult<HandleEventsForPartitionResult>(out var result, out _, new JsonSerializerOptions())
-            ? result!.LastHandledEventSequenceNumber
-            : null;
+        if (performed.TryGetResult(out var stepResult) &&
+            stepResult!.TryGetFullResult<HandleEventsForPartitionResult>(out var result, out _, new JsonSerializerOptions()))
+        {
+            _completedAt = result!.LastHandledEventSequenceNumber;
+        }
     }
 
     [Fact] Task should_deliver_without_a_retry_position() => _reducerDelivery.Received(1).OnNext(
