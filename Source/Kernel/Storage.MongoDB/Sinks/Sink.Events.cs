@@ -162,7 +162,7 @@ public partial class Sink
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A failure is handed out again at most once. It is dropped when its partition has been retried since, as that retry started
+    /// Each return makes the failure available for the next report. It is dropped when its partition has been retried, as that retry started
     /// at or before the failed event. The observer can return it after the window was replaced, for <see cref="FailureReturnTimeout"/>.
     /// </remarks>
     public void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures)
@@ -617,7 +617,6 @@ public partial class Sink
     /// <param name="isFromReplay">Whether the write that failed belonged to a replay.</param>
     sealed class EventFailure(FailedPartition partition, bool isFromReplay)
     {
-        bool _wasReturned;
         bool _isWaitingToBeTaken;
         long _takenAt;
 
@@ -658,20 +657,15 @@ public partial class Sink
         /// </summary>
         /// <param name="timeout">How long a reporter can hold it.</param>
         /// <returns>True if the failure can still be returned.</returns>
-        public bool CanBeReturned(TimeSpan timeout) => HasBeenTaken && !_wasReturned && Stopwatch.GetElapsedTime(_takenAt) < timeout;
+        public bool CanBeReturned(TimeSpan timeout) => HasBeenTaken && Stopwatch.GetElapsedTime(_takenAt) < timeout;
 
         /// <summary>Leaves the failure for a later drain when its event is disposed without ending.</summary>
         public void LeaveUntaken() => _isWaitingToBeTaken = true;
 
         /// <summary>
-        /// Keeps the failure to hand it out again. Only the first return counts, so a failure nobody accepts does not go round for ever.
+        /// Keeps the failure to hand it out on a later report.
         /// </summary>
-        public void Return()
-        {
-            if (_wasReturned) return;
-            _wasReturned = true;
-            _isWaitingToBeTaken = true;
-        }
+        public void Return() => _isWaitingToBeTaken = true;
 
         /// <summary>
         /// Takes the returned failure.
