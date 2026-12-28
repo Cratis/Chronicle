@@ -336,11 +336,19 @@ public sealed class ClientReducerSubscription(
         }
     }
 
+    // State a reducer keeps in an external service that cannot be replayed makes its observer non-replayable.
+    async Task<bool> IsReplayable(ReducerDefinition definition)
+    {
+        var readModel = await storage.GetEventStore(observerKey.EventStore).ReadModels.FindOrDefault(definition.ReadModel);
+        return readModel?.Sink.ExternalService?.IsReplayable ?? true;
+    }
+
     async Task SubscribeToObserver(ReducerKey key, ReducerDefinition definition)
     {
         _observer = grainFactory.GetGrain<IObserver>(new ObserverKey(key.ReducerId, key.EventStore, key.Namespace, key.EventSequenceId));
         var owner = await FindConnectionOwnerSettling() ?? throw new ClientIsNotConnected(observerKey.ConnectionId);
         var connectedClient = await owner.GetConnectedClient(observerKey.ConnectionId);
+        var isReplayable = await IsReplayable(definition);
 
         try
         {
@@ -353,6 +361,7 @@ public sealed class ClientReducerSubscription(
                     localSiloDetails.SiloAddress,
                     definition.GenerationDelivery,
                     connectedClient,
+                    isReplayable,
                     filters: definition.Filters);
             }
             else if (definition.GenerationDelivery == Concepts.Observation.EventGenerationDelivery.Pinned)
@@ -363,6 +372,7 @@ public sealed class ClientReducerSubscription(
                     localSiloDetails.SiloAddress,
                     definition.GenerationDelivery,
                     connectedClient,
+                    isReplayable,
                     filters: definition.Filters);
             }
             else if (deliversPages)
@@ -372,6 +382,7 @@ public sealed class ClientReducerSubscription(
                     definition.EventTypes.Select(_ => _.EventType).ToArray(),
                     localSiloDetails.SiloAddress,
                     connectedClient,
+                    isReplayable,
                     filters: definition.Filters);
             }
             else
@@ -381,6 +392,7 @@ public sealed class ClientReducerSubscription(
                     definition.EventTypes.Select(_ => _.EventType).ToArray(),
                     localSiloDetails.SiloAddress,
                     connectedClient,
+                    isReplayable,
                     filters: definition.Filters);
             }
 

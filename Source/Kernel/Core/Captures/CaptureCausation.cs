@@ -52,21 +52,40 @@ public static class CaptureCausation
     /// <summary>
     /// The <see cref="CausationType"/> for events ingested by a capture.
     /// </summary>
+    /// <summary>
+    /// The key of the property naming the external service a polled capture read from.
+    /// </summary>
+    public const string ExternalService = "externalService";
+
+    /// <summary>
+    /// The key of the property naming the route a polled capture read.
+    /// </summary>
+    public const string Route = "route";
+
     public static readonly CausationType Type = new("capture");
 
     /// <summary>
     /// Create the <see cref="Causation"/> for events ingested by a capture.
     /// </summary>
     /// <param name="capture">The <see cref="Capture"/> that ingested the events.</param>
+    /// <param name="source">The <see cref="SourceDefinition"/> the capture polled; an API source names its external service and route in the causation.</param>
     /// <returns>The <see cref="Causation"/>.</returns>
-    public static Causation For(Capture capture) => new(
-        DateTimeOffset.UtcNow,
-        Type,
-        new Dictionary<string, string>
+    public static Causation For(Capture capture, SourceDefinition? source = null)
+    {
+        var properties = new Dictionary<string, string>
         {
             [CaptureId] = capture.Id.ToString(),
             [CaptureName] = capture.Name
-        });
+        };
+
+        if (source is { Type: SourceType.Api, Api: { Length: > 0 } api })
+        {
+            properties[ExternalService] = api;
+            properties[Route] = source.Route ?? string.Empty;
+        }
+
+        return new(DateTimeOffset.UtcNow, Type, properties);
+    }
 
     /// <summary>
     /// Create the <see cref="Causation"/> for private events a capture appended in response to an incoming event.

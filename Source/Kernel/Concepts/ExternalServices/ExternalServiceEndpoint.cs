@@ -18,7 +18,8 @@ public record ExternalServiceEndpoint(
     ExternalServiceEndpointType Type,
     HttpEndpointConfiguration? Http = default,
     DatabaseEndpointConfiguration? Database = default,
-    GrpcSchema? Schema = default)
+    GrpcSchema? Schema = default,
+    ExternalServiceWrites? Writes = default)
 {
     /// <summary>
     /// Gets a value indicating whether the endpoint is a database endpoint.

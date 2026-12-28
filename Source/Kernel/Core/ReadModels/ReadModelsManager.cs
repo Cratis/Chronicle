@@ -13,6 +13,7 @@ using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
+using Cratis.Chronicle.Sinks;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -96,6 +97,7 @@ public class ReadModelsManager(
             using (RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Validating))
             {
                 incoming = PrepareDefinitions(definitions);
+                await EnsureExternalServiceSinks(incoming);
                 ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced(incoming, State.ReadModels, allowContainerChange: false));
             }
 
@@ -119,6 +121,7 @@ public class ReadModelsManager(
     {
         definition.Sink.EnsureReadModelSupported();
         definition = RefinedAgainstStored(WithResolvedSink(definition));
+        await EnsureExternalServiceSinks([definition]);
         EnsureSinglePublisher([definition]);
         ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
@@ -136,6 +139,28 @@ public class ReadModelsManager(
     static bool SameSink(SinkDefinition first, SinkDefinition second) =>
         string.Equals(first.Type.Value, second.Type.Value, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(first.Name.Value.Trim(), second.Name.Value.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Refuses a read model whose external-service sink cannot store it, so the failure is at registration and not on the first write.
+    /// </summary>
+    /// <param name="definitions">The definitions being registered.</param>
+    /// <returns>The task.</returns>
+    /// <exception cref="ExternalServiceSinkRefused">Thrown when the external service cannot store a read model.</exception>
+    async Task EnsureExternalServiceSinks(IEnumerable<ReadModelDefinition> definitions)
+    {
+        var external = definitions.Where(_ => _.Sink.ExternalService is not null).ToArray();
+        if (external.Length == 0) return;
+
+        var services = await storage.GetEventStore(this.GetPrimaryKeyString()).ExternalServices.GetAll();
+        foreach (var definition in external)
+        {
+            ExternalServiceSinkValidator.EnsureDeclaration(definition);
+            var name = definition.Sink.ExternalService!.Service;
+            var service = services.FirstOrDefault(_ => _.Name == name)
+                ?? throw new ExternalServiceSinkRefused(definition.Identifier.Value, $"there is no external service named '{name}'.");
+            ExternalServiceSinkValidator.EnsureAgainst(definition, service);
+        }
+    }
 
     ReadModelDefinition[] PrepareDefinitions(IEnumerable<ReadModelDefinition> definitions)
     {
