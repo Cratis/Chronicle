@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reactive.Linq;
 using System.Text;
 using Cratis.Chronicle.Contracts.Commands;
@@ -126,9 +127,18 @@ public sealed class EventImport(
                 })).EnsureSuccess();
                 _completed = true;
 
-                result = status.Error is null && _options.WaitForCommit
-                    ? await WaitForCommit(cancellationToken)
-                    : await Read() ?? new ImportResult { ImportId = ImportId, State = (ImportState)status.State, FailureReason = status.Error };
+                if (status.Error is not null)
+                {
+                    result = ToResult(await Read(), status);
+                }
+                else if (_options.WaitForCommit)
+                {
+                    result = await WaitForCommit(cancellationToken);
+                }
+                else
+                {
+                    result = ToResult(ThrowIfNotPermitted(await Read()), status);
+                }
             },
             cancellationToken);
         return result!;
@@ -150,7 +160,7 @@ public sealed class EventImport(
         await Task.WhenAll(Sends()).ContinueWith(_ => { }, TaskScheduler.Default).WaitAsync(cancellationToken);
         var status = (await _service.AbandonImport(new() { EventStore = _eventStore, Namespace = _namespace, ImportId = ImportId.Value })).EnsureSuccess();
         _completed = true;
-        return await Read() ?? new ImportResult { ImportId = ImportId, State = (ImportState)status.State, FailureReason = status.Error };
+        return ToResult(await Read(), status);
     }
 
     /// <inheritdoc/>
@@ -165,6 +175,15 @@ public sealed class EventImport(
         _addLock.Dispose();
         _inFlight.Dispose();
         _abandoning.Dispose();
+    }
+
+    // A response with no data has a default payload with an empty import ID.
+    static bool Exists([NotNullWhen(true)] ImportProgressResponse? progress) => progress is not null && progress.ImportId != Guid.Empty;
+
+    static QueryResult<ImportProgressResponse?> ThrowIfNotPermitted(QueryResult<ImportProgressResponse?> read)
+    {
+        if (!read.IsAuthorized) read.EnsureSuccess();
+        return read;
     }
 
     static bool IsTerminal(ImportState state) => state is ImportState.Completed or ImportState.Failed or ImportState.Abandoned;
@@ -333,15 +352,36 @@ public sealed class EventImport(
     {
         while (true)
         {
-            var result = await Read();
-            if (result is not null && IsTerminal(result.State)) return result;
+            var read = ThrowIfNotPermitted(await Read());
+
+            // The kernel may still be committing the import when it refuses the read for any other reason, so ask again.
+            if (read.IsSuccess)
+            {
+                if (!Exists(read.Data))
+                {
+                    // The kernel only removes an import that ended without starting its commit.
+                    return new() { ImportId = ImportId, State = ImportState.Failed, FailureReason = $"Import '{ImportId}' does not exist." };
+                }
+
+                var result = read.Data.ToResult();
+                if (IsTerminal(result.State)) return result;
+            }
+
             await Task.Delay(_pollInterval, cancellationToken);
         }
     }
 
-    async Task<ImportResult?> Read()
-    {
-        var progress = await _service.GetImport(new() { EventStore = _eventStore, Namespace = _namespace, ImportId = ImportId.Value });
-        return progress.Data?.ToResult();
-    }
+    Task<QueryResult<ImportProgressResponse?>> Read() =>
+        _service.GetImport(new() { EventStore = _eventStore, Namespace = _namespace, ImportId = ImportId.Value });
+
+    /// <summary>
+    /// Converts what the kernel holds for the import to a result, or its answer to the command when it could not be read.
+    /// </summary>
+    /// <param name="read">The outcome of reading the import.</param>
+    /// <param name="status">What the kernel answered the command with.</param>
+    /// <returns>The <see cref="ImportResult"/>.</returns>
+    ImportResult ToResult(QueryResult<ImportProgressResponse?> read, AbandonImportResponse status) =>
+        read.IsSuccess && Exists(read.Data)
+            ? read.Data.ToResult()
+            : new() { ImportId = ImportId, State = (ImportState)status.State, FailureReason = status.Error };
 }

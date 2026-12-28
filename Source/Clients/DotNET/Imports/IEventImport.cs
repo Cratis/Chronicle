@@ -56,6 +56,11 @@ public interface IEventImport : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The <see cref="ImportResult"/>, once committed unless <see cref="ImportOptions.WaitForCommit"/> is false.</returns>
+    /// <exception cref="Contracts.Queries.QueryFailed">The caller is not permitted to read the import. The kernel has accepted the completion, and the commit goes on.</exception>
+    /// <remarks>
+    /// While waiting for the commit, a read the kernel refuses for any other reason is tried again until the import ends or
+    /// <paramref name="cancellationToken"/> is cancelled. An import that no longer exists is reported as <see cref="ImportState.Failed"/>.
+    /// </remarks>
     Task<ImportResult> Complete(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -68,7 +73,8 @@ public interface IEventImport : IAsyncDisposable
     /// in progress is stopped rather than waited for, so a stream that never yields again cannot hold up the abandon: it
     /// ends with <see cref="ImportWasAbandoned"/> once the stream observes cancellation or yields its next event. Chunks
     /// already handed to the kernel are waited for, so none is staged after the import is abandoned. Adding to or
-    /// completing the import afterwards throws <see cref="ImportWasAbandoned"/>.
+    /// completing the import afterwards throws <see cref="ImportWasAbandoned"/>. When the import cannot be read afterwards, the
+    /// result holds the state and reason the kernel answered the abandon with, and no counts.
     /// </remarks>
     Task<ImportResult> Abandon(CancellationToken cancellationToken = default);
 }
