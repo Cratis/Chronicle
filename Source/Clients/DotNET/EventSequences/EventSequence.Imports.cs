@@ -75,12 +75,20 @@ public partial class EventSequence
     {
         ReadProtectionGuard.Append(nameof(BeginImport), "imported events");
         cancellationToken.ThrowIfCancellationRequested();
-        var progress = (await _servicesAccessor.Services.Imports.GetImport(new()
+        Contracts.Imports.ImportProgressResponse? progress;
+        try
         {
-            EventStore = eventStoreName,
-            Namespace = @namespace,
-            ImportId = importId.Value
-        })).EnsureSuccess();
+            progress = (await _servicesAccessor.Services.Imports.GetImport(new()
+            {
+                EventStore = eventStoreName,
+                Namespace = @namespace,
+                ImportId = importId.Value
+            })).EnsureSuccess();
+        }
+        catch (global::Grpc.Core.RpcException ex) when (ex.StatusCode == global::Grpc.Core.StatusCode.Unimplemented)
+        {
+            throw new ImportsNotSupported();
+        }
 
         // A response with no data has a default payload with an empty import ID.
         if (progress is null || progress.ImportId == Guid.Empty) throw new ImportCouldNotBegin($"Import '{importId}' does not exist.");

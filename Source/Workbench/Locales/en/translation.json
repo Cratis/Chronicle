@@ -324,7 +324,11 @@
                     "host": "Host",
                     "port": "Port",
                     "database": "Database",
-                    "username": "Username"
+                    "username": "Username",
+                    "writes": "Writes",
+                    "writesAllowed": "Allowed",
+                    "writesReadOnly": "Read only",
+                    "operations": "Operations"
                 },
                 "dialogs": {
                     "addExternalService": {
@@ -1154,6 +1158,7 @@
                     },
                     "changePassword": {
                         "title": "Change Password",
+                        "currentPassword": "Current Password",
                         "password": "New Password",
                         "confirmPassword": "Confirm Password",
                         "generatePassword": "Generate password",

@@ -37,3 +37,42 @@ Use `WithBasicAuth` or `WithOAuth` instead of `WithBearerToken` when the HTTP se
 For OAuth client credentials with a scope, use `WithOAuth(authority, clientId, clientSecret, scope)`. The three-argument overload requests no scope. For Microsoft Entra, the scope is typically `api://<application-id>/.default`. The kernel shares OAuth tokens and applies a current token to each HTTP request, so long-lived clients can refresh expired tokens without being recreated. A `401` response triggers one token refresh and retry.
 
 Registration defines the connection; it does not create or start a capture. Next, use the registered name in a [capture source](captures/declarative.md). An API capture reads the base URL directly unless you configure a route.
+
+## Writing state to an external service
+
+By default an External Service is read only. To let a read model or a reducer store its state in the service, allow writes and declare the named operations a [sink](/chronicle/sinks/external-service/) uses. The external service is the storage: nothing is materialized in Chronicle.
+
+An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared `WithoutBody()`.
+
+```csharp
+await eventStore.ExternalServices.Register("CustomersApi", _ => _
+    .Http("https://api.example.com")
+    .WithBearerToken(token)
+    .AllowWrites()
+    .HttpUpsert("PutCustomer", HttpMethod.Put, "/customers/{key}")
+    .HttpRemove("DeleteCustomer", HttpMethod.Delete, "/customers/{key}", _ => _.WithoutBody())
+    .HttpRead("GetCustomer", HttpMethod.Get, "/customers/{key}"));
+```
+
+A gRPC service declares unary methods as `package.Service/Method`, the request message field that takes the key, and, for the upsert, the field that takes the read model. An empty body field means the read model is the request message.
+
+```csharp
+await eventStore.ExternalServices.Register("CustomersGrpc", _ => _
+    .Grpc("https://customers.example.com")
+    .AllowWrites()
+    .GrpcUpsert("Put", "customers.Customers/Put", keyField: "id", bodyField: "customer")
+    .GrpcRemove("Delete", "customers.Customers/Delete", keyField: "id")
+    .GrpcRead("Get", "customers.Customers/Get", keyField: "id"));
+```
+
+Registration refuses an HTTP operation on a gRPC service and the other way round, an HTTP route without `{key}`, and a gRPC method that is not `package.Service/Method`.
+
+Name the service and its operations on the read model with `[ExternalServiceSink]`:
+
+```csharp
+[ExternalServiceSink("CustomersApi", "PutCustomer", Remove = "DeleteCustomer", Read = "GetCustomer", Replay = ExternalServiceReplay.Allowed)]
+public record Customer(string Name, string Email);
+```
+
+`Replay` is `Allowed` by default. With `ExternalServiceReplay.None` the observer that writes the read model is not replayable. See [External service sink](/chronicle/sinks/external-service/) for what the kernel does with the operations.
+

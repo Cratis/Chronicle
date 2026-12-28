@@ -3,7 +3,7 @@
 
 import { IDetailsComponentProps } from '@cratis/components/DataPage';
 import { ExternalService } from 'Features/ExternalServices';
-import { ExternalServiceEndpointType } from 'Features/Contracts/ExternalServices';
+import { ExternalServiceEndpointType, ExternalServiceOperationRole } from 'Features/Contracts/ExternalServices';
 import { getEndpointTypeString } from './getEndpointTypeString';
 import { getAuthorizationTypeString } from './getAuthorizationTypeString';
 import strings from 'Strings';
@@ -12,6 +12,8 @@ import { HeaderSummary } from 'Components/Headers/HeaderSummary';
 export const ExternalServiceDetails = (props: IDetailsComponentProps<ExternalService>) => {
     const endpointTypeName = getEndpointTypeString(props.item.endpointType);
     const isHttp = props.item.endpointType === ExternalServiceEndpointType.http || props.item.endpointType === ExternalServiceEndpointType.grpc;
+
+    const operations = Object.entries(props.item.operations || {});
 
     return (
         <div className="external-service-details p-4" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -33,6 +35,30 @@ export const ExternalServiceDetails = (props: IDetailsComponentProps<ExternalSer
                         <label className="font-bold block mb-2">{strings.eventStore.general.externalServices.columns.authorization}</label>
                         <div className="text-sm">{getAuthorizationTypeString(props.item.authorizationType)}</div>
                     </div>
+
+                    <div className="field mb-3">
+                        <label className="font-bold block mb-2">{strings.eventStore.general.externalServices.columns.writes}</label>
+                        <div className="text-sm">
+                            {props.item.allowWrites
+                                ? strings.eventStore.general.externalServices.columns.writesAllowed
+                                : strings.eventStore.general.externalServices.columns.writesReadOnly}
+                        </div>
+                    </div>
+
+                    {operations.length > 0 && (
+                        <div className="field mb-3">
+                            <label className="font-bold block mb-2">{strings.eventStore.general.externalServices.columns.operations}</label>
+                            <div className="text-sm">
+                                <ul>
+                                    {operations.map(([name, operation]) => (
+                                        <li key={name}>
+                                            <strong>{name}:</strong> {ExternalServiceOperationRole[operation.role]} {operation.method} {operation.route}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </div>
+                    )}
 
                     {Object.keys(props.item.headers || {}).length > 0 && (
                         <div className="field mb-3">

@@ -28,6 +28,12 @@ public class a_client_reducer_subscription_with_a_stored_definition : Specificat
     protected ReducerDefinition _connectionDefinition;
     protected ReducerDefinition _storedDefinition;
     protected IStorage<ReducerDefinition> _stateStorage;
+    protected Storage.ReadModels.IReadModelDefinitionsStorage _readModels;
+
+    /// <summary>
+    /// Gets the definition of the read model the reducer keeps its state in, when it is stored; none means it is not known.
+    /// </summary>
+    protected virtual Concepts.ReadModels.ReadModelDefinition? StoredReadModel => null;
 
     void Establish()
     {
@@ -58,6 +64,11 @@ public class a_client_reducer_subscription_with_a_stored_definition : Specificat
         _stateStorage.State = _storedDefinition;
 
         var key = new ConnectedObserverKey("the-reducer", "the-event-store", "the-namespace", EventSequenceId.Log, _client.ConnectionId);
+        var storage = ClientSubscriptionFakes.StorageFor(_stateStorage);
+        _readModels = Substitute.For<Storage.ReadModels.IReadModelDefinitionsStorage>();
+        _readModels.FindOrDefault(Arg.Any<Concepts.ReadModels.ReadModelIdentifier>()).Returns(_ => Task.FromResult(StoredReadModel));
+        var eventStoreStorage = storage.GetEventStore("the-event-store");
+        eventStoreStorage.ReadModels.Returns(_readModels);
 
         // A fresh subscription, as after losing the one the client registered with.
         _subscription = new ClientReducerSubscription(
@@ -66,7 +77,7 @@ public class a_client_reducer_subscription_with_a_stored_definition : Specificat
             _definitionComparer,
             localSiloDetails,
             Options.Create(new ChronicleOptions()),
-            ClientSubscriptionFakes.StorageFor(_stateStorage),
+            storage,
             NullLogger<ClientReducerSubscription>.Instance);
     }
 

@@ -103,20 +103,6 @@ public sealed class FederationLinkPump(
         EventTypes = [.. eventTypes]
     };
 
-    static FederatedEvent ToEvent(ContractFederatedEvent @event) => new(
-        @event.SequenceNumber,
-        @event.EventType,
-        @event.Generation,
-        @event.EventSourceType,
-        @event.EventSourceId,
-        @event.EventStreamType,
-        @event.EventStreamId,
-        @event.Occurred,
-        @event.CorrelationId,
-        @event.Subject,
-        @event.Content,
-        [.. @event.Tags]);
-
     static void ObserveLateFault(Task task) =>
         _ = task.ContinueWith(
             static faulted => _ = faulted.Exception,
@@ -547,7 +533,7 @@ public sealed class FederationLinkPump(
     {
         try
         {
-            return await inbox.Append(binding, origin, ToEvent(contractEvent));
+            return await inbox.Append(binding, origin, contractEvent.ToCore());
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
