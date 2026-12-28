@@ -56,6 +56,7 @@ public class ReducerPipelineFactory(
             () => provenance.EnsureReadable(eventStore, @namespace, readModel),
             options.Value.ReadModels.GuardSinkWritesOnWatermark,
             expandoObjectConverter,
-            memoryGate);
+            memoryGate,
+            definition.Identifier.AsSinkOwner());
     }
 }

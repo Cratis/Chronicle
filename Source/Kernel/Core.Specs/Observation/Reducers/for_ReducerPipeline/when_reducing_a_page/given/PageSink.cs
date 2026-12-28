@@ -6,6 +6,7 @@ using System.Reactive.Linq;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
@@ -54,6 +55,11 @@ public class PageSink : ISink, ISinkPagePrefetch
     public Dictionary<string, FailedPartition[]> FailuresReportedByWrite { get; } = [];
 
     /// <summary>
+    /// Gets the event the sink begins for each partition. It begins none for a partition that is not here.
+    /// </summary>
+    public Dictionary<string, SinkEvent> Events { get; } = [];
+
+    /// <summary>
     /// Gets the calls in the order they were made.
     /// </summary>
     public List<string> Calls { get; } = [];
@@ -78,6 +84,10 @@ public class PageSink : ISink, ISinkPagePrefetch
 
     /// <inheritdoc/>
     public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
+
+    /// <inheritdoc/>
+    public ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) =>
+        ValueTask.FromResult(Events.GetValueOrDefault(partition.Value.ToString()!));
 
     /// <inheritdoc/>
     public Task PrefetchPage(IEnumerable<Key> keys)

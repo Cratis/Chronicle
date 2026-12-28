@@ -11,7 +11,7 @@ public class and_the_flush_reports_failed_partitions : given.a_reducer_replay_ha
     readonly Storage.Sinks.FailedPartition _failure = new("some-partition", 42UL);
     BulkFlushResult _result;
 
-    void Establish() => _sink.FlushBulk().Returns(new BulkFlushResult(new(Guid.NewGuid()), [_failure]));
+    void Establish() => _sink.FlushBulk(_owner).Returns(new BulkFlushResult(new(Guid.NewGuid()), [_failure]));
 
     async Task Because() => _result = await ((ICanHandleReplayForObserver)_handler).FlushFor(_observerDetails);
 

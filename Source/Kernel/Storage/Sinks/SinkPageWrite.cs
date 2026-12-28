@@ -15,4 +15,13 @@ namespace Cratis.Chronicle.Storage.Sinks;
 /// <param name="Changeset">The changes to apply.</param>
 /// <param name="EventSequenceNumber">The sequence number of the event that caused the changes.</param>
 /// <param name="Mode">The <see cref="SinkWriteMode"/> to apply the changes with.</param>
-public record SinkPageWrite(Key Key, IChangeset<AppendedEvent, ExpandoObject> Changeset, EventSequenceNumber EventSequenceNumber, SinkWriteMode Mode);
+public record SinkPageWrite(Key Key, IChangeset<AppendedEvent, ExpandoObject> Changeset, EventSequenceNumber EventSequenceNumber, SinkWriteMode Mode)
+{
+    /// <summary>
+    /// Gets the event the changes belong to, or null when the writer did not begin one.
+    /// </summary>
+    /// <remarks>
+    /// A bulk window can open while a page is being handled. The changes are then queued under this event, as a single write is.
+    /// </remarks>
+    public SinkEvent? Event { get; init; }
+}

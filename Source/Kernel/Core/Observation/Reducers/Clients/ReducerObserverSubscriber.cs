@@ -259,14 +259,15 @@ public partial class ReducerObserverSubscriber(
         }
 
         var tcs = new TaskCompletionSource<ObserverSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Nobody is told about a rebuild until it is committed.
+        var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
         try
         {
             var reducerContext = new ReducerContext(
                 rehearsal.Events,
                 partition);
 
-            // Nobody is told about a rebuild until it is committed.
-            var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
             var createNotification = rebuild is null && await IsWatched();
             var notification = pipeline is null ? null : await pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), createNotification);
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
@@ -281,7 +282,7 @@ public partial class ReducerObserverSubscriber(
         }
         catch (ReducerSinkWriteFailed failed)
         {
-            return await RecordSinkWriteFailures(partition, batch, failed, tcs.Task);
+            return await RecordSinkWriteFailures(pipeline, partition, batch, failed, tcs.Task);
         }
     }
 
@@ -367,17 +368,18 @@ public partial class ReducerObserverSubscriber(
     /// A bulk flush can drop other partitions' writes along with this one's. Those are recorded as failed so they are
     /// retried; this partition fails only when its own write is among them, otherwise its result stands.
     /// </remarks>
+    /// <param name="pipeline">The <see cref="IReducerPipeline"/> that reported the failures.</param>
     /// <param name="partition">The partition being reduced.</param>
     /// <param name="batch">The original batch delivered for the partition.</param>
     /// <param name="failed">The <see cref="ReducerSinkWriteFailed"/> carrying the failures.</param>
     /// <param name="result">The result the client reported for this partition.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> to report to the observer.</returns>
-    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, IReadOnlyList<AppendedEvent> batch, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
+    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(IReducerPipeline? pipeline, Key partition, IReadOnlyList<AppendedEvent> batch, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
     {
         bool IsOwnFailure(Storage.Sinks.FailedPartition failure) => Equals(failure.EventSourceId.Value, partition.Value);
-        await RecordFailedPartitions([.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))]);
-
         var ownFailures = failed.FailedPartitions.Where(IsOwnFailure).ToArray();
+        await RecordFailedPartitions(pipeline, [.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))], ownFailures);
+
         var ownFailure = ownFailures.MinBy(failure => failure.EventSequenceNumber.Value);
         if (ownFailure is null && result.IsCompleted)
         {
@@ -386,10 +388,11 @@ public partial class ReducerObserverSubscriber(
 
         if (ownFailure is not null)
         {
+            // Without a result the client was never called: the sink refused the partition before anything was reduced.
             ownFailure = ownFailure with
             {
                 IsRefusalOnly = ownFailures.All(failure => failure.IsRefusalOnly) &&
-                    result.IsCompletedSuccessfully && (await result).State == ObserverSubscriberState.Ok
+                    (!result.IsCompleted || (result.IsCompletedSuccessfully && (await result).State == ObserverSubscriberState.Ok))
             };
         }
 
@@ -399,9 +402,15 @@ public partial class ReducerObserverSubscriber(
     /// <summary>
     /// Records partitions outside the delivery whose writes a shared bulk flush reported as failed, so they are retried.
     /// </summary>
+    /// <remarks>
+    /// When the observer does not accept one, the delivery fails as a whole, and what it has not accepted goes back to the sink to
+    /// be reported again.
+    /// </remarks>
+    /// <param name="pipeline">The <see cref="IReducerPipeline"/> that reported the failures.</param>
     /// <param name="failures">The <see cref="Storage.Sinks.FailedPartition"/> instances to record.</param>
+    /// <param name="deliveredFailures">The failures of the partitions being delivered, which are reported with the result of the delivery.</param>
     /// <returns>Awaitable task.</returns>
-    async Task RecordFailedPartitions(Storage.Sinks.FailedPartition[] failures)
+    async Task RecordFailedPartitions(IReducerPipeline? pipeline, Storage.Sinks.FailedPartition[] failures, IEnumerable<Storage.Sinks.FailedPartition> deliveredFailures)
     {
         if (failures.Length == 0)
         {
@@ -409,9 +418,17 @@ public partial class ReducerObserverSubscriber(
         }
 
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId));
-        foreach (var failure in failures)
+        for (var index = 0; index < failures.Length; index++)
         {
-            await ProjectionBulkFailures.ReportPartitionFailure(observer, failure, ReducerSinkWriteFailed.MessageFor(failure));
+            try
+            {
+                await ProjectionBulkFailures.ReportPartitionFailure(observer, failures[index], ReducerSinkWriteFailed.MessageFor(failures[index]));
+            }
+            catch
+            {
+                pipeline?.ReturnFailures([.. failures.Skip(index), .. deliveredFailures]);
+                throw;
+            }
         }
     }
 

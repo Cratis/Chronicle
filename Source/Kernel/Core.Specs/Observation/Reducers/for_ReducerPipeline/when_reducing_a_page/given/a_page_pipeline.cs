@@ -6,6 +6,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Observation.Reducers.Clients;
@@ -25,6 +26,11 @@ public class a_page_pipeline : Specification
     protected List<IReadOnlyList<ReducerPagePartition>> _reducerCalls;
     protected Dictionary<string, ObserverSubscriberResult> _clientResults;
     protected ReducerPageOutcome _outcome;
+
+    /// <summary>
+    /// Gets what the sink knows the writes by, or null when the pipeline begins no events.
+    /// </summary>
+    protected virtual ProjectionId? Owner => null;
 
     void Establish()
     {
@@ -64,7 +70,8 @@ public class a_page_pipeline : Specification
             EventStore,
             EventStoreNamespace,
             () => Task.CompletedTask,
-            memoryGate: CreateMemoryGate());
+            memoryGate: CreateMemoryGate(),
+            owner: Owner);
     }
 
     protected virtual PageSink CreateSink() => new();

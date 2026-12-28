@@ -52,6 +52,12 @@ public interface IReducerPipeline
     Task<IEnumerable<FailedPartition>> EndBulk();
 
     /// <summary>
+    /// Gives failures the observer did not accept back to the sink, so they are not lost.
+    /// </summary>
+    /// <param name="failures">The <see cref="FailedPartition"/> instances that could not be reported.</param>
+    void ReturnFailures(IEnumerable<FailedPartition> failures);
+
+    /// <summary>
     /// Gets the size the state of a partition had when it was last reduced, as far as the pipeline remembers it.
     /// </summary>
     /// <param name="partition">The <see cref="Key"/> of the partition.</param>

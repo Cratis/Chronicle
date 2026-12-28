@@ -54,7 +54,7 @@ public partial class Sink : ISinkPages
             // An exactly-once write is a transaction of its own.
             if (write.Changeset.HasJoined() || write.Mode is SinkWriteMode.GuardedUpsert or SinkWriteMode.ExactlyOnce)
             {
-                failures.AddRange(await ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode));
+                failures.AddRange(await ApplyOne(write));
                 continue;
             }
 
@@ -90,11 +90,15 @@ public partial class Sink : ISinkPages
         var failures = new List<FailedPartition>();
         foreach (var write in pageWrites)
         {
-            failures.AddRange(await ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode));
+            failures.AddRange(await ApplyOne(write));
         }
 
         return failures;
     }
+
+    async Task<IEnumerable<FailedPartition>> ApplyOne(SinkPageWrite write) => write.Event is { } sinkEvent
+        ? (await ApplyChangesFor(sinkEvent, write.Key, write.Changeset, write.EventSequenceNumber, write.Mode, immediately: false)).FailedPartitions
+        : await ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode);
 
     /// <summary>
     /// Plans the operations of one write of a page exactly as a direct write plans them, collecting them instead of running them.

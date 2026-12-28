@@ -4,7 +4,9 @@
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
@@ -96,8 +98,9 @@ public class ReducerReplayHandler(
                     return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
                 }
 
-                var failedPartitions = (await sink.EndReplay(context)).ToArray();
-                await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+                var owner = OwnerFor(observerDetails);
+                var failedPartitions = (await sink.EndReplay(context, owner)).ToArray();
+                await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions, failures => sink.ReturnFailures(owner, failures));
                 if (failedPartitions.Length > 0)
                 {
                     return ICanHandleReplayForObserver.Error.Unknown;
@@ -111,7 +114,7 @@ public class ReducerReplayHandler(
 
             // The context is gone because another silo has already ended this replay and promoted the read model. This
             // silo's sink is still writing to the replay container, which nothing reads any more - it has to stop.
-            sink => sink.LeaveReplay());
+            sink => sink.LeaveReplay(OwnerFor(observerDetails)));
 
         if (!foreignContext && (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle))
         {
@@ -138,8 +141,9 @@ public class ReducerReplayHandler(
             }
 
             var sink = await SinkFor(observerDetails, readModel);
-            var failedPartitions = (await sink.EndBulk()).ToArray();
-            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+            var owner = OwnerFor(observerDetails);
+            var failedPartitions = (await sink.EndBulk(owner)).ToArray();
+            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions, failures => sink.ReturnFailures(owner, failures));
             return failedPartitions.Length > 0
                 ? ICanHandleReplayForObserver.Error.Unknown
                 : Result<ICanHandleReplayForObserver.Error>.Success();
@@ -159,8 +163,9 @@ public class ReducerReplayHandler(
         if (readModel is null) return new(null, []);
 
         var sink = await SinkFor(observerDetails, readModel);
-        var result = await sink.FlushBulk();
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions);
+        var owner = OwnerFor(observerDetails);
+        var result = await sink.FlushBulk(owner);
+        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions, failures => sink.ReturnFailures(owner, failures));
         return result;
     }
 
@@ -180,7 +185,7 @@ public class ReducerReplayHandler(
             {
                 if (mayCloseLocalReplay && (callerJobId is null || context.ReplayJobId is null || context.ReplayJobId == callerJobId))
                 {
-                    await Abandon(sink);
+                    await Abandon(sink, OwnerFor(observerDetails));
                 }
 
                 var replayContexts = ReplayContextsFor(observerDetails);
@@ -198,7 +203,7 @@ public class ReducerReplayHandler(
             },
 
             // Another silo has already evicted the context; this silo still has to stop writing to the replay container.
-            mayCloseLocalReplay ? Abandon : null);
+            mayCloseLocalReplay ? sink => Abandon(sink, OwnerFor(observerDetails)) : null);
 
         if (mayCloseLocalReplay && (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle))
         {
@@ -233,21 +238,26 @@ public class ReducerReplayHandler(
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
+    public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
+        (await DrainBulkFor(observerDetails, cancellationToken)).Failures;
+
+    /// <inheritdoc/>
+    public async Task<(IEnumerable<Storage.Sinks.FailedPartition> Failures, Action<IEnumerable<Storage.Sinks.FailedPartition>>? ReturnFailures)> DrainBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
     {
         if (!CanHandle(observerDetails))
         {
-            return [];
+            return ([], null);
         }
 
         var readModel = await ReadModelFor(observerDetails);
         if (readModel is null)
         {
-            return [];
+            return ([], null);
         }
 
         var sink = await SinkFor(observerDetails, readModel);
-        return await sink.EndBulk(cancellationToken);
+        var owner = OwnerFor(observerDetails);
+        return (await sink.EndBulk(owner, cancellationToken), failures => sink.ReturnFailures(owner, failures));
     }
 
     static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Reducer;
@@ -262,12 +272,15 @@ public class ReducerReplayHandler(
     /// container itself is cleared by the next replay before it writes.
     /// </remarks>
     /// <param name="sink">The sink to take out of replay mode.</param>
+    /// <param name="owner">What the sink knows the reducer's writes by.</param>
     /// <returns>Awaitable task.</returns>
-    static async Task Abandon(ISink sink)
+    static async Task Abandon(ISink sink, ProjectionId owner)
     {
-        await sink.EndBulk();
-        await sink.LeaveReplay();
+        await sink.EndBulk(owner);
+        await sink.LeaveReplay(owner);
     }
+
+    static ProjectionId OwnerFor(ObserverDetails observerDetails) => ReducerIdFor(observerDetails).AsSinkOwner();
 
     static ReducerId ReducerIdFor(ObserverDetails observerDetails) => new(observerDetails.Key.ObserverId.Value);
 

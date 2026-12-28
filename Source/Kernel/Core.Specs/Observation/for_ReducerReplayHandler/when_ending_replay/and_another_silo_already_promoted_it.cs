@@ -15,6 +15,6 @@ public class and_another_silo_already_promoted_it : given.a_reducer_replay_handl
     async Task Because() => _result = await _handler.EndReplayFor(_observerDetails);
 
     [Fact] void should_report_that_there_was_no_context() => ErrorOf(_result).ShouldEqual(ICanHandleReplayForObserver.Error.CouldNotGetReplayContext);
-    [Fact] void should_not_promote_anything() => _sink.DidNotReceiveWithAnyArgs().EndReplay(default!);
-    [Fact] void should_leave_replay_on_this_silo() => _sink.Received(1).LeaveReplay();
+    [Fact] void should_not_promote_anything() => _sink.DidNotReceiveWithAnyArgs().EndReplay(default!, default!);
+    [Fact] void should_leave_replay_on_this_silo() => _sink.Received(1).LeaveReplay(_owner);
 }

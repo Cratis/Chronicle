@@ -23,6 +23,6 @@ public class and_a_legacy_caller_began_the_window : given.a_reducer_replay_handl
         await _fence.Abandon(removed, mayClose => _handler.AbandonReplayFor(removed, mayClose));
     }
 
-    [Fact] Task should_stop_writing_to_the_replay_container() => _sink.Received(1).LeaveReplay();
+    [Fact] Task should_stop_writing_to_the_replay_container() => _sink.Received(1).LeaveReplay(_owner);
     [Fact] async Task should_evict_the_context() => (await _contexts.TryGet(_readModelIdentifier)).TryGetError(out _).ShouldBeTrue();
 }

@@ -11,7 +11,7 @@ public class and_another_silo_already_abandoned_it : given.a_reducer_replay_hand
 
     Task Because() => _handler.AbandonReplayFor(_observerDetails);
 
-    [Fact] void should_flush_into_the_replay_container() => _sink.Received(1).EndBulk();
-    [Fact] void should_leave_replay_on_this_silo() => _sink.Received(1).LeaveReplay();
-    [Fact] void should_not_promote_anything() => _sink.DidNotReceiveWithAnyArgs().EndReplay(default!);
+    [Fact] void should_flush_into_the_replay_container() => _sink.Received(1).EndBulk(_owner);
+    [Fact] void should_leave_replay_on_this_silo() => _sink.Received(1).LeaveReplay(_owner);
+    [Fact] void should_not_promote_anything() => _sink.DidNotReceiveWithAnyArgs().EndReplay(default!, default!);
 }

@@ -12,6 +12,6 @@ public class and_everything_held_back_is_written : given.a_reducer_replay_handle
     async Task Because() => _result = await _handler.FlushReplayFor(_observerDetails);
 
     [Fact] void should_succeed() => ErrorOf(_result).ShouldBeNull();
-    [Fact] void should_flush_the_sink() => _sink.Received(1).EndBulk();
-    [Fact] void should_not_leave_replay() => _sink.DidNotReceive().LeaveReplay();
+    [Fact] void should_flush_the_sink() => _sink.Received(1).EndBulk(_owner);
+    [Fact] void should_not_leave_replay() => _sink.DidNotReceive().LeaveReplay(_owner);
 }

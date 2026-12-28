@@ -28,7 +28,7 @@ public class and_a_replacement_has_opened : given.a_reducer_replay_handler
 
     [Fact] async Task should_leave_the_replacement_window_and_context_intact()
     {
-        await _sink.DidNotReceive().LeaveReplay();
+        await _sink.DidNotReceive().LeaveReplay(_owner);
         (await _contexts.TryGet(_readModelIdentifier)).TryPickT0(out var current, out _).ShouldBeTrue();
         current.ShouldEqual(_replacement);
     }

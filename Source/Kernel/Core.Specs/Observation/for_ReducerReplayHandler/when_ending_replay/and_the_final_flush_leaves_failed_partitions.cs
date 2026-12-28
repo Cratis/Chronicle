@@ -12,7 +12,7 @@ public class and_the_final_flush_leaves_failed_partitions : given.a_reducer_repl
 {
     Result<ICanHandleReplayForObserver.Error> _result;
 
-    void Establish() => _sink.EndReplay(_replayContext).Returns(Task.FromResult<IEnumerable<FailedPartition>>([new FailedPartition("partition", EventSequenceNumber.First)]));
+    void Establish() => _sink.EndReplay(_replayContext, _owner).Returns(Task.FromResult<IEnumerable<FailedPartition>>([new FailedPartition("partition", EventSequenceNumber.First)]));
 
     async Task Because() => _result = await _handler.EndReplayFor(_observerDetails);
 

@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Observation.Reducers.Clients;
@@ -24,6 +25,7 @@ public class a_reducer_replay_handler : Specification
 {
     protected static readonly ReadModelIdentifier _readModelIdentifier = "TheReadModel";
     protected static readonly ReadModelContainerName _containerName = "theReadModels";
+    protected static readonly ProjectionId _owner = new("TheReducer");
     protected const int ReplayedVersionsToKeep = 3;
 
     protected ObserverDetails _observerDetails;
@@ -81,8 +83,8 @@ public class a_reducer_replay_handler : Specification
         _namespaceStorage.ReplayContexts.Returns(_replayContexts);
         _namespaceStorage.Sinks.Returns(_sinks);
         _sinks.GetFor(_readModel).Returns(_sink);
-        _sink.EndReplay(Arg.Any<ReplayContext>()).Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
-        _sink.EndBulk().Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
+        _sink.EndReplay(Arg.Any<ReplayContext>(), _owner).Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
+        _sink.EndBulk(_owner).Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
 
         _reducers.Has(Arg.Any<ReducerId>()).Returns(true);
         _reducers.Get(Arg.Any<ReducerId>()).Returns(new ReducerDefinition("TheReducer", EventSequenceId.Log, [], _readModelIdentifier, true, []));

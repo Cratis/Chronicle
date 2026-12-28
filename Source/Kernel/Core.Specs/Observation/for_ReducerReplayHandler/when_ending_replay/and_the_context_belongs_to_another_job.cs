@@ -22,7 +22,7 @@ public class and_the_context_belongs_to_another_job : given.a_reducer_replay_han
     [Fact] async Task should_leave_the_other_jobs_replay_untouched()
     {
         ErrorOf(_result).ShouldEqual(ICanHandleReplayForObserver.Error.CouldNotGetReplayContext);
-        await _sink.DidNotReceive().EndReplay(_replayContext);
+        await _sink.DidNotReceive().EndReplay(_replayContext, _owner);
         await _replayContexts.DidNotReceive().Evict(_readModelIdentifier);
         await _replayContexts.DidNotReceive().Evict(_readModelIdentifier, Arg.Any<Guid?>());
         _reducerMediator.DidNotReceive().OnEndReplay(new ReducerId("TheReducer"), _observerDetails.Key.EventStore, _observerDetails.Key.Namespace);

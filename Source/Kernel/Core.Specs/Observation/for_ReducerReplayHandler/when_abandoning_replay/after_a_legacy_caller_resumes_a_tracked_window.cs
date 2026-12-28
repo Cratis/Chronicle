@@ -32,7 +32,7 @@ public class after_a_legacy_caller_resumes_a_tracked_window : given.a_reducer_re
     {
         await _sink.Received(1).ResumeReplay(_replayContext);
         _foreignCallerMayFinalize.ShouldBeFalse();
-        await _sink.Received(1).LeaveReplay();
+        await _sink.Received(1).LeaveReplay(_owner);
         (await _contexts.TryGet(_readModelIdentifier)).TryGetError(out _).ShouldBeTrue();
     }
 }

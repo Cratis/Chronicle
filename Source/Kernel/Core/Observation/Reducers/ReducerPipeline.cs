@@ -6,6 +6,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Reducers.Clients;
@@ -33,6 +34,7 @@ namespace Cratis.Chronicle.Observation.Reducers;
 /// <param name="guardWritesOnWatermark">Whether a write may be made conditional on advancing the read model's watermark.</param>
 /// <param name="expandoObjectConverter">The converter used to serialize committed state for watchers.</param>
 /// <param name="memoryGate">Optional <see cref="ReducerMemoryGate"/> that makes reduces of large states wait for room in the memory budget.</param>
+/// <param name="owner">What the sink knows the writes by, or null when they are made without beginning an event in the sink.</param>
 public partial class ReducerPipeline(
     ReadModelDefinition readModel,
     ISink sink,
@@ -43,7 +45,8 @@ public partial class ReducerPipeline(
     Func<Task> ensureProvenance,
     bool guardWritesOnWatermark = true,
     IExpandoObjectConverter? expandoObjectConverter = null,
-    ReducerMemoryGate? memoryGate = null) : IReducerPipeline
+    ReducerMemoryGate? memoryGate = null,
+    ProjectionId? owner = null) : IReducerPipeline
 {
     readonly string _memoryScope = $"{eventStore}/{eventStoreNamespace}/{readModel.Identifier}";
 
@@ -66,7 +69,7 @@ public partial class ReducerPipeline(
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
         await EnsureProvenance();
-        return await Sink.EndReplay(context);
+        return owner is null ? await Sink.EndReplay(context) : await Sink.EndReplay(context, owner);
     }
 
     /// <inheritdoc/>
@@ -80,8 +83,11 @@ public partial class ReducerPipeline(
     public async Task<IEnumerable<FailedPartition>> EndBulk()
     {
         await EnsureProvenance();
-        return await Sink.EndBulk();
+        return owner is null ? await Sink.EndBulk() : await Sink.EndBulk(owner);
     }
+
+    /// <inheritdoc/>
+    public void ReturnFailures(IEnumerable<FailedPartition> failures) => Sink.ReturnFailures(owner, failures);
 
     /// <inheritdoc/>
     public long StateSizeOf(Key partition) => memoryGate?.RememberedSizeOf(_memoryScope, partition) ?? 0;
@@ -91,6 +97,13 @@ public partial class ReducerPipeline(
     {
         await EnsureProvenance();
         using var memoryTicket = memoryGate is null ? ReducerMemoryTicket.None : await memoryGate.Enter(_memoryScope, context.Key);
+        using var sinkEvent = await BeginEvent(context);
+        if (sinkEvent?.IsRefused == true && sinkEvent.End() is { } refusal)
+        {
+            // An earlier write of the partition failed and is handled again first, so there is no state to reduce from yet.
+            throw new ReducerSinkWriteFailed([refusal]);
+        }
+
         var storedInitial = await Sink.FindOrDefault(context.Key);
         if (memoryGate is not null)
         {
@@ -101,9 +114,10 @@ public partial class ReducerPipeline(
 
         var result = await reducer(context.Events, stored.Released);
 
+        // The client's own result stands. A refusal of the event stays in the sink, which reports it with its next failures.
         if (result.ObserverResult.State != ObserverSubscriberState.Ok) return null;
 
-        var (notification, failures) = await Write(context, stored, result, createNotification);
+        var (notification, failures) = await Write(context, stored, result, sinkEvent, createNotification);
         if (failures.Length > 0)
         {
             throw new ReducerSinkWriteFailed(failures);
@@ -146,6 +160,22 @@ public partial class ReducerPipeline(
     }
 
     /// <summary>
+    /// Begins the delivery of a partition in the sink, before its state is read.
+    /// </summary>
+    /// <param name="context">The <see cref="ReducerContext"/> of the partition.</param>
+    /// <returns>The <see cref="SinkEvent"/>, or null when the pipeline has no owner or the sink does not need to know.</returns>
+    /// <remarks>
+    /// A batch is folded into one state, so it is one event to the sink, positioned at the first event of the batch.
+    /// </remarks>
+    async ValueTask<SinkEvent?> BeginEvent(ReducerContext context) => owner is null
+        ? null
+        : await Sink.BeginEvent(owner, context.Key, context.Events.First().Context.SequenceNumber, sharesDocuments: false);
+
+    async Task<IEnumerable<FailedPartition>> Apply(PreparedWrite write, SinkEvent? sinkEvent) => sinkEvent is null
+        ? await Sink.ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode)
+        : (await Sink.ApplyChangesFor(sinkEvent, write.Key, write.Changeset, write.EventSequenceNumber, write.Mode, immediately: false)).FailedPartitions;
+
+    /// <summary>
     /// Releases the state a partition's read model holds for the reducer.
     /// </summary>
     /// <param name="storedInitial">The state as the sink holds it, or null when there is none.</param>
@@ -172,19 +202,23 @@ public partial class ReducerPipeline(
     /// <param name="context">The <see cref="ReducerContext"/> of the partition.</param>
     /// <param name="stored">The <see cref="StoredState"/> the partition was reduced from.</param>
     /// <param name="result">The <see cref="ReducerSubscriberResult"/> the reducer returned.</param>
+    /// <param name="sinkEvent">The <see cref="SinkEvent"/> of the delivery, if any. It is ended here, also when the state did not change.</param>
     /// <param name="createNotification">Whether to build the notification of the change.</param>
     /// <returns>The change to notify watchers of, if any, and the partitions the sink reported as failed.</returns>
-    async Task<(ReadModelChangeNotification? Notification, FailedPartition[] Failures)> Write(ReducerContext context, StoredState stored, ReducerSubscriberResult result, bool createNotification)
+    async Task<(ReadModelChangeNotification? Notification, FailedPartition[] Failures)> Write(ReducerContext context, StoredState stored, ReducerSubscriberResult result, SinkEvent? sinkEvent, bool createNotification)
     {
-        if (await Prepare(context, stored, result) is not { } write)
+        var write = await Prepare(context, stored, result);
+        List<FailedPartition> failures = write is null ? [] : [.. await Apply(write, sinkEvent)];
+
+        // The state can have been read before an earlier write of the partition was rejected, so an unchanged state is no proof either.
+        if (sinkEvent?.End() is { } refusal)
         {
-            return (null, []);
+            failures.Add(refusal);
         }
 
-        var failures = (await Sink.ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode)).ToArray();
-        if (failures.Length > 0)
+        if (write is null || failures.Count > 0)
         {
-            return (null, failures);
+            return (null, [.. failures]);
         }
 
         // The notification is a whole new copy of the state, so it is only built when something is watching.

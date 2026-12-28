@@ -19,5 +19,5 @@ public class after_resume_failed : given.a_reducer_replay_handler
 
     Task Because() => _fence.Close(_observerDetails, mayClose => _handler.AbandonReplayFor(_observerDetails, mayClose));
 
-    [Fact] async Task should_leave_the_replay_window() => await _sink.Received(1).LeaveReplay();
+    [Fact] async Task should_leave_the_replay_window() => await _sink.Received(1).LeaveReplay(_owner);
 }

@@ -56,7 +56,9 @@ public partial class ReducerObserverSubscriber
             throw new MissingStateForReducerSubscriber(_key.ObserverId);
         }
 
-        if (_pipeline is null)
+        // The pipeline can be replaced while the page is reduced, and only the one that wrote can take failures back.
+        var pipeline = _pipeline;
+        if (pipeline is null)
         {
             return Settled(batches, ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The reducer pipeline is not available"));
         }
@@ -84,8 +86,8 @@ public partial class ReducerObserverSubscriber
             }
 
             var contexts = toReduce.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
-            var outcome = await _pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
-            var reduced = await Settle(toReduce, batches, outcome);
+            var outcome = await pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
+            var reduced = await Settle(pipeline, toReduce, batches, outcome);
             foreach (var batch in batches.Where(_ => !settled.ContainsKey(_.Partition)))
             {
                 var folded = toReduce.First(_ => Equals(_.Partition, batch.Partition)).Events;
@@ -155,14 +157,18 @@ public partial class ReducerObserverSubscriber
     /// its stored state, exactly as on its own. A partition whose write failed fails alone, and failed writes a bulk window the page
     /// joined reported for partitions outside the page are recorded so they are retried.
     /// </remarks>
+    /// <param name="pipeline">The <see cref="IReducerPipeline"/> that reduced the page.</param>
     /// <param name="batches">The partition batches reduced on the page.</param>
     /// <param name="originalBatches">The original partition batches delivered on the page.</param>
     /// <param name="outcome">The <see cref="ReducerPageOutcome"/> of the page.</param>
     /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
-    async Task<ObserverPageResult> Settle(IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyList<ObserverPartitionBatch> originalBatches, ReducerPageOutcome outcome)
+    async Task<ObserverPageResult> Settle(IReducerPipeline pipeline, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyList<ObserverPartitionBatch> originalBatches, ReducerPageOutcome outcome)
     {
         bool InPage(Key key) => batches.Any(batch => Equals(batch.Partition.Value, key.Value));
-        await RecordFailedPartitions([.. outcome.FailedPartitions.Where(failure => !InPage(failure.EventSourceId))]);
+        await RecordFailedPartitions(
+            pipeline,
+            [.. outcome.FailedPartitions.Where(failure => !InPage(failure.EventSourceId))],
+            outcome.FailedPartitions.Where(failure => InPage(failure.EventSourceId)));
 
         var results = new Dictionary<Key, ObserverSubscriberResult>();
         foreach (var batch in batches)
@@ -170,8 +176,10 @@ public partial class ReducerObserverSubscriber
             var writeFailures = outcome.FailedPartitions.Where(failure => Equals(failure.EventSourceId.Value, batch.Partition.Value)).ToArray();
             var result = (outcome.Results.TryGetValue(batch.Partition, out var reduced), writeFailures.Length) switch
             {
-                (false, _) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
-                (true, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
+                (false, 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
+
+                // With a failure and no answer, the sink refused the partition before the client was called.
+                (_, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
                 _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events), batch.Events)
             };
 
@@ -181,7 +189,7 @@ public partial class ReducerObserverSubscriber
                 firstFailure = firstFailure with
                 {
                     IsRefusalOnly = writeFailures.All(failure => failure.IsRefusalOnly) &&
-                        reduced?.ObserverResult.State == ObserverSubscriberState.Ok
+                        reduced?.ObserverResult.State is null or ObserverSubscriberState.Ok
                 };
             }
 

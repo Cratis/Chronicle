@@ -35,33 +35,22 @@ public partial class ReducerPipeline
         var keys = contexts.Select(_ => _.Key).ToArray();
         using var memoryTicket = memoryGate is null ? ReducerMemoryTicket.None : await memoryGate.EnterPage(_memoryScope, keys);
 
-        var pages = Sink.IsInBulkMode ? null : Sink as ISinkPages;
+        var partitions = new List<PagePartition>(contexts.Count);
         try
         {
-            var stored = await ReadPage(contexts, keys, pages);
-            if (memoryGate is not null)
+            // Every partition begins its event, also outside a bulk window: one can open while the client reduces the page.
+            foreach (var context in contexts)
             {
-                await memoryGate.ObservePage(memoryTicket, _memoryScope, contexts.Select((context, index) => (context.Key, stored[index].Stored)));
+                partitions.Add(new(context, await BeginEvent(context)));
             }
 
-            var results = await reducer([.. contexts.Select((context, index) => new ReducerPagePartition(context.Key, context.Events, stored[index].Released))]);
-            var (writes, failures) = await PrepareWrites(contexts, stored, results);
-            failures.AddRange(pages is null ? await WriteOneByOne(writes) : await WritePage(pages, writes));
-
-            // A change is only announced once it is written, and a partition whose write failed has none to announce.
-            var notifications = createNotification
-                ? writes
-                    .Where(write => !failures.Exists(failure => Equals(failure.EventSourceId.Value, write.Context.Key.Value)))
-                    .ToDictionary(write => write.Context.Key, write => CreateNotification(write.Context, write.Result.ReadModelState, write.Stored.Released, write.Write.StoredState))
-                : new Dictionary<Key, ReadModelChangeNotification>();
-
-            return new(results, notifications, failures);
+            return await ReduceBegunPage(partitions, memoryTicket, reducer, createNotification);
         }
         finally
         {
-            if (pages is null)
+            foreach (var partition in partitions)
             {
-                (Sink as ISinkPagePrefetch)?.ClearPrefetchPage();
+                partition.Event?.Dispose();
             }
         }
     }
@@ -85,7 +74,7 @@ public partial class ReducerPipeline
 
         try
         {
-            return await pages.ApplyPage([.. writes.Select(write => write.Write.AsPageWrite)]);
+            return await pages.ApplyPage([.. writes.Select(write => write.Write.AsPageWrite with { Event = write.Event })]);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -95,6 +84,86 @@ public partial class ReducerPipeline
 
     static FailedPartition FailedWrite(ReducerContext context, Exception exception) =>
         new(context.Key, context.Events.First().Context.SequenceNumber) { Reason = exception.Message };
+
+    /// <summary>
+    /// Ends the events of the partitions the client reduced, also of those whose state did not change.
+    /// </summary>
+    /// <param name="partitions">The <see cref="PagePartition"/> of every partition the client was given.</param>
+    /// <param name="results">The <see cref="ReducerSubscriberResult"/> the client returned for each partition it answered for.</param>
+    /// <returns>The partitions the sink refused while the page was reduced and written.</returns>
+    /// <remarks>
+    /// The client's own result stands for a partition it failed or deferred. A refusal of its event stays in the sink.
+    /// </remarks>
+    static FailedPartition[] EndEvents(IEnumerable<PagePartition> partitions, IReadOnlyDictionary<Key, ReducerSubscriberResult> results) =>
+    [
+        .. partitions
+            .Where(partition => results.TryGetValue(partition.Context.Key, out var result) && result.ObserverResult.State == ObserverSubscriberState.Ok)
+            .Select(partition => partition.Event?.End())
+            .OfType<FailedPartition>()
+    ];
+
+    /// <summary>
+    /// Reduces the partitions of a page the sink has not refused.
+    /// </summary>
+    /// <param name="partitions">The <see cref="PagePartition"/> of every partition in the page.</param>
+    /// <param name="memoryTicket">The <see cref="ReducerMemoryTicket"/> the page entered the memory gate with.</param>
+    /// <param name="reducer"><see cref="ReducerPageDelegate"/> that reduces the partitions in one call.</param>
+    /// <param name="createNotification">Whether to build the notification of each change.</param>
+    /// <returns>The <see cref="ReducerPageOutcome"/>, where a refused partition has a failure and no result.</returns>
+    async Task<ReducerPageOutcome> ReduceBegunPage(List<PagePartition> partitions, ReducerMemoryTicket memoryTicket, ReducerPageDelegate reducer, bool createNotification)
+    {
+        // An earlier write of a refused partition failed and is handled again first, so there is no state to reduce from yet.
+        var failures = new List<FailedPartition>();
+        var admitted = new List<PagePartition>(partitions.Count);
+        foreach (var partition in partitions)
+        {
+            if (partition.Event?.IsRefused == true && partition.Event.End() is { } refusal)
+            {
+                failures.Add(refusal);
+            }
+            else
+            {
+                admitted.Add(partition);
+            }
+        }
+
+        if (admitted.Count == 0)
+        {
+            return new(_noResults, new Dictionary<Key, ReadModelChangeNotification>(), failures);
+        }
+
+        var contexts = admitted.ConvertAll(partition => partition.Context);
+        var pages = Sink.IsInBulkMode ? null : Sink as ISinkPages;
+        try
+        {
+            var stored = await ReadPage(contexts, [.. contexts.Select(context => context.Key)], pages);
+            if (memoryGate is not null)
+            {
+                await memoryGate.ObservePage(memoryTicket, _memoryScope, contexts.Select((context, index) => (context.Key, stored[index].Stored)));
+            }
+
+            var results = await reducer([.. contexts.Select((context, index) => new ReducerPagePartition(context.Key, context.Events, stored[index].Released))]);
+            var writes = await PrepareWrites(admitted, stored, results, failures);
+            failures.AddRange(pages is null ? await WriteOneByOne(writes) : await WritePage(pages, writes));
+            failures.AddRange(EndEvents(admitted, results));
+
+            // A change is only announced once it is written, and a partition whose write failed has none to announce.
+            var notifications = createNotification
+                ? writes
+                    .Where(write => !failures.Exists(failure => Equals(failure.EventSourceId.Value, write.Context.Key.Value)))
+                    .ToDictionary(write => write.Context.Key, write => CreateNotification(write.Context, write.Result.ReadModelState, write.Stored.Released, write.Write.StoredState))
+                : new Dictionary<Key, ReadModelChangeNotification>();
+
+            return new(results, notifications, failures);
+        }
+        finally
+        {
+            if (pages is null)
+            {
+                (Sink as ISinkPagePrefetch)?.ClearPrefetchPage();
+            }
+        }
+    }
 
     /// <summary>
     /// Reads the states of every partition in a page, in as few sink reads as the sink can.
@@ -134,20 +203,21 @@ public partial class ReducerPipeline
     /// <summary>
     /// Works out what to write for every partition the client reduced, failing only a partition whose state cannot be prepared.
     /// </summary>
-    /// <param name="contexts">The <see cref="ReducerContext"/> of every partition in the page.</param>
-    /// <param name="stored">The <see cref="StoredState"/> of each partition, in the order of <paramref name="contexts"/>.</param>
+    /// <param name="partitions">The <see cref="PagePartition"/> of every partition the client was given.</param>
+    /// <param name="stored">The <see cref="StoredState"/> of each partition, in the order of <paramref name="partitions"/>.</param>
     /// <param name="results">The <see cref="ReducerSubscriberResult"/> the client returned for each partition it answered for.</param>
-    /// <returns>The writes, in page order, and the partitions that failed while being prepared.</returns>
-    async Task<(List<PageWrite> Writes, List<FailedPartition> Failures)> PrepareWrites(
-        IReadOnlyList<ReducerContext> contexts,
+    /// <param name="failures">The failures of the page, which the partitions that failed while being prepared are added to.</param>
+    /// <returns>The writes, in page order.</returns>
+    async Task<List<PageWrite>> PrepareWrites(
+        List<PagePartition> partitions,
         StoredState[] stored,
-        IReadOnlyDictionary<Key, ReducerSubscriberResult> results)
+        IReadOnlyDictionary<Key, ReducerSubscriberResult> results,
+        List<FailedPartition> failures)
     {
         var writes = new List<PageWrite>();
-        var failures = new List<FailedPartition>();
-        for (var index = 0; index < contexts.Count; index++)
+        for (var index = 0; index < partitions.Count; index++)
         {
-            var context = contexts[index];
+            var (context, sinkEvent) = partitions[index];
 
             // A partition the client failed, deferred or did not answer for writes nothing, so it is delivered again from its stored state.
             if (!results.TryGetValue(context.Key, out var result) || result.ObserverResult.State != ObserverSubscriberState.Ok)
@@ -159,7 +229,7 @@ public partial class ReducerPipeline
             {
                 if (await Prepare(context, stored[index], result) is { } write)
                 {
-                    writes.Add(new(context, stored[index], result, write));
+                    writes.Add(new(context, stored[index], result, write, sinkEvent));
                 }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -168,7 +238,7 @@ public partial class ReducerPipeline
             }
         }
 
-        return (writes, failures);
+        return writes;
     }
 
     /// <summary>
@@ -183,7 +253,7 @@ public partial class ReducerPipeline
         {
             try
             {
-                failures.AddRange(await Sink.ApplyChanges(write.Write.Key, write.Write.Changeset, write.Write.EventSequenceNumber, write.Write.Mode));
+                failures.AddRange(await Apply(write.Write, write.Event));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -195,11 +265,19 @@ public partial class ReducerPipeline
     }
 
     /// <summary>
+    /// Represents a partition of a page.
+    /// </summary>
+    /// <param name="Context">The <see cref="ReducerContext"/> of the partition.</param>
+    /// <param name="Event">The <see cref="SinkEvent"/> of its delivery, if any.</param>
+    sealed record PagePartition(ReducerContext Context, SinkEvent? Event);
+
+    /// <summary>
     /// Represents a partition of a page that has a state to write.
     /// </summary>
     /// <param name="Context">The <see cref="ReducerContext"/> of the partition.</param>
     /// <param name="Stored">The <see cref="StoredState"/> it was reduced from.</param>
     /// <param name="Result">The <see cref="ReducerSubscriberResult"/> the client returned.</param>
     /// <param name="Write">The <see cref="PreparedWrite"/> to apply.</param>
-    sealed record PageWrite(ReducerContext Context, StoredState Stored, ReducerSubscriberResult Result, PreparedWrite Write);
+    /// <param name="Event">The <see cref="SinkEvent"/> of its delivery, if any.</param>
+    sealed record PageWrite(ReducerContext Context, StoredState Stored, ReducerSubscriberResult Result, PreparedWrite Write, SinkEvent? Event);
 }
