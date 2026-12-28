@@ -363,7 +363,8 @@ public sealed class EventImport(
             {
                 if (!Exists(read.Data))
                 {
-                    // The kernel only removes an import that ended without starting its commit.
+                    // The kernel keeps an import whose commit started for as long as its namespace exists. The import is gone
+                    // for good either way, so waiting longer cannot tell how it ended.
                     return new() { ImportId = ImportId, State = ImportState.Failed, FailureReason = $"Import '{ImportId}' does not exist." };
                 }
 

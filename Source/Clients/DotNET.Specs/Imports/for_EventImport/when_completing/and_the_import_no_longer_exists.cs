@@ -10,14 +10,17 @@ public class and_the_import_no_longer_exists : given.an_event_import
 {
     ImportResult? _result;
 
-    void Establish() => _service.GetImport(Arg.Any<GetImportRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
-        .Returns(new QueryResult<ImportProgressResponse?>());
+    async Task Establish()
+    {
+        _service.GetImport(Arg.Any<GetImportRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
+            .Returns(new QueryResult<ImportProgressResponse?>());
+        await Import.Add(Events(1));
+    }
 
     async Task Because()
     {
         // Bounds the wait when the missing import is not recognized; it is not reached otherwise.
         using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await Import.Add(Events(1));
         await Catch.Exception(async () => _result = await Import.Complete(giveUp.Token));
     }
 

@@ -53,7 +53,12 @@ When your events do not come from one stream, for example several threads or a r
 
 `Complete` waits for every chunk to be acknowledged, closes staging and, unless `WaitForCommit` is `false`, waits for the commit. `Progress` reports the state and counts as the kernel sees them, and ends when the import ends. In the .NET client, a progress query that fails or is refused ends it with a `QueryFailed` error. If access to the event store is revoked while you are following the import, it ends with an `RpcException` instead.
 
-In the .NET client, `Complete` throws `QueryFailed` when you are not permitted to read the import. The kernel has accepted the completion by then, so the commit goes on. If the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it. Without `WaitForCommit` it returns the state the kernel answered with instead.
+In the .NET client, `Complete` first asks the kernel to complete the import and then reads it to see how the commit goes:
+
+- When you are not permitted to complete the import, `Complete` throws `CommandFailed` and nothing is committed.
+- When the kernel accepted the completion but does not permit you to read the import, `Complete` throws `QueryFailed`. The commit goes on.
+- When the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it. Without `WaitForCommit` it returns the state the kernel answered the completion with instead.
+- When the import no longer exists while `Complete` waits, it returns `Failed` with a reason that says so. This does not tell whether any events were committed, so check the event sequence before you import them again.
 
 `Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out. If the kernel refuses to read the import afterwards, `Abandon` in the .NET client returns the state the kernel answered the abandon with.
 
@@ -67,7 +72,7 @@ A process that stopped while staging can reattach to its import by identifier an
 
 Feed the same events in the same order from `EventsAcknowledged` on.
 
-The .NET client throws `ImportCouldNotBegin` when the import does not exist or belongs to another event sequence, and `QueryFailed` when the kernel refuses to read it.
+The .NET client throws `ImportCouldNotBegin` when the import does not exist or belongs to another event sequence, `QueryFailed` when the kernel refuses to read it, and `ImportsNotSupported` when the kernel is too old to support imports.
 
 ## Retention and cleanup
 

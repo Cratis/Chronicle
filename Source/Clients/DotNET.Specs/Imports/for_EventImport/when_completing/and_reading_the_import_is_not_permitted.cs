@@ -10,14 +10,17 @@ public class and_reading_the_import_is_not_permitted : given.an_event_import
 {
     Exception _error;
 
-    void Establish() => _service.GetImport(Arg.Any<GetImportRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
-        .Returns(new QueryResult<ImportProgressResponse?> { IsAuthorized = false });
+    async Task Establish()
+    {
+        _service.GetImport(Arg.Any<GetImportRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
+            .Returns(new QueryResult<ImportProgressResponse?> { IsAuthorized = false });
+        await Import.Add(Events(1));
+    }
 
     async Task Because()
     {
         // Bounds the wait when the refusal is not recognized; it is not reached otherwise.
         using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await Import.Add(Events(1));
         _error = await Catch.Exception(() => Import.Complete(giveUp.Token));
     }
 
