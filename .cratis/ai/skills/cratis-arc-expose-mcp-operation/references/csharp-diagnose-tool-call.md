@@ -9,12 +9,12 @@ Work top to bottom. Steps 3 to 9 follow the order of MCP admission. The capabili
    - A tool name is invalid, declared twice or taken by a server-registered tool; a description is blank.
    - The exposed operation is unknown: the command has no handler or the query method name is wrong.
    - An exposed command requires approval.
-   - No kind scope exists: neither the application name nor explicit read and write scopes are set.
+   - An exposed command or query has no scope for its kind: neither the application name nor the matching explicit read or write scope is set.
    - A curated tool has an empty or blank scope set, a write tool has a set (primary or alternative) without a configured write scope, or an output schema does not describe an object.
    - Arc validates authorization declarations of every discovered command and query at startup, so an operation that is not exposed can also be the cause.
 2. **Cannot connect.** The endpoint exists only on the capabilities port. Check that a listener is bound to that port, separately from the endpoint group assignment. A gated port also refuses anonymous health probes.
 3. **403 `origin_not_allowed`.** The request carried an Origin header that is not the public origin or an allowed origin, carried several, or carried a value that is not an origin. Add the exact browser origin. The refused origin and reason are logged at debug level as event `5101`.
-4. **401 `unauthorized`.** No accepted credential: none was sent, it is expired or revoked, it holds a scope outside the PAT allowed scopes, or it is valid but of a kind the profile does not accept (a PAT on OAuth-only, an OAuth grant on PAT-only, any browser session). The challenge is a bearer realm under PAT-only and the metadata location under the OAuth profiles.
+4. **401 `unauthorized`.** No accepted credential: none was sent, it is expired or revoked, it holds a scope outside the PAT allowed scopes, or it is valid but of a kind the profile does not accept (a PAT on OAuth-only, an OAuth grant on PAT-only, any browser session). The challenge is a bearer realm (the application name, when set) under PAT-only and the metadata location under the OAuth profiles.
 5. **405 `method_not_allowed`.** A GET or DELETE on the tool path; the response carries `Allow: POST`.
 6. **413 `request_too_large`.** The body exceeds the configured limit.
 7. **400 `invalid_request`.** Invalid JSON, a duplicated member at any depth, or a batch array. Send one JSON-RPC object.

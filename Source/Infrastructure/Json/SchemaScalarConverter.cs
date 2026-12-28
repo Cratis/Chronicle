@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
 using Cratis.Json;
@@ -89,6 +90,46 @@ static class SchemaScalarConverter
         return converted is DateTime dateTime && value.TryGetValue<string>(out var text)
             ? DateTimeValues.FromText(dateTime, text)
             : converted;
+    }
+
+    /// <summary>
+    /// Reads a released date or time that is held as text, in the form <see cref="ExpandoObjectConverter"/> writes it.
+    /// </summary>
+    /// <param name="text">The released text.</param>
+    /// <param name="targetType">The CLR type for the format.</param>
+    /// <returns>The value, or null when the text is something else or would lose a part of its value.</returns>
+    /// <remarks>A date is written at noon and a time on the first day, both without an offset.</remarks>
+    public static object? FromReleasedDateText(string text, Type targetType)
+    {
+        var element = JsonSerializer.SerializeToElement(text);
+        if (!element.TryGetDateTime(out var dateTime))
+        {
+            return null;
+        }
+
+        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (type == typeof(DateTime))
+        {
+            return DateTimeValues.FromText(dateTime, text);
+        }
+
+        if (type == typeof(DateTimeOffset))
+        {
+            return element.TryGetDateTimeOffset(out var dateTimeOffset) ? dateTimeOffset : null;
+        }
+
+        if (dateTime.Kind != DateTimeKind.Unspecified)
+        {
+            return null;
+        }
+
+        var (date, time) = (DateOnly.FromDateTime(dateTime), TimeOnly.FromDateTime(dateTime));
+        if (type == typeof(DateOnly) && time == JsonValueExtensions.Noon)
+        {
+            return date;
+        }
+
+        return type == typeof(TimeOnly) && date == DateOnly.MinValue ? time : null;
     }
 
     static JsonValue? IntegerToJsonNode(object value, JsonSchema schema, bool enumerationsAsValues)

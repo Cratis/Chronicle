@@ -18,6 +18,7 @@
 - Performer
 - Row status tones
 - Fixed clock filters
+- Days between two dates (preview)
 - Query calendars
 
 Names in the examples are illustrative.
@@ -161,7 +162,7 @@ query GetMyBillingProfile => CustomerProfileReadModel optional
 ```
 
 - Only `$identity.id` and `$identity.userName` (also `$context.identity.id` and `.userName`) are admitted, on `String` parts or concepts based on `String`, in a single `by` line or in a composite `by` block of a single-instance lookup. Other sources, including claims and declared identity details, and any `from` on a graph query key are `PLAY1240`; a non-text part, such as a `Uuid` id, is `PLAY1241`.
-- `filter … from <source>` and `scoped to identity` stay unadmitted (`PLAY0268`). A performer query cannot take an identity-sourced argument (`PLAY0810`).
+- `filter … from <source>` and `scoped to identity` stay unadmitted (`PLAY0268`). A performer query cannot take a `by` key, key part or `filter` value `from $identity.*` or `from $context.*` (`PLAY0810`). Use a declarative query with a caller-sourced `by` key, or pass the value as an explicit caller argument.
 - The evaluator fills the key before authorization and selection, ignores a request value for that part, and answers `Unauthorized` when the caller is unauthenticated or the value is missing. A policy can still compare the filled key.
 - Specify it with `given caller` (`authenticated`, `userName "alice"`) and omit the part from the query's arguments.
 - When the request supplies the key, keep the policy-held pattern: a policy comparing a claim with the argument.
@@ -174,7 +175,16 @@ query GetMyBillingProfile => CustomerProfileReadModel optional
 
 ## Performer
 
-Use `performer` only when a projection cannot give the required answer. Attach one `file <path>` or tagged code fence. Screenplay reports an implementation requirement with the query shape and leaves the opaque read out of executable binding; a reference specification cannot run it.
+Use `performer` only when a projection cannot give the required answer. Attach one `file <path>` or tagged code fence. Screenplay reports an implementation requirement with the query shape and leaves the opaque read out of executable binding; a reference specification cannot run it. Do not put `available` on a query with a performer (`PLAY1263`); put it on the slice, feature or module:
+
+```play excerpt
+slice StateView FindProducts
+  available for Plus
+
+  query FindProducts => Product[]
+    performer
+      file FindProducts.cs
+```
 
 Stage supplies the declared arguments and query context to the C# body:
 
@@ -231,6 +241,20 @@ query ListDue => observable DueRow[]
 - Operators are `==`, `!=`, `<`, `<=`, `>` and `>=`, combined with `and`, `or` and parentheses. A missing or null field never matches except `field == null`.
 - No value offsets (`now - graceDays days`), no arithmetic and no `date of` here. A runtime without support must refuse the form; do not fake it with a browser filter.
 - In a specification, pin `given clock` and `given time zone` and assert the surviving rows in the `result` block.
+
+## Days between two dates (preview)
+
+`compute <field> = days from <date> to <date>` declares the whole calendar days from the first date to the second, as an `Int` worked out when the query is answered.
+
+```play excerpt
+query OverdueLoans => observable OutstandingLoan[]
+  compute daysLate = days from dueDate to today
+```
+
+- It is an authoring preview: the model compiles, but execution and export refuse it with `PLAY0268`. In a model that must run, use a filter (`dueDate < today - 7 days`) or a `tone` instead.
+- Each date is `today` or a scalar `Date` field of the read model, and at least one is a field. `DateTime` fields and offsets are refused (`PLAY1268`). The result is empty when either date is.
+- It works on declarative collection queries and keyed `optional` queries. Show it in a table column or summary field; `filter`, `tone`, another `compute` and `item.` actions cannot read it.
+- Never store the number in a read model: it is wrong the next day.
 
 ## Query calendars
 

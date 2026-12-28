@@ -4,6 +4,7 @@
 using System.Reflection;
 using ProtoBuf.Grpc.Configuration;
 using ProtoBuf.Grpc.Reflection;
+using ProtoBuf.Meta;
 
 namespace Cratis.Chronicle.Tools.ProtoGenerator;
 
@@ -37,7 +38,14 @@ public static class ProtoSchemaGeneration
         // Cratis/Chronicle#3712.
         var typesWithReservations = ProtoSchemaHelper.WithReservedFields(contractTypes);
         var reservationsApplied = new HashSet<Type>();
-        var generator = new SchemaGenerator();
+
+        // The generator falls back to the process-wide model, which keeps every type it has ever been handed. The
+        // wire-compatibility tool reads hundreds of released assemblies in one process, so each one made the next
+        // slower and none of them could be unloaded.
+        var generator = new SchemaGenerator
+        {
+            BinderConfiguration = BinderConfiguration.Create([ProtoBufMarshallerFactory.Create(RuntimeTypeModel.Create())])
+        };
         var schemas = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var group in services.GroupBy(_ => _.Namespace))

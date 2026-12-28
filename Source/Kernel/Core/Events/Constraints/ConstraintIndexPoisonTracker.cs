@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.Events.Constraints;
@@ -71,6 +72,7 @@ internal sealed class ConstraintIndexPoisonTracker(IStorageErrorClassifier class
     bool IsCountable(ConstraintIndexReplayFailure failure, bool storageSucceeded, out EventSequenceNumber position)
     {
         position = default!;
+        if (failure.Error is ProtectedValueKeysUnavailable) return false;
         if (!storageSucceeded || failure.Position is not { } failedAt) return false;
 
         position = failedAt;

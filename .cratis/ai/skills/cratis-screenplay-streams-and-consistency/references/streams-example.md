@@ -8,7 +8,7 @@
 
 ## Course enrollment model
 
-This design-mode course-enrollment example shows separate stream identities, cross-stream payload references, uniqueness constraints and an active-state view. It records rather than enforces the capacity rule. The payload-key fan-in remains refused even with `command reads protected`; read [consistency and concurrency](consistency-and-concurrency.md) before choosing an enforcement boundary.
+This design-mode course-enrollment example shows separate stream identities, cross-stream payload references, uniqueness constraints and an active-state view. It records rather than enforces the capacity rule. The payload-key fan-in remains refused even with `command reads protected`; read [consistency and concurrency](consistency-and-concurrency.md) before choosing an enforcement boundary. To enforce the limit instead, record a second fact on the course and count that ([Limit a count across event sources](consistency-and-concurrency.md#limit-a-count-across-event-sources)).
 
 The example is intentionally not binding-ready: `reads` and the `concurrency` block are PLAY0271; a `require` over the view is PLAY0268. Keep the `pii` marker for the email concept. Compliance markers are not the reason this example refuses binding.
 

@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(19)]
+[Version(20)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -423,6 +423,12 @@ public interface IObserver : IGrainWithStringKey
     /// </summary>
     /// <returns>The <see cref="JobId"/> of the replay job that was started or resumed, or <see cref="JobId.NotSet"/> if the observer is not replayable or not in a state it can replay from (disconnected, quarantined).</returns>
     Task<JobId> Replay();
+
+    /// <summary>
+    /// Rewind the observer now, or when it can if a projection or reducer cannot start a replay at the moment.
+    /// </summary>
+    /// <returns>The <see cref="ReplayRequestOutcome"/> of the request.</returns>
+    Task<ReplayRequestOutcome> RequestReplay();
 
     /// <summary>
     /// Rewind the observer for a definition change, once it is subscribed for the changed definition.

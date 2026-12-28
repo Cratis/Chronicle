@@ -24,7 +24,12 @@ public class and_the_server_stops_before_the_failure_is_stored : given.an_observ
     {
         _subscriber
             .OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
-            .Returns(Task.FromResult(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable)));
+            .Returns(_ =>
+            {
+                // The cursor advanced during delivery, so ordinary catch-up would miss event 42.
+                _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 43UL, LastHandledEventSequenceNumber = 41UL };
+                return ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable);
+            });
         _jobsManager
             .Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Any<CatchUpObserverPartitionRequest>())
             .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));

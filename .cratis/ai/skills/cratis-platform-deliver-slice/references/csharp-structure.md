@@ -1,5 +1,5 @@
 <!-- cratis-ai-managed: skills/cratis-platform-deliver-slice/references/csharp-structure.md -->
-# Lay out a slice in C#
+# Lay out a C# slice
 
 ## Contents
 
@@ -23,9 +23,9 @@ Names are illustrative (a parking office issuing permits); use the application's
   `using Cratis.Chronicle.Keys;` for `[Key]`, `using Cratis.Arc.Chronicle.Reactors;` for `Invoke`,
   `Refused` and `[ExecuteCommandsAsSystem]`, and `using Cratis.Monads;` for `Result<,>`.
 - Specifications have two placements. Use the one the application already has; never add a second.
-  - Default, for an application created from the template: a separate `<App>.Specs` project that
+  - Default, for an application without colocated specs: a separate `<App>.Specs` project that
     references the application, `Cratis.Arc.Chronicle.Testing` and `Cratis.Specifications.XUnit.v3`. Its
-    folders mirror the slice path. The template has no such project; add it.
+    folders mirror the slice path. The `cratis` template colocates (below).
   - An application that already keeps specifications beside its slices (a Stage-rendered application
     does): add the spec folder beside the slice and keep the project's Debug-only setup. See
     `cratis-specifications-exercise-backend`, `references/csharp-colocated.md`.

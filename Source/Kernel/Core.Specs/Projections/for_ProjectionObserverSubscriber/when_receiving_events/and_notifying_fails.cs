@@ -30,7 +30,7 @@ public class and_notifying_fails : given.a_pinned_subscriber
 
     async Task Because() => _result = await _subscriber.OnNext("the-partition", [_event], new(null));
 
-    [Fact] void should_return_failed() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
-    [Fact] void should_keep_the_handled_position() => _result.LastSuccessfulObservation.ShouldEqual(_event.Context.SequenceNumber);
-    [Fact] void should_carry_the_exception_message() => _result.ExceptionMessages.ShouldContain("boom");
+    [Fact] void should_not_fail_the_partition() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
+    [Fact] void should_advance_past_the_handled_event() => _result.LastSuccessfulObservation.ShouldEqual(_event.Context.SequenceNumber);
+    [Fact] void should_not_retry_the_notification() => _notifier.Received(1).Notify(_key.Namespace, "the-partition", Arg.Any<JsonObject>(), Arg.Any<ReadModelChangeContext>());
 }

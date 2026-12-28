@@ -13,7 +13,7 @@ app.use((req, res, next) => {
     const correlation = acceptedCorrelation(req) ?? CorrelationId.create();
     identityProvider.run(actor, () =>
         correlationIdManager.run(correlation, () =>
-            causationManager.run(new CausationType('Dispatch.ShipOrder'), { route: req.path }, () => next())));
+            causationManager.run(new CausationType('Dispatch.ShipOrder'), { operation: 'ship-order' }, () => next())));
 });
 ```
 
@@ -26,7 +26,8 @@ app.use((req, res, next) => {
 | `correlationIdManager` | `run(id, callback)`, `runWithout(callback)`, `current`, `scoped` (`undefined` when none), `setCurrent(id)`, `clear()` | A new ID per append |
 
 - **Identity:** `new Identity(subject, name, userName?, onBehalfOf?)`. The subject is the stable identifier; the name is display text. Chain `onBehalfOf` for delegation and call `withoutDuplicates()` to collapse repeated subjects. `Identity.system`, `Identity.notSet` and `Identity.unknown` are the well-known values. This is the responsible actor, not the compliance subject of the event.
-- **Causation:** properties are a string-to-string map. Call `causationManager.defineRoot({ application: 'dispatch' })` once at startup to describe the process. The client adds its own link for each append, compensation and redaction.
+- **Causation:** properties are a string-to-string map. Call `causationManager.defineRoot({ application: 'dispatch' })` once at startup to describe the process. The client adds its own link for each append, compensation and redaction. Property values are stored in clear text and survive erasing a subject's key, so never record a real path, query string or other personal value.
+- **Node HTTP requests:** `withRequestCausation(request, handler, { routeTemplate: '/orders/:id' }, { causationRequestDetails: 'routeTemplateOnly' })` adds a request link and resolves the namespace for the handler. `routeTemplateOnly` stores the method and the template you supply; pass the router's pattern, never the actual path. The default `all` also stores the path, query string and route values. The option applies per call, so set it in every handler whose URLs can contain personal data.
 - **Correlation:** `new CorrelationId(value)` wraps an accepted GUID; `CorrelationId.create()` makes a new one. An explicit `correlationId` append option wins over the scope. A correlation ID groups work; it is not a retry or idempotency key.
 - **Alternatives:** `setCurrentIdentity`, `add`, `setCurrent` and their clear methods change the current context without restoring a parent. Use them only where `run` cannot wrap the work.
 

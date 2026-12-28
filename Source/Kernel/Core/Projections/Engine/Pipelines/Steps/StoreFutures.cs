@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Releases;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +46,9 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
     /// <summary>Gets the release observations used to gate references.</summary>
     internal IClusterReleases? ClusterReleases { get; init; }
 
+    /// <summary>Gets the parking settings, or null when futures are never parked.</summary>
+    internal Configuration.ProjectionFutures? Parking { get; init; }
+
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
@@ -56,13 +61,20 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
 
         // Store any deferred futures that were created during processing
         var useReferences = ProjectionFutureReferenceFloor.IsReached(ClusterReleases);
+        var pending = 0;
         foreach (var deferred in context.DeferredFutures)
         {
             // A replay after a revision defers the same event again under the future already stored for it.
             _futuresTracker.View.DropAttempts(deferred.Event.Context.SequenceNumber);
             var payload = deferred with { EventSequenceId = projection.EventSequenceId };
-            var future = useReferences ? ProjectionFutureReference.From(deferred, projection.EventSequenceId) : payload;
-            int pending;
+            if (context.IsReplayRetry)
+            {
+                // Only the future needs the existing replay flag on the grain call and in storage.
+                var @event = payload.Event;
+                payload = payload with { Event = @event with { Context = @event.Context.WithState(@event.Context.ObservationState | EventObservationState.Replay) } };
+            }
+
+            var future = useReferences ? ProjectionFutureReference.From(payload, projection.EventSequenceId) : payload;
             try
             {
                 pending = await Add(projection, future);
@@ -81,7 +93,31 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
             _logger.StoredFuture(future.Id, future.ProjectionId);
         }
 
+        await EnforcePendingCap(projection, pending, context.IsReplayRetry || context.Event.Context.ObservationState.HasFlag(EventObservationState.Replay));
         return context;
+    }
+
+    async Task EnforcePendingCap(IProjection projection, int pending, bool isReplay)
+    {
+        if (isReplay)
+        {
+            return;
+        }
+
+        if (Parking is not { ParkingEnabled: true } parking || pending <= parking.PendingCap || !ProjectionFutureParkingFloor.IsReached(ClusterReleases))
+        {
+            return;
+        }
+
+        try
+        {
+            await _projectionFutures.EnforcePendingCap(projection.EventSequenceId);
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            // The deferred futures are stored, so the event must not fail because older ones could not be parked.
+            _logger.FailedEnforcingPendingCap(projection.Identifier, exception.GetType().Name);
+        }
     }
 
     Task<int> Add(IProjection projection, ProjectionFuture future) =>

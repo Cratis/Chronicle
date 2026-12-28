@@ -23,7 +23,8 @@ internal static class ProjectionFutureReference
         {
             SequenceNumber = source.SequenceNumber,
             EventType = source.EventType,
-            EventSourceId = source.EventSourceId
+            EventSourceId = source.EventSourceId,
+            ObservationState = source.ObservationState
         };
 
         // The deferred key does not carry its provenance. Recompute it rather than storing it or a fingerprint.

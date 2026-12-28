@@ -41,12 +41,15 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// </summary>
     public ReadModelContainerName Container => container;
 
+    bool KeepsTimeOfDayAsText { get; init; }
+
     /// <summary>
     /// Gets the same tombstones, telling keys that are times apart the way a sink keeps them.
     /// </summary>
     /// <param name="sink">The <see cref="ISink"/> holding the instances.</param>
     /// <returns>The <see cref="OverlayTombstones"/> for the sink.</returns>
-    public OverlayTombstones KeptBy(ISink sink) => new(storage, suffix, container, sink.KeptTime);
+    public OverlayTombstones KeptBy(ISink sink) =>
+        new(storage, suffix, container, sink.KeptTime) { KeepsTimeOfDayAsText = sink.KeepsTimeOfDayAsText };
 
     /// <summary>
     /// Gets the exact text of the key of an instance, which tells it from every other instance the store keeps.
@@ -54,7 +57,7 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <returns>The canonical key.</returns>
     /// <remarks>It is for matching instances with each other. What is recorded for an instance may be shared, see <see cref="IsRemoved"/>.</remarks>
-    public string TextOf(Key key) => OverlayKeys.Canonical(key, _keptTime);
+    public string TextOf(Key key) => OverlayKeys.Canonical(key, _keptTime, KeepsTimeOfDayAsText);
 
     /// <summary>
     /// Check whether an instance has been removed in the rehearsal or branch.
@@ -86,7 +89,8 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// Gets the tombstones a replay of the container records, kept apart until the replay ends.
     /// </summary>
     /// <returns>The <see cref="OverlayTombstones"/> of the replay.</returns>
-    public OverlayTombstones ForReplay() => new(storage, suffix, new($"{container.Value}{ReplayContainerSuffix}"), _keptTime);
+    public OverlayTombstones ForReplay() =>
+        new(storage, suffix, new($"{container.Value}{ReplayContainerSuffix}"), _keptTime) { KeepsTimeOfDayAsText = KeepsTimeOfDayAsText };
 
     /// <summary>
     /// Make the tombstones a replay recorded the container's: every instance either removed is removed, and no splice

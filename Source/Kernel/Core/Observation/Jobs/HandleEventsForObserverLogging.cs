@@ -77,4 +77,7 @@ internal static partial class HandleEventsForObserverLogging
 
     [LoggerMessage(LogLevel.Warning, "HandleEventsForObserver job step stopped checkpointing because its run no longer admits callbacks ({Reason}). The last durable event sequence number is {LastDurableEventSequenceNumber}; the next run resumes from it")]
     internal static partial void CheckpointCallbackRejected(this ILogger<HandleEventsForObserver> logger, ActivationCallbackRejected reason, EventSequenceNumber lastDurableEventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "The observer did not answer with its current subscription. Events are still delivered to the address the job step already has")]
+    internal static partial void KeepingAddressOfCollapsingProjection(this ILogger<HandleEventsForObserver> logger, Exception error);
 }

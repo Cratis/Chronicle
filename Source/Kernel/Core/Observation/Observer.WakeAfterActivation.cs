@@ -34,7 +34,15 @@ public partial class Observer
 
     bool OwesPromotion => _owedWake?.Work == OwedWakeWork.Promote;
 
-    bool CannotFinishWake => IsRetired || _removed || !_observerExists || IsQuarantined || State.IsReplaying;
+    /// <summary>
+    /// Gets whether the owed routing has nothing left to do: a replay owns everything it was going to find.
+    /// </summary>
+    /// <remarks>
+    /// A replay does not release an owed promotion. One that waits for a subscriber only starts once a standby has taken over.
+    /// </remarks>
+    bool HasNothingToRoute => !_subscription.IsSubscribed || State.IsReplaying;
+
+    bool CannotFinishWake => IsRetired || _removed || !_observerExists || IsQuarantined;
 
     /// <summary>
     /// Leaves routing the woken observer to the turn after the activation.
@@ -103,7 +111,7 @@ public partial class Observer
     {
         DisposeOwedWakeTimer();
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (CannotFinishWake || (owed.Work == OwedWakeWork.Route && !_subscription.IsSubscribed))
+        if (CannotFinishWake || (owed.Work == OwedWakeWork.Route && HasNothingToRoute))
         {
             ReleaseOwedWake();
             return;

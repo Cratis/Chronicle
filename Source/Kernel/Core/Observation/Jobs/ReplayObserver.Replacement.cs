@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -14,14 +15,18 @@ public partial class ReplayObserver
 {
     bool _replaced;
 
-    bool IsReplacedIn(ObserverState? state) =>
-        Request.OwnershipEpoch is not null && state?.ObserverWideClaim is not null && ObserverJobScope.IsObsolete(Request, state);
+    static bool IsReplacedIn(ReplayObserverRequest request, ObserverState? state) =>
+        request.OwnershipEpoch is not null && state?.ObserverWideClaim is not null && ObserverJobScope.IsObsolete(request, state);
 
-    async Task<ObserverState?> ObserverStateForFence()
+    bool IsReplacedIn(ObserverState? state) => IsReplacedIn(Request, state);
+
+    Task<ObserverState?> ObserverStateForFence() => ObserverStateForFence(Request.ObserverKey);
+
+    async Task<ObserverState?> ObserverStateForFence(ObserverKey observerKey)
     {
         try
         {
-            return await GrainFactory.GetGrain<IObserver>(Request.ObserverKey).GetState();
+            return await GrainFactory.GetGrain<IObserver>(observerKey).GetState();
         }
         catch (Exception exception)
         {
