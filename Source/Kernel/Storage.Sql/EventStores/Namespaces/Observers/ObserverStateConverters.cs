@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Keys;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers;
@@ -35,6 +36,7 @@ public static class ObserverStateConverters
             QuarantineReasonEpisodeId = definition.QuarantineReasonEpisodeId,
             WebhookProbe = definition.WebhookProbe is null ? null : JsonSerializer.Serialize(definition.WebhookProbe, ObserverStateJson.Options),
             WebhookRetirement = definition.WebhookRetirement is null ? null : JsonSerializer.Serialize(definition.WebhookRetirement, ObserverStateJson.Options),
+            LastConcludedReplayJob = definition.LastConcludedReplayJob?.Value,
             DurableSubscription = definition.DurableSubscription is null ? null : JsonSerializer.Serialize(definition.DurableSubscription, ObserverStateJson.Options),
             LastHandledEventSequenceNumber = definition.LastHandledEventSequenceNumber,
             NextEventSequenceNumber = definition.NextEventSequenceNumber,
@@ -94,6 +96,7 @@ public static class ObserverStateConverters
             QuarantineReasonEpisodeId = state.QuarantineReasonEpisodeId,
             WebhookProbe = state.WebhookProbe is null ? null : JsonSerializer.Deserialize<Observation.WebhookProbeState>(state.WebhookProbe, ObserverStateJson.Options),
             WebhookRetirement = state.WebhookRetirement is null ? null : JsonSerializer.Deserialize<Observation.WebhookRetirement>(state.WebhookRetirement, ObserverStateJson.Options),
+            LastConcludedReplayJob = state.LastConcludedReplayJob is { } jobId ? (JobId)jobId : null,
             DurableSubscription = state.DurableSubscription is null ? null : JsonSerializer.Deserialize<Observation.ObserverDurableSubscription>(state.DurableSubscription, ObserverStateJson.Options),
             NextEventSequenceNumber = state.NextEventSequenceNumber,
             TailEventSequenceNumber = state.TailEventSequenceNumber,

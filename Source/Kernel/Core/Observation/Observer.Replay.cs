@@ -208,11 +208,9 @@ public partial class Observer
     /// </summary>
     /// <param name="jobId">The job that reports, when it is known.</param>
     /// <returns>True if it has, false if not.</returns>
-    /// <remarks>
-    /// Only this activation remembers it, so a report repeated after the observer was activated again is applied once more.
-    /// </remarks>
     async Task<bool> HasCompletedReplayJob(JobId jobId) =>
-        jobId != JobId.NotSet && (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId;
+        jobId != JobId.NotSet &&
+        (State.LastConcludedReplayJob == jobId || (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId);
 
     /// <summary>
     /// Routes the observer when the end of its replay is reported again, unless it already observes.
@@ -371,7 +369,7 @@ public partial class Observer
         _retryStartsCoveredByReplay.Clear();
         _continuedReplayStarts.Clear();
         _partitionHoldsVersion++;
-        await (unfinished is null ? WriteStateAsync() : StoreUnfinishedReplay(jobId, unfinished, before));
+        await StoreReplayConclusion(jobId, unfinished, before);
 
         // Not before the write: a report that was not stored must be applied when it comes again.
         (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
@@ -379,6 +377,27 @@ public partial class Observer
         if (!IsQuarantined)
         {
             await TransitionTo<Routing>();
+        }
+    }
+
+    /// <summary>
+    /// Stores a replay's conclusion together with its job identity so another activation can recognise a repeated report.
+    /// </summary>
+    /// <param name="jobId">The replay job, when it is known.</param>
+    /// <param name="unfinished">The replay job state when it left partitions unread.</param>
+    /// <param name="before">The observer state before it began to conclude the replay.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task StoreReplayConclusion(JobId jobId, JobStateWithLastHandledEvent? unfinished, ObserverState before)
+    {
+        State = State with { LastConcludedReplayJob = jobId == JobId.NotSet ? before.LastConcludedReplayJob : jobId };
+        try
+        {
+            await (unfinished is null ? WriteStateAsync() : StoreUnfinishedReplay(jobId, unfinished, before));
+        }
+        catch
+        {
+            State = State with { LastConcludedReplayJob = before.LastConcludedReplayJob };
+            throw;
         }
     }
 
