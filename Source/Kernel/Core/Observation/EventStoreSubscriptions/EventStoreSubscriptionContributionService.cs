@@ -166,7 +166,7 @@ internal sealed class EventStoreSubscriptionContributionService(
         var result = await sequence.AppendMany(toAppend, CorrelationId.New(), [], CausedBy(), EventStoreSubscriptionWithdrawal.ScopeFor(id.Value, tail));
         if (!result.HasConcurrencyViolations && (!result.IsSuccess || !result.ConcurrencyCheckPerformed))
         {
-            throw new InvalidOperationException("The event store subscription contribution could not be appended.");
+            throw new InvalidOperationException($"The event store subscription contribution could not be appended ({result.GetRefusalCodes()}).");
         }
 
         return result;
