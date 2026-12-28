@@ -17,6 +17,7 @@ public class and_the_observer_restarts_before_later_events_are_caught_up : given
     static readonly EventSequenceNumber _later = 45UL;
     bool _sequenceIsAvailable;
     Key[] _heldForReplay;
+    Exception? _interruption;
 
     async Task Establish()
     {
@@ -33,16 +34,17 @@ public class and_the_observer_restarts_before_later_events_are_caught_up : given
 
     async Task Because()
     {
-        await Cratis.Specifications.Catch.Exception(() => LastContinuedReplayEnds(_replayEnd, handledAllEvents: true));
+        _interruption = await Cratis.Specifications.Catch.Exception(() => LastContinuedReplayEnds(_replayEnd, handledAllEvents: true));
         _heldForReplay = [.. _faultable.Persisted!.ReplayingPartitions];
-        await Crash();
         _sequenceIsAvailable = true;
+        await Crash();
         _jobsManager.ClearReceivedCalls();
         _observer.SetSubscription(subscription);
         await _observer.TransitionTo<Routing>();
         await RunTimers();
     }
 
+    [Fact] void should_have_interrupted_the_catch_up() => _interruption.ShouldBeOfExactType<InvalidOperationException>();
     [Fact] void should_have_ended_the_replay_of_the_partition() => _heldForReplay.ShouldBeEmpty();
     [Fact] void should_catch_up_from_the_first_event_after_the_replay() => _jobsManager.ReceivedCalls().SelectMany(_ => _.GetArguments()).OfType<CatchUpObserverPartitionRequest>().Select(_ => (_.Key, _.FromSequenceNumber)).ShouldContainOnly((_partlyRead, _afterReplay));
 }
