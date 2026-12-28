@@ -37,6 +37,14 @@ public partial class Sink
     readonly Dictionary<(ProjectionId Owner, Key Partition), EventFailure> _eventFailures = [];
 
     /// <summary>
+    /// Live failures nobody had reported when a replay handled their partitions again. Guarded by <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <remarks>
+    /// A promoted replay holds those events. The collection of a replay that is given up does not become the read model, so the failures are reported then.
+    /// </remarks>
+    readonly Dictionary<(ProjectionId Owner, Key Partition), FailedPartition> _failuresCoveredByReplay = [];
+
+    /// <summary>
     /// Whether a rejection dropped cached state while other writes were unfinished, so the next read waits for them. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
     bool _readsMustSettle;
@@ -141,7 +149,8 @@ public partial class Sink
         }
 
         // Claimed only on a returning path: an exception leaves the outcomes in the ledger for the next drain or EndBulk.
-        FailedPartition[] failures = [.. TakeBulkFailures(queuedEvent.Settled, owner: queuedEvent.Owner), .. result.FailedPartitions];
+        // Another writer can have waited for a batch with this projection's failures, so those are taken as well.
+        FailedPartition[] failures = [.. TakeBulkFailures(_unreportedBulkOutcomes.Keys, owner: queuedEvent.Owner, settled: queuedEvent.Settled), .. result.FailedPartitions];
         lock (_bulkLock)
         {
             // Its own queued write can have been rejected too. The event reports itself when it ends, so not here.
@@ -271,6 +280,23 @@ public partial class Sink
     }
 
     /// <summary>
+    /// Makes the live failures a replay covered available for reporting again, as the replay was given up. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    void RestoreFailuresCoveredByReplay()
+    {
+        foreach (var (key, failure) in _failuresCoveredByReplay)
+        {
+            // The position of a failure from the replay says nothing about the live collection.
+            if (_eventFailures.TryGetValue(key, out var known) && !known.IsFromReplay) continue;
+            var restored = new EventFailure(failure, isFromReplay: false);
+            restored.LeaveUntaken();
+            _eventFailures[key] = restored;
+        }
+
+        _failuresCoveredByReplay.Clear();
+    }
+
+    /// <summary>
     /// Remembers that a reporter has taken a failure, so it can be returned if it is not accepted. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <param name="failure">The failure that was taken.</param>
@@ -281,7 +307,7 @@ public partial class Sink
         if (!_eventFailures.TryGetValue(key, out var remembered))
         {
             // The record was dropped when its window was replaced, before anyone had reported the failure.
-            _eventFailures[key] = remembered = new(failure) { Blocks = false };
+            _eventFailures[key] = remembered = new(failure, _bulkWindowIsReplay) { Blocks = false };
         }
 
         remembered.MarkTaken();
@@ -412,6 +438,10 @@ public partial class Sink
             if (!sinkEvent.IsDropped && _eventFailures.TryGetValue(sinkEvent.FailureKey, out var current) && ReferenceEquals(current, retried))
             {
                 _eventFailures.Remove(sinkEvent.FailureKey);
+                if (_bulkWindowIsReplay && !current.IsFromReplay && (!current.HasBeenTaken || current.IsWaitingToBeTaken))
+                {
+                    _failuresCoveredByReplay[sinkEvent.FailureKey] = current.Partition;
+                }
 
                 // The retry covers these. Reported later, they would make the observer handle the same events once more.
                 DropUnreportedFailures(sinkEvent, sinkEvent.Position);
@@ -584,7 +614,8 @@ public partial class Sink
     /// Where one partition of one projection has to be handled again from. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
     /// <param name="partition">The earliest failure of the partition.</param>
-    sealed class EventFailure(FailedPartition partition)
+    /// <param name="isFromReplay">Whether the write that failed belonged to a replay.</param>
+    sealed class EventFailure(FailedPartition partition, bool isFromReplay)
     {
         bool _wasReturned;
         bool _isWaitingToBeTaken;
@@ -599,6 +630,11 @@ public partial class Sink
         /// Gets or sets whether later events of the partition are refused until the failed one is handled again.
         /// </summary>
         public bool Blocks { get; set; } = true;
+
+        /// <summary>
+        /// Gets whether the write that failed belonged to a replay.
+        /// </summary>
+        public bool IsFromReplay { get; } = isFromReplay;
 
         /// <summary>
         /// Gets whether a failure was returned and has not been handed out again yet.
