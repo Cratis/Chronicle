@@ -388,7 +388,7 @@ public interface ISink
     /// <param name="owner">The projection or reducer reporting the failures, or null for a writer without an owner.</param>
     /// <param name="failures">The failures the observer did not accept.</param>
     /// <remarks>
-    /// MongoDB hands each of them out once more with the next failures it reports, unless its partition has been retried since.
+    /// MongoDB hands a returned failure out with the next failures it reports, unless its partition has been retried since.
     /// SQL, in-memory and graph sinks report a failure to the one who wrote, so they have nothing to keep.
     /// </remarks>
     void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures)

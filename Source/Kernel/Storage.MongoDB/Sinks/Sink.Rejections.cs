@@ -188,14 +188,16 @@ public partial class Sink
     /// <returns>The earliest failure of the partition.</returns>
     FailedPartition RememberFailure((ProjectionId Owner, Key Partition) key, FailedPartition failure)
     {
-        if (_eventFailures.TryGetValue(key, out var known) && known.Partition.EventSequenceNumber.Value <= failure.EventSequenceNumber.Value)
+        // A record that no longer blocks and is not waiting to be handed out has been dealt with. It must not hide this failure.
+        if (_eventFailures.TryGetValue(key, out var known) && (known.Blocks || known.IsWaitingToBeTaken) &&
+            known.Partition.EventSequenceNumber.Value <= failure.EventSequenceNumber.Value)
         {
             known.Blocks = true;
             known.Partition = EarliestFailure([known.Partition, failure]);
             return known.Partition;
         }
 
-        _eventFailures[key] = new(failure);
+        _eventFailures[key] = new(failure, _bulkWindowIsReplay);
         return failure;
     }
 

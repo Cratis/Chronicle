@@ -1165,6 +1165,7 @@ public partial class Sink(
         DiscardQueuedWrites();
         StopBlockingEventFailures(purge: true);
         if (_bulkWindowIsReplay) StopBlockingUnreportedReplayFailures();
+        if (!isReplay) RestoreFailuresCoveredByReplay();
         _isBulkMode = SeedWindowOwners();
         _bulkWindowId = change.Current;
         _bulkWindowIsReplay = isReplay;
@@ -1527,6 +1528,7 @@ public partial class Sink(
             _unreportedBulkOutcomes.Clear();
             if (isOpening) replayCollections.RefuseReplay();
             else if (!replayCollections.ReplayWasRefused) replayCollections.AbandonReplay();
+            RestoreFailuresCoveredByReplay();
         }
 
         if (isOpening) CloseBulkWindow();
@@ -1613,6 +1615,21 @@ public partial class Sink(
 
     async Task<IEnumerable<FailedPartition>> EndReplayFor(ReplayContext context, ProjectionId? owner)
     {
+        try
+        {
+            var failedPartitions = await PromoteReplay(context, owner);
+            lock (_bulkLock) ForgetFailuresCoveredByReplay(owner);
+            return failedPartitions;
+        }
+        catch
+        {
+            lock (_bulkLock) RestoreFailuresCoveredByReplay();
+            throw;
+        }
+    }
+
+    async Task<IEnumerable<FailedPartition>> PromoteReplay(ReplayContext context, ProjectionId? owner)
+    {
         var replayCollections = collections as SinkCollections;
         var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, replayCollections, owner: owner)).ToArray();
 
@@ -1659,6 +1676,16 @@ public partial class Sink(
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
         var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true, owner: owner)).ToArray();
+        lock (_bulkLock)
+        {
+            RestoreFailuresCoveredByReplay();
+            ForgetFailuresOfDiscardedReplay(owner);
+
+            // The flush can also have taken a live failure, for example one an earlier attempt to leave made available again. Nobody
+            // reports what is taken here, so it is given back.
+            ReturnFailures(owner, failedPartitions);
+        }
+
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
@@ -2489,8 +2516,9 @@ public partial class Sink(
     /// <param name="owner">The projection reporting the failures; null takes those of every projection.</param>
     /// <param name="includeOpen">Whether to take failures of open events at shutdown.</param>
     /// <param name="ending">The event taking its own partition's failures, if any.</param>
+    /// <param name="settled">The batches the caller waited for itself, when it also inspects others.</param>
     /// <returns>The failures taken by this caller.</returns>
-    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false, ProjectionId? owner = null, bool includeOpen = false, QueuedEvent? ending = null)
+    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false, ProjectionId? owner = null, bool includeOpen = false, QueuedEvent? ending = null, HashSet<BulkBatch>? settled = null)
     {
         var failures = new List<FailedPartition>();
         lock (_bulkLock)
@@ -2511,8 +2539,9 @@ public partial class Sink(
                     logger.ShutdownBulkWriteOutcomeUnknown((batch.Collection ?? Collection).CollectionNamespace.CollectionName, readModel.Identifier, outcome.Error.GetType().Name, outcome.Failures.Length);
                 }
 
-                // An event that ends takes its own failures only. The end of a replay still has to see the error of the batch.
-                if (kept.Count == 0 && (ending is null || outcome.Error is null)) _unreportedBulkOutcomes.Remove(batch);
+                // An event takes only failures of its own. The end of a replay still has to see the error of the batch.
+                var keepsError = outcome.Error is not null && (ending is not null || (_bulkWindowIsReplay && settled?.Contains(batch) == false));
+                if (kept.Count == 0 && !keepsError) _unreportedBulkOutcomes.Remove(batch);
                 else _unreportedBulkOutcomes[batch] = outcome with { Failures = [.. kept] };
             }
 

@@ -235,14 +235,23 @@ public class ProjectionReplayHandler(
     /// <remarks>
     /// Leaving replay mode writes whatever is still held back to the read model's own container, which is wrong for an
     /// abandoned replay: that is partial state. Flushing it into the replay container first, while still in replay mode,
-    /// leaves nothing to leak. Failed partitions of that flush describe a discarded container and are not recorded.
+    /// leaves nothing to leak. Failed partitions of that flush are not recorded here: most describe the discarded container, and the
+    /// observer can be waiting for the job that abandons. They are given back to the sink, which knows which of them were rejected in
+    /// the read model's own container and reports those with the next live failures.
     /// </remarks>
     /// <param name="pipeline">The <see cref="IProjectionPipeline"/> to take out of replay mode.</param>
     /// <returns>Awaitable task.</returns>
     static async Task Abandon(IProjectionPipeline pipeline)
     {
-        _ = await pipeline.EndBulk();
-        await pipeline.LeaveReplay();
+        var failures = (await pipeline.EndBulk()).ToArray();
+        try
+        {
+            await pipeline.LeaveReplay();
+        }
+        finally
+        {
+            pipeline.ReturnFailures(failures);
+        }
     }
 
     async Task<int> VersionsToKeepFor(ObserverDetails observerDetails) =>
