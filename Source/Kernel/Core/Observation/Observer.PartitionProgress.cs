@@ -157,7 +157,7 @@ public partial class Observer
         Skips.Advanced(partition, before, next);
         return true;
 
-        bool CanUseRead() => State.NextEventSequenceNumber == before && State.SubscribesToAllEvents == allEvents &&
+        bool CanUseRead() => !IsCheckingTerminalCatchUp && State.NextEventSequenceNumber == before && State.SubscribesToAllEvents == allEvents &&
             invalidations == _partitionProgressInvalidations && IsPartitionProgressRun(subscription, run);
     }
 

@@ -64,6 +64,7 @@ public partial class Observer
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         KeepWhileOwed();
         await SettleStaleRecord();
+        await LookForAReplayWaitingForASubscriber();
         if (ReleaseWhenIdle()) return;
         if (!_observerExists || _removed || IsRetired)
         {
@@ -116,7 +117,7 @@ public partial class Observer
     }
 
     async Task<bool> RecoveredBySettlingChecks() =>
-        await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
+        await CheckDeferredRouting() || await CheckTerminalCatchUp() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
         !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing routing &&
@@ -351,6 +352,12 @@ public partial class Observer
         if (State.IsReplaying &&
             (_subscription.EventTypes.Count > 0 || State.SubscribesToAllEvents || State.RunningState == ObserverRunningState.Replaying))
         {
+            if (HasRequestedReplayWaiting)
+            {
+                await CheckWaitingReplay();
+                return true;
+            }
+
             // Removing jobs still drain and own their work (#5378).
             var replayJobs = await _jobsManager.GetOutstandingJobsOf<IReplayObserver>();
             if (IsQuarantined)

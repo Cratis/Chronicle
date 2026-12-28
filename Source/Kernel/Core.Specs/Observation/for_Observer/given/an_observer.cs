@@ -162,7 +162,7 @@ public class an_observer : Specification
         }
 
         var management = Substitute.For<IManagementGrain>();
-        management.GetHosts(true).Returns(new Dictionary<SiloAddress, SiloStatus>());
+        management.GetHosts(true).Returns(_ => ActiveSilos());
         silo.AddProbe(_ => management);
         silo.AddProbe(_ => _observerAlerts);
         silo.AddProbe(_ => _subscriber);
@@ -172,6 +172,12 @@ public class an_observer : Specification
         silo.AddProbe(_ => _namespaces);
         ConfigureProbes(silo);
     }
+
+    /// <summary>
+    /// Gets the active silos of the cluster. By default none is listed.
+    /// </summary>
+    /// <returns>The silos and their status.</returns>
+    protected virtual Dictionary<SiloAddress, SiloStatus> ActiveSilos() => [];
 
     /// <summary>
     /// Creates the meter the observer records its metrics on. By default there is none, so the observer records nothing.
@@ -341,6 +347,9 @@ public class an_observer : Specification
             Id = call.Arg<JobId>(),
             Status = JobStatus.Running
         }));
+
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(call =>
+            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.Success(new() { Id = call.Arg<JobId>() }));
 
         // By default the namespace has no outstanding jobs. It is a separate stub from the jobs manager's lookup, which some
         // specs block, and it reports success: a failed listing is distinguishable from an empty one.

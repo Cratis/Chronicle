@@ -434,6 +434,8 @@ public partial class Observer
             ForgetPartitionProgress(partition);
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
+            RememberCatchUpSkipOwner(partition);
+
             // The current retry has now reached the handler. Its first real failure replaces the client wait.
             if (failure.Deferral?.Reason == PartitionDeferralReason.WaitingForClient) failure.Deferral = null;
 

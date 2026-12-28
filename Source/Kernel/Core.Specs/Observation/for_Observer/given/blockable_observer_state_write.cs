@@ -20,7 +20,11 @@ public class blockable_observer_state_write : IStorage<ObserverState>, IStorageS
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public ObserverState State
     {
-        get => _state;
+        get
+        {
+            return _state;
+        }
+
         set
         {
             _state = value;

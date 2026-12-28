@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -11,6 +12,7 @@ public partial class Observer
     int _watchdogIntervalSeconds = 60;
     DateTimeOffset? _idleSince;
     bool _releasedWhenIdle;
+    bool _replayWaitsForSubscriber;
 
     /// <summary>
     /// Gets whether the watchdog released this activation as idle and it is still idle, so deactivating it changes nothing.
@@ -49,7 +51,7 @@ public partial class Observer
     bool NothingIsOwed =>
         !IsQuarantined &&
         _owedWake is null &&
-        !State.IsReplaying &&
+        (!State.IsReplaying || (_replayWaitsForSubscriber && !_subscription.IsSubscribed)) &&
         State.ReplayingPartitions.Count == 0 &&
         _pendingPartitionReplays.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
@@ -99,6 +101,21 @@ public partial class Observer
 
         DelayDeactivation(TimeSpan.FromSeconds(Math.Max(_watchdogIntervalSeconds, 1) * 3));
     }
+
+    /// <summary>
+    /// Finds out whether the observer has a replay that only waits for a subscriber.
+    /// </summary>
+    /// <remarks>
+    /// A replay without a job is stored and starts at the next subscribe, so it does not need the activation meanwhile.
+    /// </remarks>
+    /// <returns>Awaitable task.</returns>
+    async Task LookForAReplayWaitingForASubscriber() =>
+        _replayWaitsForSubscriber =
+            _idleDeactivationAfter > TimeSpan.Zero &&
+            State.IsReplaying &&
+            !_subscription.IsSubscribed &&
+            !(await _jobsManager.GetOutstandingJobsOf<IReplayObserver>()).Any(job =>
+                job.Request is ReplayObserverRequest request && request.ObserverKey == _observerKey && !IsObsolete(request));
 
     void ConfigureIdleDeactivation(int idleDeactivationAfterSeconds) =>
         _idleDeactivationAfter = TimeSpan.FromSeconds(Math.Max(idleDeactivationAfterSeconds, 0));

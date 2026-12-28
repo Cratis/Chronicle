@@ -14,7 +14,7 @@ public class and_every_event_of_a_subject_is_redacted : given.a_production_event
     async Task Because() => await _eventSequence.Redact(_eventSourceId, RedactionReason.Unknown, [], CorrelationId.New(), [], Identity.System);
 
     [Fact] void should_have_the_rehearsal_change_its_copies() => _rehearsalLog.Received(1).MirrorOriginChanges(_eventSourceId, Arg.Is<IEnumerable<EventType>>(_ => _.SequenceEqual(new[] { _eventType })));
-    [Fact] void should_replay_the_branch_forked_late() => ObserverIn("projection", _late).Received(1).Replay();
+    [Fact] void should_replay_the_branch_forked_late() => ObserverIn("projection", _late).Received(1).RequestReplay();
 
-    [Fact] void should_replay_the_branch_forked_early() => ObserverIn("projection", _early).Received(1).Replay();
+    [Fact] void should_replay_the_branch_forked_early() => ObserverIn("projection", _early).Received(1).RequestReplay();
 }
