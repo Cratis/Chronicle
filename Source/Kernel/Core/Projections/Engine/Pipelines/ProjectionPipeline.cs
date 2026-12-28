@@ -27,7 +27,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="changesetStorage"><see cref="IChangesetStorage"/> for storing changesets as they occur.</param>
 /// <param name="objectComparer"><see cref="IObjectComparer"/> for comparing objects.</param>
 /// <param name="steps">Collection of <see cref="ICanPerformProjectionPipelineStep"/> to perform.</param>
-/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle"/> calls across all pipeline instances that share the same projection identifier.</param>
+/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle(AppendedEvent)"/> calls across all pipeline instances that share the same projection identifier.</param>
 /// <param name="replayScopedCache">The <see cref="IReplayScopedCache"/> whose key-resolution caching is active only for the duration of a replay.</param>
 /// <param name="logger"><see cref="ILogger{T}"/> for logging.</param>
 /// <param name="ensureProvenance">Rechecks database eligibility before accessing the sink.</param>
@@ -53,7 +53,7 @@ public partial class ProjectionPipeline(
     const int MaxFencedAttempts = 8;
 
     /// <summary>
-    /// Serializes the read-modify-write cycle in <see cref="Handle"/>.
+    /// Serializes the read-modify-write cycle in <see cref="Handle(AppendedEvent)"/>.
     /// </summary>
     /// <remarks>
     /// The pipeline performs a read-modify-write cycle against the sink for each event:
@@ -224,7 +224,33 @@ public partial class ProjectionPipeline(
     public void ReturnFailures(IEnumerable<FailedPartition> failures) => sink.ReturnFailures(projection.Identifier, failures);
 
     /// <inheritdoc/>
-    public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, isReplayRetry: false);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
+    {
+        await EnsureProvenance();
+
+        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
+        using var handleScope = await _handleLock.AcquireCoarse();
+        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
+        foreach (var key in keys)
+        {
+            if (await sink.FindOrDefault(key) is { } state)
+            {
+                states.Add((key, state));
+            }
+        }
+
+        return states;
+    }
+
+    /// <summary>Handles a replay retry without changing the event seen by projection steps and sinks.</summary>
+    /// <param name="event">The event being retried.</param>
+    /// <returns>The handled event context.</returns>
+    internal Task<ProjectionEventContext> HandleReplayRetry(AppendedEvent @event) => Handle(@event, isReplayRetry: true);
+
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool isReplayRetry)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -245,7 +271,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event);
+                var context = await PerformSteps(@event, isReplayRetry);
                 foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
 
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
@@ -273,26 +299,7 @@ public partial class ProjectionPipeline(
         }
     }
 
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
-    {
-        await EnsureProvenance();
-
-        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
-        using var handleScope = await _handleLock.AcquireCoarse();
-        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
-        foreach (var key in keys)
-        {
-            if (await sink.FindOrDefault(key) is { } state)
-            {
-                states.Add((key, state));
-            }
-        }
-
-        return states;
-    }
-
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isReplayRetry)
     {
         // Only a write that can wait in a bulk window has to be taken back with its event. A globally scoped projection shares its sink
         // with the same projection of other namespaces, so its events cannot be told apart there either.
@@ -306,6 +313,7 @@ public partial class ProjectionPipeline(
             {
                 OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
                 GenerationDelivery = projection.GenerationDelivery,
+                IsReplayRetry = isReplayRetry,
                 SinkEvent = sinkEvent
             };
 

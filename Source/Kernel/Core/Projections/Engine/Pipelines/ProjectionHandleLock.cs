@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// </summary>
 /// <remarks>
 /// What is being guarded is a shared read-model document in the sink, not grain memory:
-/// <see cref="ProjectionPipeline.Handle"/> reads the current state, computes a changeset from it and writes the
+/// <see cref="ProjectionPipeline.Handle(AppendedEvent)"/> reads the current state, computes a changeset from it and writes the
 /// result back, so two overlapping calls that resolve to the same document lose one another's writes. Nothing in the
 /// actor model serializes that cycle, because <see cref="ProjectionPipeline"/> is a plain class cached once per
 /// projection by the singleton <see cref="IProjectionPipelineManager"/> and shared by every observer subscriber that

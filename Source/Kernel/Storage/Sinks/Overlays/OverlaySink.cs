@@ -411,6 +411,31 @@ public class OverlaySink(
         Write(key, changeset, eventSequenceNumber, mode, (target, changes, writeMode) => own.ApplyChangesImmediately(target, changes, eventSequenceNumber, writeMode));
 
     /// <inheritdoc/>
+    public async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false)
+    {
+        SinkClaimResult? result = null;
+        var failures = await Write(key, changeset, eventSequenceNumber, mode, async (target, changes, writeMode) =>
+        {
+            if (target == key && ReferenceEquals(changes, changeset))
+            {
+                result = await own.ApplyChangesWithClaim(target, changes, eventSequenceNumber, writeMode, claim, immediately);
+                return result.WriteResult.FailedPartitions;
+            }
+
+            return immediately
+                ? await own.ApplyChangesImmediately(target, changes, eventSequenceNumber, writeMode)
+                : await own.ApplyChanges(target, changes, eventSequenceNumber, writeMode);
+        });
+        return result ?? new(SinkWriteResult.Applied(failures), SinkClaimOutcome.NotStored);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> HasClaim(Key key, SinkWriteClaim claim) => own.HasClaim(key, claim);
+
+    /// <inheritdoc/>
+    public Task ReleaseClaims(IReadOnlyCollection<Key> keys, IReadOnlyCollection<SinkWriteClaim> claims) => own.ReleaseClaims(keys, claims);
+
+    /// <inheritdoc/>
     public ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) =>
         own.BeginEvent(owner, partition, position, sharesDocuments);
 

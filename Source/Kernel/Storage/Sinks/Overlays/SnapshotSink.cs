@@ -146,6 +146,19 @@ public class SnapshotSink(
     }
 
     /// <inheritdoc/>
+    public async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false)
+    {
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesWithClaim(key, changeset, eventSequenceNumber, mode, claim, immediately);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> HasClaim(Key key, SinkWriteClaim claim) => inner.HasClaim(key, claim);
+
+    /// <inheritdoc/>
+    public Task ReleaseClaims(IReadOnlyCollection<Key> keys, IReadOnlyCollection<SinkWriteClaim> claims) => inner.ReleaseClaims(keys, claims);
+
+    /// <inheritdoc/>
     public async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
     {
         if (mode != SinkWriteMode.ExactlyOnceRootJoins)

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
@@ -38,7 +39,7 @@ public static class ProtectedValueCodec
     /// <returns>The encrypted value, as a base64 <see cref="JsonValue"/>.</returns>
     public static JsonNode Encrypt(IEncryption encryption, EncryptionKey key, JsonNode value, EncryptionKeyRevision revision)
     {
-        var valueAsString = value.ToString();
+        var valueAsString = PlainTextOf(value);
         var encrypted = encryption.Encrypt(Encoding.UTF8.GetBytes(valueAsString), key, revision);
         var encryptedAsBase64 = Convert.ToBase64String(encrypted);
         return JsonValue.Create(encryptedAsBase64);
@@ -55,7 +56,7 @@ public static class ProtectedValueCodec
     /// <returns>The encrypted value, as a base64 <see cref="JsonValue"/>.</returns>
     public static JsonNode Encrypt(IEncryption encryption, EncryptionKey key, JsonNode value, EncryptionKeyRevision revision, ProtectedValueAddress address)
     {
-        var plaintext = Encoding.UTF8.GetBytes(value.ToString());
+        var plaintext = Encoding.UTF8.GetBytes(PlainTextOf(value));
         var encrypted = encryption.SupportsTypedValues
             ? encryption.Encrypt(plaintext, new EncryptionKeyAtRevision(key, revision), address, AuthenticatedProtectedValue.KindOf(value))
             : encryption.Encrypt(plaintext, key, revision, address);
@@ -140,4 +141,18 @@ public static class ProtectedValueCodec
         encrypted = decoded;
         return true;
     }
+
+    /// <summary>
+    /// Gets the text to protect.
+    /// </summary>
+    /// <param name="value">The value to protect.</param>
+    /// <returns>The text, without JSON quotes for a string value.</returns>
+    /// <remarks>
+    /// A node created from a CLR value such as a Guid or a date is a JSON string, but its <see cref="JsonNode.ToString"/>
+    /// includes the quotes. A node parsed from JSON does not include them, so the two are made the same here.
+    /// </remarks>
+    internal static string PlainTextOf(JsonNode value) =>
+        value.GetValueKind() == JsonValueKind.String && !value.AsValue().TryGetValue<string>(out _)
+            ? JsonNode.Parse(value.ToJsonString())!.ToString()
+            : value.ToString();
 }

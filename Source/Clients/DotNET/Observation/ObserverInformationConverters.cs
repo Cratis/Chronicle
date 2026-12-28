@@ -23,6 +23,7 @@ internal static class ObserverInformationConverters
             information.NextEventSequenceNumber,
             information.HandledEventCount)
         {
+            IsReplayWaiting = information.IsReplayWaiting,
             RunningStateChangedAt = information.RunningStateChangedAt
         };
 
