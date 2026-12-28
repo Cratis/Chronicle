@@ -86,6 +86,18 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
+        if (ContinuedReplayOf(partition) is { } continued)
+        {
+            // The held-back position is behind the events this replay still has to read, so a new job reads them.
+            await HoldContinuedReplay(continued, continued.ResumePosition);
+            return;
+        }
+
+        await ReleasePartitionReplay(partition, heldBackFrom, ownershipEpoch);
+    }
+
+    async Task ReleasePartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch)
+    {
         // A queued replay reads the partition's counts again, so they have to be back before it starts.
         // Another release or a newer replay may have settled the partition while they were stored.
         if (await RestoreCountsRemovedForReplay(partition))
@@ -138,7 +150,9 @@ public partial class Observer
         State = State with
         {
             IsReplaying = false,
-            ReplayingPartitions = new HashSet<Key>(),
+
+            // The retained cursor is already behind what a continued replay still has to read.
+            ReplayingPartitions = State.ReplayingPartitions.Where(_ => ContinuedReplayOf(_) is not null).ToHashSet(),
 
             // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
             // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.

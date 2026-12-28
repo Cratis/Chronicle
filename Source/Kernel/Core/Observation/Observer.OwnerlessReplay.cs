@@ -56,8 +56,11 @@ public partial class Observer
         {
             if (!_ownerlessReplays.TryGetValue(partition, out var queuedEpoch) || queuedEpoch != epoch) continue;
             _ownerlessReplays.Remove(partition);
+            if (ContinuedReplayOf(partition) is not null) continue;
             if (!HasUnconfirmedReplayStart(partition)) await RepairOwnerlessReplay(partition, new(epoch));
         }
+
+        await ContinueReplays();
     }
 
     bool HasUnconfirmedReplayStart(Key partition) =>

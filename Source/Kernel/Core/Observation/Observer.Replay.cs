@@ -159,10 +159,25 @@ public partial class Observer
             return;
         }
 
+        var continued = ContinuedReplayOf(partition);
+        if (continued is not null)
+        {
+            var unread = await FindUnreadPartOfContinuedReplay(continued, jobId, lastHandledEventSequenceNumber);
+            if (!IsCurrentContinuedReplay(continued)) return;
+            if (unread is not null)
+            {
+                await HoldContinuedReplay(continued, unread);
+                return;
+            }
+        }
+
         var start = jobId == JobId.NotSet ? null : TakePartitionReadStart(partition, _ => _.Replay == jobId);
         ForgetPartitionReplayRetryStarts(partition);
         _partitionReplayJobs.Remove(partition);
         await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard, start);
+
+        // The next partition that waits to be continued can start now.
+        if (continued is not null) ScheduleOwnerlessReplayRepair([]);
     }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
@@ -273,6 +288,10 @@ public partial class Observer
     async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, bool replayedWildcard, JobId jobId)
     {
         if (IsRetired || _removed) return;
+
+        // Read before anything changes: a replay whose unread events can not be found is not concluded.
+        var (canConclude, unfinished) = await ReadUnfinishedReplay(jobId, lastHandledEventSequenceNumber, replayStartedAt);
+        if (!canConclude || IsRetired || _removed || await IsFromAReplacedReplayJob(jobId, ReplayCompletionReport)) return;
         try
         {
             await FlushPendingHandledCounts();
@@ -349,8 +368,9 @@ public partial class Observer
         _failuresCountedForReplays.Clear();
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();
+        _continuedReplayStarts.Clear();
         _partitionHoldsVersion++;
-        await WriteStateAsync();
+        await (unfinished is null ? WriteStateAsync() : StoreUnfinishedReplay(jobId, unfinished));
 
         // Not before the write: a report that was not stored must be applied when it comes again.
         (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
