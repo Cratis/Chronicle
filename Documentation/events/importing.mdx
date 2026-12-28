@@ -53,15 +53,18 @@ When your events do not come from one stream, for example several threads or a r
 
 `Complete` waits for every chunk to be acknowledged, closes staging and, unless `WaitForCommit` is `false`, waits for the commit. `Progress` reports the state and counts as the kernel sees them, and ends when the import ends. In the .NET client, a progress query that fails or is refused ends it with a `QueryFailed` error. If access to the event store is revoked while you are following the import, it ends with an `RpcException` instead.
 
-In the .NET client, `Complete` first asks the kernel to complete the import and then reads it to see how the commit goes:
+In the .NET client, `Complete` first asks the kernel to complete the import:
 
 - When you are not permitted to complete the import, `Complete` throws `CommandFailed`. That request starts no commit, but it says nothing about an earlier one for the same import.
 - When the kernel answers that the import cannot be completed, for example because chunks are missing, `Complete` returns the state of the import without waiting, and the reason if the import failed.
-- When the kernel accepted the completion but does not permit you to read the import, `Complete` throws `QueryFailed` instead of waiting. This does not stop the commit.
-- When the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it.
-- When the import no longer exists while `Complete` waits, it returns `Failed` with a reason that says so. This does not tell whether any events were committed, so check the event sequence before you import them again.
 
-When `WaitForCommit` is `false` and the import can't be read, for whatever reason, `Complete` returns the state the kernel answered the completion with, and no counts.
+When the kernel accepted the completion, `Complete` reads the import until it ends, unless `WaitForCommit` is `false`:
+
+- When you are not permitted to read the import, `Complete` throws `QueryFailed`. This does not stop the commit.
+- When the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it.
+- When the import no longer exists, `Complete` returns `Failed` with a reason that says so. This does not tell whether any events were committed, so check the event sequence before you import them again.
+
+When `WaitForCommit` is `false`, `Complete` reads the import once. If the kernel refuses the read or no longer has the import, `Complete` returns the state the kernel answered the completion with, and no counts.
 
 `Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out. If the kernel refuses to read the import afterwards, `Abandon` in the .NET client returns the state the kernel answered the abandon with.
 
