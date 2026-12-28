@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_a_replay_ends_with_unread_events;
 
+[PerFactSpecificationLifecycle]
 public class and_replaying_them_stops_early : given.an_observer_with_an_unfinished_replay
 {
     [Theory]

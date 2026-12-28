@@ -20,7 +20,7 @@ public class and_its_job_can_not_be_read : given.an_observer_with_an_unfinished_
         var failure = await FailToReportEndOfReplay();
 
         (failure is null).ShouldEqual(jobIsMissing);
-        _writes.Any(_ => _.Next == _afterReplay).ShouldBeFalse();
+        _writes.Exists(_ => _.Next == _afterReplay).ShouldBeFalse();
         var state = await _observer.GetState();
         state.NextEventSequenceNumber.ShouldNotEqual(_afterReplay);
         state.RunningState.ShouldEqual(ObserverRunningState.Replaying);

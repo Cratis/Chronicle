@@ -103,5 +103,5 @@ public class an_observer_with_an_unfinished_replay : an_observer_ending_a_replay
             : Catch<JobStateWithLastHandledEvent, JobError>.Failed(JobError.NotFound);
     }
 
-    protected record StoredHandOver(EventSequenceNumber Next, Key[] Replaying, PartitionClaim[] Claims);
+    protected record StoredHandOver(EventSequenceNumber Next, IReadOnlyList<Key> Replaying, IReadOnlyList<PartitionClaim> Claims);
 }

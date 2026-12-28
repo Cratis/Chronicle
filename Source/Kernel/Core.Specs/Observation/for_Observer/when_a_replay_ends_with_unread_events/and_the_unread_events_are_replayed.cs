@@ -24,8 +24,8 @@ public class and_the_unread_events_are_replayed : given.an_observer_with_an_unfi
 
     [Fact] void should_start_one_replay_for_each_partition() => _continued.Select(_ => _.Request.Key).ShouldContainOnly(_partlyRead, _neverRead);
     [Fact] void should_read_from_the_first_unread_events() => _continued.Select(_ => _.Request.FromSequenceNumber).ShouldContainOnly((EventSequenceNumber)21UL, EventSequenceNumber.First);
-    [Fact] void should_read_up_to_the_end_of_the_replay() => _continued.All(_ => _.Request.ToSequenceNumber == _replayEnd).ShouldBeTrue();
-    [Fact] void should_hold_back_everything_after_the_replay() => _continued.All(_ => _.Request.HeldBackFrom! == _afterReplay).ShouldBeTrue();
+    [Fact] void should_read_up_to_the_end_of_the_replay() => _continued.TrueForAll(_ => _.Request.ToSequenceNumber == _replayEnd).ShouldBeTrue();
+    [Fact] void should_hold_back_everything_after_the_replay() => _continued.TrueForAll(_ => _.Request.HeldBackFrom! == _afterReplay).ShouldBeTrue();
     [Fact] void should_run_under_a_newer_claim() => (_started.Epoch.Value > _held.Epoch.Value).ShouldBeTrue();
     [Fact] void should_give_the_job_the_newer_claim() => _continued.Single(_ => _.Request.Key == _partlyRead).Request.OwnershipEpoch.ShouldEqual(_started.Epoch.Value);
     [Fact] void should_ignore_the_report_of_the_earlier_claim() => _faultable.Persisted!.PartitionClaims!.Single(_ => _.Partition == _partlyRead).Epoch.ShouldEqual(_started.Epoch);

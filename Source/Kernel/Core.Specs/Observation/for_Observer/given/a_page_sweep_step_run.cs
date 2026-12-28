@@ -45,7 +45,7 @@ public class a_page_sweep_step_run : Jobs.for_HandleEventsForObserver.given.a_pa
             {
                 var batches = call.Arg<IReadOnlyList<ObserverPartitionBatch>>();
                 delivered.AddRange(batches.SelectMany(_ => _.Events));
-                return new ObserverPageResult(batches.ToDictionary(_ => _.Partition, _ => ObserverSubscriberResult.Ok(_.Events.Last().Context.SequenceNumber)));
+                return new ObserverPageResult(batches.ToDictionary(_ => _.Partition, _ => ObserverSubscriberResult.Ok(_.Events[^1].Context.SequenceNumber)));
             });
 
         _jobStep.SetupForTesting(observer, subscription);

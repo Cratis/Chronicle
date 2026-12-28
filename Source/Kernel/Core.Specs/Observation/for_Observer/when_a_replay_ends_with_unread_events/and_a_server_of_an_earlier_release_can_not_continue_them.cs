@@ -16,7 +16,7 @@ public class and_a_server_of_an_earlier_release_can_not_continue_them : given.an
 
     Task Because() => EndReplayAndContinue();
 
-    [Fact] void should_not_move_past_the_unread_events() => _writes.Any(_ => _.Next == _afterReplay).ShouldBeFalse();
+    [Fact] void should_not_move_past_the_unread_events() => _writes.Exists(_ => _.Next == _afterReplay).ShouldBeFalse();
     [Fact] void should_not_continue_any_partition() => _continued.ShouldBeEmpty();
     [Fact] async Task should_stay_in_replay() => (await _observer.GetState()).RunningState.ShouldEqual(ObserverRunningState.Replaying);
 }
