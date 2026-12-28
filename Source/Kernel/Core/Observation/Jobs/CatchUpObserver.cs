@@ -233,60 +233,25 @@ public class CatchUpObserver(
     async Task StoreIncompletePartitions()
     {
         var steps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
-        var listed = await steps.GetForJob(
-            JobId,
-            JobStepStatus.Unknown,
-            JobStepStatus.Scheduled,
-            JobStepStatus.Running,
-            JobStepStatus.CompletedWithFailure,
-            JobStepStatus.Stopped,
-            JobStepStatus.Failed,
-            JobStepStatus.Unreachable,
-            JobStepStatus.Removing);
-        listed.RethrowError();
-        var partitions = listed.GetResult().Where(step => step is not HandleEventsForObserverState &&
-            (step.GetType() != typeof(JobStepState) || Type.GetType(step.Type.Value) != typeof(IHandleEventsForObserver))).ToArray();
+        var partitions = await IncompletePartitionSteps.List(steps, JobId);
 
-        State.IncompletePartitionsOverflowed = partitions.Length > MaxIncompletePartitions;
+        State.IncompletePartitionsOverflowed = partitions.Count > MaxIncompletePartitions;
         if (State.IncompletePartitionsOverflowed)
         {
-            logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Length);
+            logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Count);
             State.IncompletePartitions = null;
         }
         else
         {
-            var incomplete = new List<IncompletePartition>(partitions.Length);
+            var incomplete = new List<IncompletePartition>(partitions.Count);
             foreach (var step in partitions)
             {
-                incomplete.Add(await ReadIncompletePartition(steps, step));
+                incomplete.Add(await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress));
             }
             State.IncompletePartitions = incomplete;
         }
 
         await WriteIncompletePartitions();
-    }
-
-    async Task<IncompletePartition> ReadIncompletePartition(IJobStepStorage steps, JobStepState step)
-    {
-        var stepId = step.Id.JobStepId;
-        if (step is not HandleEventsForPartitionState partition)
-        {
-            // SQL returns base states from the list, but a typed Read restores the partition and its progress.
-            var read = await steps.Read<HandleEventsForPartitionState>(JobId, stepId);
-            read.RethrowError();
-            if (!read.TryGetResult(out partition))
-            {
-                throw new InvalidOperationException($"Could not read the incomplete catch-up step {stepId}.");
-            }
-        }
-
-        if (partition.Partition?.Value is null || !partition.StartEventSequenceNumber.IsActualValue)
-        {
-            throw new InvalidOperationException($"The incomplete catch-up step {stepId} does not identify its partition and start position.");
-        }
-
-        var lastHandled = _incompleteStepProgress.GetValueOrDefault(stepId, partition.LastSuccessfullyHandledEventSequenceNumber);
-        return new(partition.Partition, lastHandled, partition.StartEventSequenceNumber);
     }
 
     async Task WriteIncompletePartitions()

@@ -62,4 +62,12 @@ internal sealed class ReplayCouldNotBeEnded(string reason, string heldUntil, Exc
     /// <returns>The exception.</returns>
     internal static ReplayCouldNotBeEnded NotEndedOnEverySilo(Exception? innerException) =>
         new("The replay could not be ended on every silo, and the read model it rebuilt was not put in place.", "a new replay ends", innerException);
+
+    /// <summary>
+    /// Creates the exception for a replay that stopped before it had read too many of its partitions.
+    /// </summary>
+    /// <param name="count">The number of partitions it did not finish.</param>
+    /// <returns>The exception.</returns>
+    internal static ReplayCouldNotBeEnded TooManyIncompletePartitions(int count) =>
+        new($"The replay stopped before it finished {count} event sources, which is too many to continue one by one.", "a new replay ends", null);
 }
