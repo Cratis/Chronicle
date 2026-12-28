@@ -23,11 +23,8 @@ public record ProjectionPipelineBinding(IProjection Projection, IProjectionPipel
     /// <summary>Gets or sets whether the idle sweep released this binding.</summary>
     internal bool Swept { get; set; }
 
-    /// <summary>Gets or sets whether the binding was evicted explicitly, so it is no longer the current pipeline of its key.</summary>
-    internal bool Evicted { get; set; }
-
-    /// <summary>Gets or sets whether a hard reset discarded this binding, so it must never become discoverable again.</summary>
-    internal bool Discarded { get; set; }
+    /// <summary>Gets the check for explicit invalidation, which still applies after an idle sweep.</summary>
+    internal Func<bool>? WasInvalidated { get; init; }
 
     /// <summary>Determines whether the pipeline was created from the same definitions as a compiled graph.</summary>
     /// <param name="projection">The compiled graph.</param>

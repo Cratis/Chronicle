@@ -8,6 +8,7 @@ using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.ReadModels;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Cratis.Chronicle.Projections.Engine.Pipelines;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionReplayHandler.when_beginning_replay;
 
@@ -26,7 +27,7 @@ public class and_namespaces_share_a_global_sink : given.a_projection_replay_hand
         _projection.Scope.Returns(ProjectionScope.Global);
         _secondNamespace = _observerDetails with { Key = _observerDetails.Key with { Namespace = "OtherNamespace" } };
         _projections.GetCurrent(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _secondNamespace.Key.ObserverId).Returns(_projection);
-        _projectionPipelineManager.GetFor(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _projection).Returns(_projectionPipeline);
+        _projectionPipelineManager.GetBindingFor(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _projection).Returns(new ProjectionPipelineBinding(_projection, _projectionPipeline));
         _context = new(_readModelType, _readModelName, "previous", DateTimeOffset.UtcNow);
         _replayContexts.Establish(_readModelType, _readModelName).Returns(_context);
 

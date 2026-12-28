@@ -107,10 +107,10 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _pipelines = Substitute.For<IProjectionPipelineManager>();
         var cached = true;
         _pipelines.When(_ => _.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId)).Do(_ => cached = false);
-        _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection).Returns(_ =>
+        _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>()).Returns(_ =>
         {
             _returnedPipeline = cached ? _cachedPipeline : _refreshedPipeline;
-            return _returnedPipeline;
+            return new ProjectionPipelineBinding(_projection, _returnedPipeline);
         });
         silo.AddService(_pipelines);
         silo.AddService(CreateTimeProvider());

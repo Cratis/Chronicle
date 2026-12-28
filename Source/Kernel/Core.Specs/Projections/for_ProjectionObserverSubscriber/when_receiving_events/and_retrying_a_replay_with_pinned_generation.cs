@@ -48,7 +48,7 @@ public class and_retrying_a_replay_with_pinned_generation : given.a_pinned_subsc
             NullLogger<ProjectionPipeline>.Instance,
             () => Task.CompletedTask);
         var binding = new ProjectionPipelineBinding(_projection, pipeline);
-        _pipelines.TryGetFor(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>())
+        _pipelines.TryGetCurrent(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>())
             .Returns(call =>
             {
                 call[3] = binding;

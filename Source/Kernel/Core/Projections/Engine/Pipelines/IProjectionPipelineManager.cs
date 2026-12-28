@@ -23,6 +23,22 @@ public interface IProjectionPipelineManager
     /// <returns>Whether the pipeline exists.</returns>
     bool TryGetFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, ProjectionId id, [NotNullWhen(true)] out ProjectionPipelineBinding? binding);
 
+    /// <summary>Finds only the current binding, not an evicted binding still draining a session.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The event store namespace.</param>
+    /// <param name="id">The projection identifier.</param>
+    /// <param name="binding">The current binding, if registered.</param>
+    /// <returns>Whether a current binding exists.</returns>
+    bool TryGetCurrent(EventStoreName eventStore, EventStoreNamespaceName @namespace, ProjectionId id, [NotNullWhen(true)] out ProjectionPipelineBinding? binding);
+
+    /// <summary>Acquires the pipeline and the exact compiled graph it owns.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The event store namespace.</param>
+    /// <param name="projection">The compiled graph to acquire a pipeline for.</param>
+    /// <param name="isCurrent">Optional check that the definitions still match the local registration.</param>
+    /// <returns>The accepted binding.</returns>
+    Task<ProjectionPipelineBinding> GetBindingFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, EngineProjection projection, Func<bool>? isCurrent = null);
+
     /// <summary>
     /// Create a projection pipeline for a given <see cref="EngineProjection"/>.
     /// </summary>

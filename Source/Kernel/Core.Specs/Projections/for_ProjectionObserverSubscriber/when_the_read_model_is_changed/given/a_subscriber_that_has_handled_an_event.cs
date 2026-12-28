@@ -44,7 +44,8 @@ public class a_subscriber_that_has_handled_an_event : for_ProjectionObserverSubs
         _changedProjection.Accepts(Arg.Any<EventType>()).Returns(true);
         _changedPipeline = Substitute.For<IProjectionPipeline>();
         _factory.Create(_key.EventStore, _key.Namespace, Arg.Any<ProjectionDefinition>(), _changed).Returns(_changedProjection);
-        _pipelines.GetFor(_key.EventStore, _key.Namespace, _changedProjection).Returns(_changedPipeline);
+        _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _changedProjection, Arg.Any<Func<bool>>())
+            .Returns(new ProjectionPipelineBinding(_changedProjection, _changedPipeline));
 
         foreach (var pipeline in new[] { _cachedPipeline, _changedPipeline })
         {

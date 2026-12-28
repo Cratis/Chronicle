@@ -70,10 +70,10 @@ public class a_projection_replay_handler : Specification
         _projectionPipelineManager = Substitute.For<IProjectionPipelineManager>();
         _projectionPipeline = Substitute.For<IProjectionPipeline>();
         _projectionPipeline.EndReplay(Arg.Any<ReplayContext>()).Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
-        _projectionPipelineManager.GetFor(
+        _projectionPipelineManager.GetBindingFor(
             _observerDetails.Key.EventStore,
             _observerDetails.Key.Namespace,
-            Arg.Any<Engine.IProjection>()).Returns(Task.FromResult(_projectionPipeline));
+            Arg.Any<Engine.IProjection>()).Returns(call => new ProjectionPipelineBinding(call.Arg<Engine.IProjection>(), _projectionPipeline));
 
         _handler = new ProjectionReplayHandler(
             _projections,

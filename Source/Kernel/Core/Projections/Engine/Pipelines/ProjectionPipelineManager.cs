@@ -87,6 +87,10 @@ public partial class ProjectionPipelineManager(
     /// <summary>Take before sampling binding idleness. Never acquire a pipeline handle lock under this gate.</summary>
     readonly object _registryGate = new();
 
+    // Kept alive by in-flight acquisitions and by live pipelines' session callbacks, not by retired keys.
+    readonly Dictionary<string, WeakReference<Publication>> _publications = [];
+    long _clearRevision;
+
     /// <summary>
     /// Per-projection handle lock keyed by (eventStore, namespace, projectionId).
     /// </summary>
@@ -134,21 +138,28 @@ public partial class ProjectionPipelineManager(
     }
 
     /// <inheritdoc/>
-    public async Task<IProjectionPipeline> GetFor(
+    public bool TryGetCurrent(EventStoreName eventStore, EventStoreNamespaceName @namespace, ProjectionId id, [NotNullWhen(true)] out ProjectionPipelineBinding? binding) =>
+        _pipelines.TryGetValue(KeyHelper.Combine(eventStore, @namespace, id), out binding);
+
+    /// <inheritdoc/>
+    public async Task<IProjectionPipeline> GetFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, EngineProjection projection) =>
+        (await GetBindingFor(eventStore, @namespace, projection)).Pipeline;
+
+    /// <inheritdoc/>
+    public async Task<ProjectionPipelineBinding> GetBindingFor(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
-        EngineProjection projection)
+        EngineProjection projection,
+        Func<bool>? isCurrent = null)
     {
+        var key = KeyHelper.Combine(eventStore, @namespace, projection.Identifier);
+        var observation = ObservePublication(key);
+
         // Graph payload stays in the observing namespace, even for a Global projection.
         var sinkNamespace = projection.Graph is null && projection.Scope == ProjectionScope.Global ? EventStoreNamespaceName.NotSet : @namespace;
         await EnsureProvenance(eventStore, sinkNamespace, projection);
-        var key = KeyHelper.Combine(eventStore, @namespace, projection.Identifier);
-        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.IsFor(projection))
-        {
-            return pipeline.Pipeline;
-        }
+        if (ExistingBinding(key, observation, projection, isCurrent) is { } existing) return existing;
 
-        pipeline?.Pipeline.ClearPreparedPage();
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace);
 
         if (projection.Graph is { } graph)
@@ -164,8 +175,7 @@ public partial class ProjectionPipelineManager(
             {
                 VerifyProvenance = () => EnsureProvenance(eventStore, sinkNamespace, projection)
             };
-            Bind(key, projection, graphPipeline);
-            return graphPipeline;
+            return Publish(key, observation, projection, graphPipeline, isCurrent);
         }
 
         // A projection is observed per namespace whatever its scope - the events it reacts to only exist there.
@@ -187,8 +197,7 @@ public partial class ProjectionPipelineManager(
 
         var projectionFutures = grainFactory.GetProjectionFutures(eventStore, @namespace, projection.Identifier);
         var newPipeline = Build(eventStore, @namespace, sinkNamespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, null);
-        Bind(key, projection, newPipeline);
-        return newPipeline;
+        return Publish(key, observation, projection, newPipeline, isCurrent);
     }
 
     /// <inheritdoc/>
@@ -200,14 +209,11 @@ public partial class ProjectionPipelineManager(
     {
         if (projection.Graph is not null) throw new EventGenerationDeliveryNotSupported();
         MaterializationGenerationCapabilities.ThrowIfCannotBuild(projection, generation);
-        await EnsureProvenance(eventStore, @namespace, projection);
         var key = GenerationKey(eventStore, @namespace, generation);
-        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.IsFor(projection))
-        {
-            return pipeline.Pipeline;
-        }
+        var observation = ObservePublication(key);
+        await EnsureProvenance(eventStore, @namespace, projection);
+        if (ExistingBinding(key, observation, projection, null) is { } existing) return existing.Pipeline;
 
-        pipeline?.Pipeline.ClearPreparedPage();
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace);
 
         // The generation addresses its destination explicitly; it never goes through the read model's own container
@@ -218,8 +224,7 @@ public partial class ProjectionPipelineManager(
         // itself, so its futures stay where they always were.
         var projectionFutures = grainFactory.GetProjectionFutures(eventStore, @namespace, generation.ObserverId);
         var newPipeline = Build(eventStore, @namespace, @namespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, generation);
-        Bind(key, projection, newPipeline);
-        return newPipeline;
+        return Publish(key, observation, projection, newPipeline, null).Pipeline;
     }
 
     /// <inheritdoc/>
@@ -255,14 +260,10 @@ public partial class ProjectionPipelineManager(
     {
         lock (_registryGate)
         {
-            foreach (var binding in _pipelines.Values.Concat(_draining.Values))
-            {
-                binding.Evicted = true;
-                binding.Discarded = true;
-            }
-
+            _clearRevision++;
             _pipelines.Clear();
             _draining.Clear();
+            _publications.Clear();
         }
 
         _metrics.Pipelines(0);
@@ -281,6 +282,11 @@ public partial class ProjectionPipelineManager(
                 if (!entries.Remove(entry)) continue;
                 entry.Value.Swept = true;
                 entry.Value.Pipeline.ClearPreparedPage();
+            }
+
+            foreach (var entry in _publications.Where(entry => !entry.Value.TryGetTarget(out _)).ToArray())
+            {
+                _publications.Remove(entry.Key);
             }
 
             foreach (var entry in _draining.ToArray())
@@ -326,8 +332,8 @@ public partial class ProjectionPipelineManager(
     {
         lock (_registryGate)
         {
+            if (_publications.TryGetValue(key, out var weak) && weak.TryGetTarget(out var publication)) publication.Revision++;
             if (!_pipelines.TryRemove(key, out var binding)) return null;
-            binding.Evicted = true;
             KeepWhileDraining(key, binding);
             return binding;
         }
@@ -340,55 +346,91 @@ public partial class ProjectionPipelineManager(
         _draining[key] = binding;
     }
 
-    void Bind(string key, EngineProjection projection, IProjectionPipeline pipeline)
+    BuildObservation ObservePublication(string key)
     {
-        var binding = new ProjectionPipelineBinding(projection, pipeline);
-        pipeline.ObserveSessions(() => Rebind(key, binding));
         lock (_registryGate)
         {
-            // A swept binding may have reopened a session while the replacement was resolving its sink.
+            if (!_publications.TryGetValue(key, out var weak) || !weak.TryGetTarget(out var publication))
+            {
+                publication = new();
+                _publications[key] = new(publication);
+            }
+
+            return new(publication, publication.Revision, _clearRevision);
+        }
+    }
+
+    // Both the cache hit and publication must observe the same eviction and replacement rules.
+    ProjectionPipelineBinding? ExistingBinding(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent)
+    {
+        lock (_registryGate) return CheckPublication(key, observation, projection, isCurrent);
+    }
+
+    ProjectionPipelineBinding? CheckPublication(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent)
+    {
+        if (isCurrent?.Invoke() == false) throw new ProjectionPipelineAcquisitionSuperseded();
+        if (_pipelines.TryGetValue(key, out var current) && current.IsFor(projection)) return current;
+        if (observation.ClearRevision != _clearRevision || observation.Revision != observation.Publication.Revision)
+        {
+            throw new ProjectionPipelineAcquisitionSuperseded();
+        }
+
+        return null;
+    }
+
+    ProjectionPipelineBinding Publish(string key, BuildObservation observation, EngineProjection projection, IProjectionPipeline pipeline, Func<bool>? isCurrent)
+    {
+        lock (_registryGate)
+        {
+            if (CheckPublication(key, observation, projection, isCurrent) is { } winner) return winner;
             if (_pipelines.TryGetValue(key, out var previous))
             {
-                previous.Evicted = true;
+                previous.Pipeline.ClearPreparedPage();
                 KeepWhileDraining(key, previous);
             }
 
+            var published = observation with { Revision = ++observation.Publication.Revision };
+            var binding = new ProjectionPipelineBinding(projection, pipeline)
+            {
+                WasInvalidated = () => WasInvalidated(published)
+            };
+            pipeline.ObserveSessions(() => Rebind(key, binding, published));
             _pipelines[key] = binding;
+            _metrics.Pipelines(_pipelines.Count);
+            return binding;
         }
-
-        _metrics.Pipelines(_pipelines.Count);
     }
 
-    /// <summary>
-    /// Makes a binding the idle sweep released discoverable again because a replay or bulk session opened on its pipeline.
-    /// Runs under the same gate as the sweep, so the session's flush/drain never looks for a pipeline the sweep is removing.
-    /// </summary>
-    /// <param name="key">The binding key.</param>
-    /// <param name="binding">The binding.</param>
-    void Rebind(string key, ProjectionPipelineBinding binding)
+    bool WasInvalidated(BuildObservation published)
+    {
+        lock (_registryGate) return published.ClearRevision != _clearRevision || published.Revision != published.Publication.Revision;
+    }
+
+    void Rebind(string key, ProjectionPipelineBinding binding, BuildObservation published)
     {
         lock (_registryGate)
         {
-            if (binding.Discarded) return;
-            if (binding.Evicted)
+            // A hard reset discarded the route entirely; eviction only prevents it becoming current again.
+            if (published.ClearRevision != _clearRevision) return;
+            if (published.Revision != published.Publication.Revision)
             {
                 KeepWhileDraining(key, binding);
             }
-            else if (binding.Swept)
+            else if (binding.Swept && _pipelines.TryAdd(key, binding))
             {
-                if (_pipelines.TryAdd(key, binding))
-                {
-                    binding.Swept = false;
-                }
-                else
-                {
-                    KeepWhileDraining(key, binding);
-                }
+                binding.Swept = false;
             }
         }
 
         _metrics.Pipelines(_pipelines.Count);
     }
+
+    sealed class Publication
+    {
+        internal long Revision { get; set; }
+    }
+
+    readonly record struct BuildObservation(Publication Publication, long Revision, long ClearRevision);
 
     ProjectionPipeline Build(
         EventStoreName eventStore,

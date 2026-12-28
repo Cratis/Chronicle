@@ -79,6 +79,7 @@ public class a_pipeline_manager_with_an_evicted_acquisition : a_pipeline_manager
         {
             _oldSinkRequested.TrySetCanceled();
             _releaseOldSink.TrySetResult(_sink);
+
             // Drain both acquisitions without replacing a failure already reported by the action.
             await Task.WhenAll(
                 oldAcquisition,
@@ -90,11 +91,9 @@ public class a_pipeline_manager_with_an_evicted_acquisition : a_pipeline_manager
     async Task<IProjectionPipeline?> ObserveOldAcquisition()
     {
         IProjectionPipeline? acquired = null;
+
         // Capture a refused acquisition, not the deadline used by the test to await it.
-        await Catch.Exception(async () =>
-        {
-            acquired = await _manager.GetFor(_store, _namespace, _projection);
-        });
+        await Catch.Exception(async () => acquired = await _manager.GetFor(_store, _namespace, _projection));
         return acquired;
     }
 }

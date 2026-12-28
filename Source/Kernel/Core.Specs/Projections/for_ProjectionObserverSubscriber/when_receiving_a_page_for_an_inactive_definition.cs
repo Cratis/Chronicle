@@ -13,7 +13,6 @@ public class when_receiving_a_page_for_an_inactive_definition : given.a_page_sub
 
     async Task Establish()
     {
-        _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection).Returns(_cachedPipeline);
         await _subscriber.OnProjectionDefinitionsChanged(_definition with { IsActive = false });
     }
 

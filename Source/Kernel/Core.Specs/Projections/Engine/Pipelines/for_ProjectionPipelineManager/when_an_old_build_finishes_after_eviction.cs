@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipelineMa
 
 public class when_an_old_build_finishes_after_eviction : given.a_pipeline_manager
 {
-    IProjectionPipeline _stale;
+    IProjectionPipeline _replacement;
     IProjectionPipeline _result;
     IProjection _fresh;
 
@@ -26,12 +26,12 @@ public class when_an_old_build_finishes_after_eviction : given.a_pipeline_manage
         _fresh.ReadModel.Returns(readModel);
         _fresh.DefinitionFingerprint.Returns("fresh");
         _fresh.FencedGlobalIneligibilityReason.Returns((string?)null);
-        await _manager.GetFor(_store, _namespace, _fresh);
+        _replacement = await _manager.GetFor(_store, _namespace, _fresh);
         held.SetResult(_sink);
-        _stale = await oldBuild;
+        await Catch.Exception(() => oldBuild);
     }
 
     async Task Because() => _result = await _manager.GetFor(_store, _namespace, _fresh);
 
-    [Fact] void should_not_return_the_stale_pipeline() => _result.ShouldNotBeSame(_stale);
+    [Fact] void should_keep_the_replacement_pipeline() => _result.ShouldBeSame(_replacement);
 }

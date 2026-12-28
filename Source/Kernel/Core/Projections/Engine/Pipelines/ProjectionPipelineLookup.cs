@@ -18,12 +18,6 @@ internal static class ProjectionPipelineLookup
         if (pipelines.TryGetFor(key.EventStore, key.Namespace, key.ObserverId, out var binding)) return binding;
 
         var projection = await projections.GetCurrent(key.EventStore, key.Namespace, key.ObserverId);
-        if (projection is null) return null;
-        var pipeline = await pipelines.GetFor(key.EventStore, key.Namespace, projection);
-
-        // A concurrent caller may have installed the pipeline first. Return its graph, not our cache miss's graph.
-        return pipelines.TryGetFor(key.EventStore, key.Namespace, key.ObserverId, out binding)
-            ? binding
-            : new(projection, pipeline);
+        return projection is null ? null : await pipelines.GetBindingFor(key.EventStore, key.Namespace, projection);
     }
 }

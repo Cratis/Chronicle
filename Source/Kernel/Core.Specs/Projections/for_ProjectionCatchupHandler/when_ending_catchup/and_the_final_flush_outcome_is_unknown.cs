@@ -36,7 +36,7 @@ public class and_the_final_flush_outcome_is_unknown : Specification
         _pipeline = Substitute.For<IProjectionPipeline>();
         _pipeline.EndBulk().Returns(Task.FromResult<IEnumerable<SinkFailedPartition>>([new(_partition, _sequenceNumber) { OutcomeUnknown = true }]));
         var pipelines = Substitute.For<IProjectionPipelineManager>();
-        pipelines.GetFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, projection).Returns(_pipeline);
+        pipelines.GetBindingFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, projection).Returns(new ProjectionPipelineBinding(projection, _pipeline));
         var grainFactory = Substitute.For<IGrainFactory>();
         _observer = Substitute.For<IObserver>();
         grainFactory.GetGrain<IObserver>(_observerDetails.Key).Returns(_observer);

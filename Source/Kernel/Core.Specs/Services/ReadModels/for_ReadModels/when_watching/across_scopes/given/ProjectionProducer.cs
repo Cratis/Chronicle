@@ -121,6 +121,7 @@ public class ProjectionProducer
             new JsonObject { ["value"] = JsonValue.Create((string?)((IDictionary<string, object?>)call.Arg<ExpandoObject>())["value"]) });
 
         var projection = Substitute.For<EngineProjection>();
+        projection.ReadModel.Returns(readModel);
         projection.Accepts(Arg.Any<EventType>()).Returns(true);
         var factory = Substitute.For<IProjectionFactory>();
         factory.Create(_key.EventStore, _key.Namespace, Arg.Any<ProjectionDefinition>(), readModel).Returns(projection);
@@ -143,7 +144,8 @@ public class ProjectionProducer
             };
         });
         var pipelines = Substitute.For<IProjectionPipelineManager>();
-        pipelines.GetFor(_key.EventStore, _key.Namespace, projection).Returns(pipeline);
+        pipelines.GetBindingFor(_key.EventStore, _key.Namespace, projection, Arg.Any<Func<bool>>())
+            .Returns(new ProjectionPipelineBinding(projection, pipeline));
         silo.AddService(pipelines);
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();

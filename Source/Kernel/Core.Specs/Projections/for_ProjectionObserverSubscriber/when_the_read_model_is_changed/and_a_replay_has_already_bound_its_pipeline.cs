@@ -21,7 +21,7 @@ public class and_a_replay_has_already_bound_its_pipeline : given.a_subscriber_th
         _projection.Accepts(Arg.Any<EventType>()).Returns(false);
         _changedPipeline.IsReplaying().Returns(true);
         var binding = new ProjectionPipelineBinding(_changedProjection, _changedPipeline);
-        _pipelines.TryGetFor(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>())
+        _pipelines.TryGetCurrent(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>())
             .Returns(call =>
             {
                 call[3] = binding;

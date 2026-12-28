@@ -20,6 +20,6 @@ public class and_the_registered_projection_is_stale : given.a_projection_replay_
 
     Task Because() => _handler.BeginReplayFor(_observerDetails);
 
-    [Fact] async Task should_build_with_the_validated_projection() => await _projectionPipelineManager.Received(1).GetFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, _current);
-    [Fact] async Task should_not_build_with_the_stale_registered_projection() => await _projectionPipelineManager.DidNotReceive().GetFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, _projection);
+    [Fact] async Task should_build_with_the_validated_projection() => await _projectionPipelineManager.Received(1).GetBindingFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, _current);
+    [Fact] async Task should_not_build_with_the_stale_registered_projection() => await _projectionPipelineManager.DidNotReceive().GetBindingFor(_observerDetails.Key.EventStore, _observerDetails.Key.Namespace, _projection);
 }

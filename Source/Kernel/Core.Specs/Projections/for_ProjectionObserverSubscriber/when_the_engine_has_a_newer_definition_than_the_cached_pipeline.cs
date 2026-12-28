@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.Projections.Engine.Pipelines;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber;
 
@@ -25,6 +26,7 @@ public class when_the_engine_has_a_newer_definition_than_the_cached_pipeline : g
 
         var refreshed = Substitute.For<Engine.IProjection>();
         refreshed.DefinitionFingerprint.Returns("new");
+        refreshed.ReadModel.Returns(_readModel);
         refreshed.Accepts(Arg.Any<Concepts.Events.EventType>()).Returns(true);
         _engineProjections.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out Arg.Any<string?>())
             .Returns(call =>
@@ -36,6 +38,9 @@ public class when_the_engine_has_a_newer_definition_than_the_cached_pipeline : g
 
         var updated = _definition with { IsRewindable = false };
         _storage.GetEventStore(_key.EventStore).Projections.Get(_key.ObserverId).Returns(updated);
+        _factory.Create(_key.EventStore, _key.Namespace, updated, _readModel).Returns(refreshed);
+        _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, refreshed, Arg.Any<Func<bool>>())
+            .Returns(new ProjectionPipelineBinding(refreshed, _refreshedPipeline));
         _refreshedPipeline.Handle(_event).Returns(ProjectionEventContext.Empty(Substitute.For<Changes.IObjectComparer>(), _event));
     }
 

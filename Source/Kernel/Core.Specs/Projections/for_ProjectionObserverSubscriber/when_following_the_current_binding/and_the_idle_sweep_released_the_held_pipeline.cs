@@ -29,13 +29,13 @@ public class and_the_idle_sweep_released_the_held_pipeline : given.a_subscriber_
                 call[2] = "same";
                 return true;
             });
-        _pipelines.TryGetFor(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>()).Returns(false);
+        _pipelines.TryGetCurrent(_key.EventStore, _key.Namespace, _projection.Identifier, out Arg.Any<ProjectionPipelineBinding?>()).Returns(false);
         _cachedPipeline.Handle(_event).Returns(ProjectionEventContext.Empty(Substitute.For<Changes.IObjectComparer>(), _event));
     }
 
     async Task Because() => _result = await _subscriber.OnNext("the-partition", [_event], new(null));
 
     [Fact] void should_handle_the_event_with_the_held_pipeline() => _ = _cachedPipeline.Received(1).Handle(_event);
-    [Fact] void should_not_build_another_pipeline() => _ = _pipelines.DidNotReceive().GetFor(_key.EventStore, _key.Namespace, _projection);
+    [Fact] void should_not_build_another_pipeline() => _ = _pipelines.DidNotReceive().GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>());
     [Fact] void should_succeed() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
 }

@@ -68,15 +68,19 @@ public class ProjectionObserverSubscriber(
 
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     ObserverKey _observerKey = ObserverKey.NotSet;
-    IProjectionPipeline? _pipeline;
-    EngineProjection? _projection;
+    ProjectionPipelineBinding? _binding;
     IProjectionChangesetNotifier? _changesetNotifier;
     ProjectionWatchGate _watchGate = ProjectionWatchGate.Closed;
-    JsonSchema? _schema;
     Exception? _pipelineBuildFailure;
     ProjectionDefinition _definition = null!;
     Dictionary<Key, AppendedEvent>? _affectedParents;
     long _comparedAnnouncement;
+
+    IProjectionPipeline? Pipeline => _binding?.Pipeline;
+
+    EngineProjection? Projection => _binding?.Projection;
+
+    JsonSchema? Schema => _binding?.ReadModel.GetSchemaForLatestGeneration();
 
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
@@ -158,8 +162,8 @@ public class ProjectionObserverSubscriber(
         var lastSuccessful = EventSequenceNumber.Unavailable;
         ObserverSubscriberResult? failure = null;
         await PreparePage(page);
-        var preparedPipeline = _pipeline;
-        var preparedSchema = _schema;
+        var preparedPipeline = Pipeline;
+        var preparedSchema = Schema;
         try
         {
             // An already watched page keeps its per-run payloads. For an unwatched page collect only keys and
@@ -205,7 +209,7 @@ public class ProjectionObserverSubscriber(
                     return ValueTask.FromResult<ReadModelChangeNotification?>(null);
                 }
 
-                if (touched is not null && ReferenceEquals(preparedPipeline, _pipeline))
+                if (touched is not null && ReferenceEquals(preparedPipeline, Pipeline))
                 {
                     var wasCreatedInPage = touched.TryGetValue(candidate.Context.Key, out var previous) && previous.IsNewInstance;
                     touched[candidate.Context.Key] = new(candidate.Partition, candidate.IsNewInstance || wasCreatedInPage, candidate.LastEvent);
@@ -331,8 +335,8 @@ public class ProjectionObserverSubscriber(
     bool CanReadFinalPageState() =>
         // Keep protected, cross-key (including child removals), removal, and publication projections eager:
         // rereading their root keys does not generally reconstruct a safe, complete notification.
-        _schema?.HasSchemaMetadata() == false &&
-        _projection is { IsEventSourceKeyed: true } projection &&
+        Schema?.HasSchemaMetadata() == false &&
+        Projection is { IsEventSourceKeyed: true } projection &&
         projection.ReadModel.Sink.Type != WellKnownSinkTypes.EventSequence &&
         _definition.Scope == ProjectionScope.Namespaced &&
         IsPlainRoot(_definition);
@@ -407,14 +411,14 @@ public class ProjectionObserverSubscriber(
 
         await EnsurePipeline();
 
-        if (_pipeline is null)
+        if (Pipeline is null)
         {
             return;
         }
 
         try
         {
-            await _pipeline.PreparePage(page);
+            await Pipeline.PreparePage(page);
         }
         catch (Exception ex)
         {
@@ -439,8 +443,8 @@ public class ProjectionObserverSubscriber(
         }
 
         var parents = _affectedParents;
-        var pipeline = _pipeline;
-        var schema = _schema;
+        var pipeline = Pipeline;
+        var schema = Schema;
         _affectedParents = null;
 
         // Interleaved one-shot timer: reading and notifying the parents must neither delay the acknowledgement of the events
@@ -493,7 +497,7 @@ public class ProjectionObserverSubscriber(
             (false, true) => ReadModelChangeType.Added,
             _ => ReadModelChangeType.Modified
         };
-        return CreateNotification(partition, state, ChangeContextFor(changeType, lastEvent), _schema!);
+        return CreateNotification(partition, state, ChangeContextFor(changeType, lastEvent), Schema!);
     }
 
     /// <summary>
@@ -506,7 +510,7 @@ public class ProjectionObserverSubscriber(
     /// notification is withheld rather than guessed (Cratis/Chronicle#4566).
     /// </remarks>
     ExpandoObject? StateToPublish(ProjectionEventContext context) =>
-        _schema?.HasSchemaMetadata() == true ? context.ProtectedState : context.Changeset.CurrentState;
+        Schema?.HasSchemaMetadata() == true ? context.ProtectedState : context.Changeset.CurrentState;
 
     ReadModelChangeNotification CreateNotification(string partition, ExpandoObject state, ReadModelChangeContext change, JsonSchema schema)
     {
@@ -548,13 +552,13 @@ public class ProjectionObserverSubscriber(
         changeset?.HasChanges == true && !ChangesetChildRemovals.OnlyRemovesChildrenFromAll(changeset);
 
     async Task<ObserverSubscriberResult?> RefreshWhenEventIsNotAccepted(AppendedEvent @event, AppendedEvent? lastSuccessfullyObservedEvent) =>
-        _projection?.Accepts(@event.Context.EventType) == false
+        Projection?.Accepts(@event.Context.EventType) == false
             ? await RefreshFromStoredDefinition(lastSuccessfullyObservedEvent)
             : null;
 
     EventType? PinFor(AppendedEvent @event) =>
-        _projection?.GenerationDelivery == EventGenerationDelivery.Pinned
-            ? _projection.EventTypes.FirstOrDefault(_ => _.Id == @event.Context.EventType.Id)
+        Projection?.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? Projection.EventTypes.FirstOrDefault(_ => _.Id == @event.Context.EventType.Id)
             : null;
 
     async Task<ObserverSubscriberResult?> HandleBulkFailuresOf(ProjectionEventContext context, Key partition, IEnumerable<AppendedEvent> events) =>
@@ -591,7 +595,7 @@ public class ProjectionObserverSubscriber(
 
     bool CanNotify(ExpandoObject state) =>
         _definition.IsActive &&
-        ((_projection is not null && ProjectionInitialization.IsChildOnly(_projection)) || !ReadModelInitialization.IsUninitialized(state));
+        ((Projection is not null && ProjectionInitialization.IsChildOnly(Projection)) || !ReadModelInitialization.IsUninitialized(state));
 
     async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(
         Key partition,
@@ -604,14 +608,14 @@ public class ProjectionObserverSubscriber(
         // A definition written after activation is also picked up here.
         await EnsurePipeline();
 
-        if (_pipeline is null)
+        if (Pipeline is null)
         {
             return PipelineUnavailable();
         }
 
         // In a live rehearsal production's projection must have handled what the rehearsal saw before an instance is copied from it.
         // A replay copies nothing: it rebuilds every instance from the rehearsal's whole event log.
-        if (!_pipeline.IsReplaying() &&
+        if (!Pipeline.IsReplaying() &&
             Branches.ProductionCatchUp.WatermarkToWaitFor(_observerKey, events) is { } watermark &&
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
@@ -648,7 +652,7 @@ public class ProjectionObserverSubscriber(
                 }
 
                 var pin = PinFor(@event);
-                if (pin is null && _projection?.Accepts(@event.Context.EventType) == false)
+                if (pin is null && Projection?.Accepts(@event.Context.EventType) == false)
                 {
                     lastSuccessfullyObservedEvent = @event;
                     logger.SkippedEventNotInProjection(@event.Context.EventType, sequenceNumber, _key);
@@ -658,20 +662,20 @@ public class ProjectionObserverSubscriber(
                 // Already-pinned events have been released by the observer. Re-select/release only a mismatch
                 // through the current projection's release boundary, which also migrates an unstored generation.
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
-                    ? await _projection!.ReleaseEvent(pin, @event)
+                    ? await Projection!.ReleaseEvent(pin, @event)
                     : @event;
-                if (writers?.Contains(_pipeline) == false)
+                if (writers?.Contains(Pipeline) == false)
                 {
-                    writers.Add(_pipeline);
+                    writers.Add(Pipeline);
                 }
 
                 // A replay retry carries its epoch even on the legacy path with no retry origin. The retry of a single
                 // partition replay stops at ReplayUpTo. The retry of a whole-observer replay has no limit, so newer events it reads
                 // count as replayed too: they park nothing, and the next live event does.
                 var isReplayRetry = delivery.HasReplayEpoch && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
-                var pipelineContext = handledContext = isReplayRetry && _pipeline is ProjectionPipeline futuresPipeline
+                var pipelineContext = handledContext = isReplayRetry && Pipeline is ProjectionPipeline futuresPipeline
                     ? await futuresPipeline.HandleReplayRetry(eventToHandle)
-                    : await _pipeline.Handle(eventToHandle);
+                    : await Pipeline.Handle(eventToHandle);
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;
@@ -846,10 +850,17 @@ public class ProjectionObserverSubscriber(
 
     async Task EnsurePipeline()
     {
-        if (_pipeline is not null)
+        if (Pipeline is not null)
         {
             FollowCurrentBinding();
-            await FollowAnnouncedReadModel();
+            if (_binding?.WasInvalidated?.Invoke() == true)
+            {
+                await HandlePipeline();
+            }
+            else
+            {
+                await FollowAnnouncedReadModel();
+            }
             return;
         }
 
@@ -880,12 +891,12 @@ public class ProjectionObserverSubscriber(
         if (announcedReadModels is null || !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var definition)) return;
         if (announcement == _comparedAnnouncement) return;
 
-        if (!ReadModels.ReadModelDefinitions.AreEqual(_projection?.ReadModel, definition))
+        if (!ReadModels.ReadModelDefinitions.AreEqual(_binding?.ReadModel, definition))
         {
             await HandlePipeline();
         }
 
-        _comparedAnnouncement = announcement;
+        if (ReadModels.ReadModelDefinitions.AreEqual(_binding?.ReadModel, definition)) _comparedAnnouncement = announcement;
     }
 
     async Task<ObserverSubscriberResult?> RefreshWhenEngineHasNewerDefinition()
@@ -895,7 +906,7 @@ public class ProjectionObserverSubscriber(
         // changed definition before any replay starts, so its fingerprint is the cheap, authoritative signal.
         // Definition metadata survives LRU eviction of the compiled graph.
         if (!engineProjectionsManager.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out var fingerprint) ||
-            fingerprint == _projection?.DefinitionFingerprint)
+            fingerprint == Projection?.DefinitionFingerprint)
         {
             return null;
         }
@@ -926,7 +937,7 @@ public class ProjectionObserverSubscriber(
         _definition = current;
         projectionPipelineManager.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
         await HandlePipeline();
-        return _pipeline is null
+        return Pipeline is null
             ? new(
                 ObserverSubscriberState.Failed,
                 lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
@@ -956,16 +967,18 @@ public class ProjectionObserverSubscriber(
     /// </remarks>
     void FollowCurrentBinding()
     {
-        if (_projection is null ||
-            !projectionPipelineManager.TryGetFor(_key.EventStore, _key.Namespace, _projection.Identifier, out var binding) ||
-            ReferenceEquals(binding.Pipeline, _pipeline) ||
-            binding.Fingerprint != _projection.DefinitionFingerprint)
+        if (Projection is not { } projection ||
+            !projectionPipelineManager.TryGetCurrent(_key.EventStore, _key.Namespace, projection.Identifier, out var binding) ||
+            ReferenceEquals(binding.Pipeline, Pipeline) ||
+            binding.Fingerprint != _binding?.Fingerprint ||
+            !MatchesRegistration(binding.Projection) ||
+            !MatchesExpectedReadModel(binding))
         {
             return;
         }
 
-        _pipeline?.ClearPreparedPage();
-        _pipeline = binding.Pipeline;
+        Pipeline?.ClearPreparedPage();
+        _binding = binding;
     }
 
     async Task HandlePipeline()
@@ -979,25 +992,38 @@ public class ProjectionObserverSubscriber(
         // itself and every partition would report the activation error over and over. Containing the failure
         // here keeps the grain alive, lets OnNext report the actual cause on the failed partition, and lets a
         // later definition change (or the retry in OnNext) rebuild the pipeline without a reactivation.
-        _pipeline?.ClearPreparedPage();
+        Pipeline?.ClearPreparedPage();
         try
         {
             if (_definition.UsesUnsupportedEventSequence()) throw new InvalidOperationException("Projection does not accept the system event sequence.");
             var readModel = await GrainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(_definition.ReadModel, _key.EventStore)).GetDefinition();
             var projection = await projectionFactory.Create(_key.EventStore, _key.Namespace, _definition, readModel);
-            _pipeline = await projectionPipelineManager.GetFor(_key.EventStore, _key.Namespace, projection);
-            _projection = projection;
-            _schema = readModel.GetSchemaForLatestGeneration();
+            var binding = await projectionPipelineManager.GetBindingFor(_key.EventStore, _key.Namespace, projection, () => MatchesRegistration(projection));
+            if (!MatchesRegistration(binding.Projection)) throw new ProjectionPipelineAcquisitionSuperseded();
+            _binding = binding;
             _pipelineBuildFailure = null;
         }
         catch (Exception exception)
         {
-            _pipeline = null;
-            _projection = null;
+            _binding = null;
+            _comparedAnnouncement = 0;
             _pipelineBuildFailure = exception;
             logger.FailedBuildingPipeline(exception, _key);
         }
     }
+
+    bool MatchesExpectedReadModel(ProjectionPipelineBinding binding) =>
+        ReadModels.ReadModelDefinitions.AreEqual(binding.ReadModel,
+            announcedReadModels is not null && announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced)
+                ? announced
+                : _binding?.ReadModel);
+
+    bool MatchesRegistration(EngineProjection projection) =>
+        (!engineProjectionsManager.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out var fingerprint) ||
+            fingerprint == projection.DefinitionFingerprint) &&
+        (announcedReadModels is null ||
+            !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced) ||
+            ReadModels.ReadModelDefinitions.AreEqual(projection.ReadModel, announced));
 
     readonly record struct PendingNotification(Key Partition, ProjectionEventContext Context, ExpandoObject State, bool IsNewInstance, AppendedEvent LastEvent);
 

@@ -52,6 +52,6 @@ public class when_a_definition_adds_an_event : given.a_subscriber_with_a_cached_
     void should_evict_before_acquiring_the_pipeline() => Received.InOrder(() =>
     {
         _pipelines.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
-        _ = _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection);
+        _ = _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>());
     });
 }
