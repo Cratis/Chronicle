@@ -44,7 +44,7 @@ The PostgreSQL maintenance connection must connect to `postgres` as the database
 
 ### Encryption keys after a removal
 
-Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you use the name again, the new namespace gets the same keys for the same subjects. Delete those keys yourself if they must not be used again.
+Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you create the namespace again and it uses the same storage, it gets the same keys for the same subjects. Delete those keys yourself if they must not be used again.
 
 ## Topics
 
