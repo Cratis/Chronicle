@@ -222,7 +222,12 @@ public partial class Sink
     /// Ends the partition blocks of the window without losing its reports. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <param name="purge">Whether to drop records already unblocked by a previous transition.</param>
-    void StopBlockingEventFailures(bool purge)
+    /// <param name="owner">The projection whose window ends; null for every projection.</param>
+    /// <remarks>
+    /// A failure nobody has taken, or that was returned, goes on blocking. Its observer has not recorded it and still delivers later events, which
+    /// would be written now and once more when the partition is handled again from the failed event.
+    /// </remarks>
+    void StopBlockingEventFailures(bool purge, ProjectionId? owner = null)
     {
         if (purge)
         {
@@ -232,6 +237,21 @@ public partial class Sink
             }
         }
 
+        foreach (var (key, failure) in _eventFailures)
+        {
+            if (failure.HasBeenTaken && !failure.IsWaitingToBeTaken && (owner is null || key.Owner == owner)) failure.Blocks = false;
+        }
+    }
+
+    /// <summary>
+    /// Ends every partition block of a replay that was given up, also of failures nobody has taken. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <remarks>
+    /// The failures belong to the abandoned collection. Blocking on them would restart a live partition from an event it has already stored.
+    /// </remarks>
+    void StopBlockingAbandonedReplay()
+    {
+        if (!_bulkWindowIsReplay) return;
         foreach (var failure in _eventFailures.Values) failure.Blocks = false;
     }
 
