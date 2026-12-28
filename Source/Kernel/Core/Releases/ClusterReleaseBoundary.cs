@@ -125,6 +125,15 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion WholeReplayEnd = new(19, 278, 2, "0");
 
     /// <summary>
+    /// The first release that continues the partitions a reactor's whole-observer replay left unread (#7353).
+    /// </summary>
+    /// <remarks>
+    /// Intentionally set too high until the shipping release is assembled; set it to that release's lowest prerelease.
+    /// A floor set too low can lose events during an upgrade; one set too high only repeats unfinished replays.
+    /// </remarks>
+    public static readonly SemanticVersion ContinuedReplays = new(19, 999, 0, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>
