@@ -17,7 +17,6 @@ namespace Cratis.Chronicle.EventSequences.for_AppendedEventsQueue.given;
 /// </summary>
 public class a_queue_behind_its_coordinator : a_queue_verifying_live_gaps
 {
-    readonly TestKitSilo _silo = new();
     protected AppendedEventsQueues _queues;
 
     protected void ObserverIsAt(ulong nextSequenceNumber) =>
@@ -29,11 +28,18 @@ public class a_queue_behind_its_coordinator : a_queue_verifying_live_gaps
         await _queue.AwaitQueueDepletion(500, 10);
     }
 
-    async Task Establish()
+    /// <summary>
+    /// Starts a new activation of the coordinator, which knows nothing about the batches handed over before it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected async Task StartCoordinatorAgain()
     {
-        _silo.AddService<IOptions<ChronicleOptions>>(Options.Create(new ChronicleOptions { Events = new Configuration.Events { Queues = 1 } }));
-        _silo.AddService(Substitute.For<IObservers>());
-        _silo.AddProbe<IAppendedEventsQueue>(_ => _queue);
-        _queues = await _silo.CreateGrainAsync<AppendedEventsQueues>(new EventSequenceKey(_eventSequence, EventStore, Namespace).ToString());
+        var silo = new TestKitSilo();
+        silo.AddService<IOptions<ChronicleOptions>>(Options.Create(new ChronicleOptions { Events = new Configuration.Events { Queues = 1 } }));
+        silo.AddService(Substitute.For<IObservers>());
+        silo.AddProbe<IAppendedEventsQueue>(_ => _queue);
+        _queues = await silo.CreateGrainAsync<AppendedEventsQueues>(new EventSequenceKey(_eventSequence, EventStore, Namespace).ToString());
     }
+
+    Task Establish() => StartCoordinatorAgain();
 }

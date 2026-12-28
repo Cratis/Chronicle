@@ -77,6 +77,12 @@ public class two_seeded_queues : Specification
         }
     };
 
+    protected static AppendedEvent EventAt(ulong sequenceNumber, EventType eventType)
+    {
+        var @event = EventOfType(eventType.Id);
+        return @event with { Context = @event.Context with { SequenceNumber = sequenceNumber } };
+    }
+
     static ObserverId ObserverIdOnQueue(int queueIndex)
     {
         var router = new AppendedEventsQueueRouter(QueueCount);

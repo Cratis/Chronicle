@@ -28,6 +28,12 @@ public class AppendedEventsQueues(IOptions<ChronicleOptions> options, IObservers
     IAppendedEventsQueue[] _queues = [];
     AppendedEventsQueueRouter _router = null!;
     EventSequenceKey _eventSequenceKey = EventSequenceKey.NotSet;
+
+    /// <summary>
+    /// The number that follows the last event handed to the queues. Unknown until this activation has handed over a batch.
+    /// </summary>
+    EventSequenceNumber _nextHandover = EventSequenceNumber.Unavailable;
+
     bool _isResetting;
 
     /// <inheritdoc/>
@@ -61,7 +67,9 @@ public class AppendedEventsQueues(IOptions<ChronicleOptions> options, IObservers
             return;
         }
 
+        await VerifyLiveDeliveryAfterInterruption(batch);
         await Parallel.ForEachAsync(await GetTargetQueues(batch), async (queue, _) => await queue.Enqueue(batch));
+        RememberHandover(batch);
     }
 
     /// <inheritdoc/>
@@ -104,7 +112,9 @@ public class AppendedEventsQueues(IOptions<ChronicleOptions> options, IObservers
         if (_isResetting) return;
         var batch = appendedEvents as IReadOnlyList<AppendedEvent> ?? appendedEvents.ToArray();
         if (batch.Count == 0) return;
+        await VerifyLiveDeliveryAfterInterruption(batch);
         await Parallel.ForEachAsync(await GetTargetQueues(batch), async (queue, _) => await queue.SpillMatchingToCatchup(batch));
+        RememberHandover(batch);
     }
 
     /// <inheritdoc/>
@@ -124,6 +134,38 @@ public class AppendedEventsQueues(IOptions<ChronicleOptions> options, IObservers
     {
         var subscriptions = await _queues[_router.GetQueueIndexFor(observerKey)].GetSubscriptions();
         return subscriptions.Any(subscription => subscription.ObserverKey == observerKey);
+    }
+
+    /// <summary>
+    /// Has every queue compare its subscriptions with storage when a number is missing between the previous batch and the
+    /// last event of this one, or when this activation does not know the previous batch.
+    /// </summary>
+    /// <param name="batch">The events that are handed over, in sequence order.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The missing events can be of any type, so the queues this batch does not go to are told as well. A failure reaches the
+    /// event sequence, which then sends every observer to catch-up. Events recovered by an import can have missing numbers
+    /// between them, so the batch has to be complete itself, not only follow the previous one.
+    /// </remarks>
+    async Task VerifyLiveDeliveryAfterInterruption(IReadOnlyList<AppendedEvent> batch)
+    {
+        var last = batch[^1].Context.SequenceNumber;
+        if (batch[0].Context.SequenceNumber == _nextHandover && last == _nextHandover + (batch.Count - 1)) return;
+        await Parallel.ForEachAsync(_queues, async (queue, _) => await queue.VerifyLiveDeliveryThrough(last));
+    }
+
+    /// <summary>
+    /// Remembers where the next batch has to start, once every target queue has taken this one.
+    /// </summary>
+    /// <param name="batch">The events that were handed over, in sequence order.</param>
+    /// <remarks>
+    /// A failed hand-over must not get here: the event sequence can be lost before it sends the observers to catch-up, and the
+    /// next batch would then look unbroken. A late or repeated batch never moves the number backwards.
+    /// </remarks>
+    void RememberHandover(IReadOnlyList<AppendedEvent> batch)
+    {
+        var next = batch[^1].Context.SequenceNumber.Next();
+        if (!_nextHandover.IsActualValue || next > _nextHandover) _nextHandover = next;
     }
 
     async Task<IEnumerable<IAppendedEventsQueue>> GetTargetQueues(IReadOnlyList<AppendedEvent> batch)
