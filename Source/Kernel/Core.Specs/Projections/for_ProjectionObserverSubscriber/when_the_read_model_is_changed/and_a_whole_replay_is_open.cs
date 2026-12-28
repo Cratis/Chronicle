@@ -224,7 +224,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         Task<IEnumerable<Storage.Sinks.FailedPartition>> ISink.EndBulk()
         {
             Drains++;
-            return base.EndBulk();
+            return EndBulk();
         }
     }
 }
