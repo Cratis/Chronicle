@@ -151,7 +151,13 @@ public class AppendedEventsQueues(IOptions<ChronicleOptions> options, IObservers
     {
         var last = batch[^1].Context.SequenceNumber;
         if (batch[0].Context.SequenceNumber == _nextHandover && last == _nextHandover + (batch.Count - 1)) return;
-        await Parallel.ForEachAsync(_queues, async (queue, _) => await queue.VerifyLiveDeliveryThrough(last));
+        await Parallel.ForEachAsync(_queues, async (queue, _) =>
+        {
+            // Asking for the subscriptions first is what makes this safe during a rolling upgrade. A queue on a silo of an earlier
+            // release cannot read a call to a method it does not have, but it knows this one: Orleans then moves the queue to
+            // a silo of this release, where it starts without subscriptions and has nothing to verify.
+            if ((await queue.GetSubscriptions()).Count > 0) await queue.VerifyLiveDeliveryThrough(last);
+        });
     }
 
     /// <summary>

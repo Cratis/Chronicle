@@ -47,6 +47,7 @@ public class two_seeded_queues : Specification
         for (var queueIndex = 0; queueIndex < QueueCount; queueIndex++)
         {
             var queueGrain = Substitute.For<IAppendedEventsQueue>();
+            queueGrain.GetSubscriptions().Returns([new AppendedEventsQueueObserverSubscription(ObserverKeyFor(ObserverIdOnQueue(queueIndex)), [subscribed_event_type])]);
             _queueGrains[queueIndex] = queueGrain;
             queueGrainsByIdentity[GrainIdKeyExtensions.CreateIntegerKey(queueIndex, _eventSequenceKey).ToString()] = queueGrain;
         }
