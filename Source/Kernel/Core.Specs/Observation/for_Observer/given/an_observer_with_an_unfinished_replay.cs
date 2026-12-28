@@ -11,6 +11,7 @@ using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using NSubstitute.Extensions;
+using JobError = Cratis.Choreography.Storage.Jobs.JobError;
 
 namespace Cratis.Chronicle.Observation.for_Observer.given;
 

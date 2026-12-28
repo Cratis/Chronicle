@@ -26,7 +26,7 @@ public class and_one_partition_has_failed : given.an_observer_with_an_unfinished
     }
 
     [Fact] void should_not_have_moved_the_cursor_anywhere_else() => _writes.TakeWhile(_ => _ != _first).All(_ => _.Next < _afterReplay || _.Next == EventSequenceNumber.Unavailable).ShouldBeTrue();
-    [Fact] void should_hold_only_the_partitions_without_a_failure() => _first.Replaying.Order(Comparer<Key>.Create((a, b) => string.CompareOrdinal(a.ToString(), b.ToString()))).ShouldEqual([_neverRead, _partlyRead]);
+    [Fact] void should_hold_only_the_partitions_without_a_failure() => _first.Replaying.ShouldContainOnly(_neverRead, _partlyRead);
     [Fact] void should_continue_the_partly_read_partition_after_its_last_handled_event() => ResumeOf(_partlyRead).ShouldEqual((EventSequenceNumber)21UL);
     [Fact] void should_continue_the_unread_partition_from_its_start() => ResumeOf(_neverRead).ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_claim_them_for_the_replay_that_left_them() => _first.Claims.All(_ => _.Job == _replayJob && _.Holder == ClaimHolderKind.PartitionReplay).ShouldBeTrue();
