@@ -165,11 +165,6 @@ public class RetryFailedPartition(
         return Task.FromResult<IImmutableList<JobStepDetails>>(steps);
     }
 
-    IEventSequenceStorage GetEventSequenceStorage() => storage
-        .GetEventStore(Request.ObserverKey.EventStore)
-        .GetNamespace(Request.ObserverKey.Namespace)
-        .GetEventSequence(Request.ObserverKey.EventSequenceId);
-
     /// <summary>
     /// Gets the state the retried events are delivered in.
     /// </summary>
@@ -188,6 +183,11 @@ public class RetryFailedPartition(
         request.ReplayEpoch is not null && request.ReplayUpTo is not null
             ? EventObservationState.Replay
             : EventObservationState.None;
+
+    IEventSequenceStorage GetEventSequenceStorage() => storage
+        .GetEventStore(Request.ObserverKey.EventStore)
+        .GetNamespace(Request.ObserverKey.Namespace)
+        .GetEventSequence(Request.ObserverKey.EventSequenceId);
 
     /// <summary>
     /// Check whether the event sequence has reached the position the retry started from.
