@@ -20,7 +20,7 @@ public class and_the_observer_subscribes_after_the_queue_had_nothing_to_verify :
         _emptyQueue.GetSubscriptions().Returns(async _ =>
         {
             await _queue.Subscribe(_observerKey, [_eventType], LiveFilters);
-            return (IReadOnlyList<AppendedEventsQueueObserverSubscription>)[];
+            return [];
         });
         _emptyQueue.Enqueue(Arg.Any<IEnumerable<AppendedEvent>>()).Returns(callInfo => _queue.Enqueue(callInfo.Arg<IEnumerable<AppendedEvent>>()));
         await StartCoordinatorAgain(_emptyQueue);
