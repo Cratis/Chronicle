@@ -434,12 +434,18 @@ public partial class HandleEventsForPartition
             handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
-        var failure = new BatchFailure(
-            eventObserverResult.ExceptionMessages.ToArray(),
-            eventObserverResult.ExceptionStackTrace,
-            FailureKind.Handling,
-            eventObserverResult.FailurePolicy,
-            eventObserverResult.WebhookGone);
+        var refusedRetry = plan.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } stored } &&
+            eventObserverResult.RefusedRetry is { } reported && reported.StoredPosition == stored
+                ? eventObserverResult.RefusedRetry
+                : null;
+        var failure = refusedRetry is not null
+            ? new BatchFailure([ObserverSubscriberResult.RefusedRetryReason], string.Empty, FailureKind.Handling, WebhookDeliveryFailurePolicy.ParkPartition)
+            : new BatchFailure(
+                eventObserverResult.ExceptionMessages.ToArray(),
+                eventObserverResult.ExceptionStackTrace,
+                FailureKind.Handling,
+                eventObserverResult.FailurePolicy,
+                eventObserverResult.WebhookGone);
         progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
         // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the
@@ -452,9 +458,13 @@ public partial class HandleEventsForPartition
             return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         }
 
-        // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
-        if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        if (refusedRetry is { } refusal)
         {
+            progress.LastAttempted = refusal.Event;
+        }
+        else if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        {
+            // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
             progress.LastAttempted = eventObserverResult.FailedAt;
         }
 
@@ -581,6 +591,8 @@ public partial class HandleEventsForPartition
         return new(deliveryTarget.ConnectedClient ?? subscription.Arguments)
         {
             ReplayEpoch = currentState.ReplayEpoch,
+            RetriesFailedPartition = currentState.RetriesFailedPartition,
+            RetryPosition = currentState.RetryPosition,
             Origin = currentState.EpisodeId is not null || currentState.DeferralId is not null
                 ? ObservationOrigin.Retry
                 : currentState.EventObservationState.ToObservationOrigin()
