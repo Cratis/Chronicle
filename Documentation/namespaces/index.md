@@ -44,7 +44,11 @@ The PostgreSQL maintenance connection must connect to `postgres` as the database
 
 ### Encryption keys after a removal
 
-Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you create the namespace again and it uses the same storage, it gets the same keys for the same subjects. Delete those keys yourself if they must not be used again.
+Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you create the namespace again and it uses the same storage, it gets the same keys for the same subjects.
+
+If personal data must become unreadable, [erase the subjects](../compliance/erasing-a-subject.mdx) before you remove the namespace. Do not delete key records directly in the storage. Running silos (Chronicle kernel nodes) keep keys in memory, and only an erasure removes a key from all of them.
+
+**Restart every silo before you use a removed name again.** This also applies when Chronicle dropped the storage. Otherwise, a silo can encrypt new values with a key that is no longer stored, and those values become unreadable once the key leaves its memory. See [#7325](https://github.com/Cratis/Chronicle/issues/7325).
 
 ## Topics
 
