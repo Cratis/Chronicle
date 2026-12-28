@@ -27,6 +27,6 @@ public class when_building_an_http_service_with_operations : Specification
     [Fact] void should_carry_the_route() => _result.Endpoint.Writes!.Operations["PutCustomer"].Route.ShouldEqual("/customers/{key}");
     [Fact] void should_carry_the_headers() => _result.Endpoint.Writes!.Operations["PutCustomer"].Headers["X-Api-Version"].ShouldEqual("2");
     [Fact] void should_send_the_read_model_by_default() => _result.Endpoint.Writes!.Operations["PutCustomer"].Body.ShouldEqual(ExternalServiceOperationBody.ReadModel);
-    [Fact] void should_send_no_body_when_asked() => _result.Endpoint.Writes!.Operations["DeleteCustomer"].Body.ShouldEqual(ExternalServiceOperationBody.None);
+    [Fact] void should_send_no_body_when_asked() => _result.Endpoint.Writes!.Operations["DeleteCustomer"].Body.ShouldEqual(ExternalServiceOperationBody.Empty);
     [Fact] void should_declare_the_read() => _result.Endpoint.Writes!.Operations["GetCustomer"].Role.ShouldEqual(ExternalServiceOperationRole.Read);
 }

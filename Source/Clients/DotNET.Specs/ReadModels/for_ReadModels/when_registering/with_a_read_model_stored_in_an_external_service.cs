@@ -41,5 +41,5 @@ public class with_a_read_model_stored_in_an_external_service : given.all_depende
     [Fact] void should_name_the_upsert() => _capturedRequest.ReadModels[0].Sink.ExternalService!.Upsert.ShouldEqual("PutCustomer");
     [Fact] void should_name_the_remove() => _capturedRequest.ReadModels[0].Sink.ExternalService!.Remove.ShouldEqual("DeleteCustomer");
     [Fact] void should_name_the_read() => _capturedRequest.ReadModels[0].Sink.ExternalService!.Read.ShouldEqual("GetCustomer");
-    [Fact] void should_carry_the_replay_setting() => _capturedRequest.ReadModels[0].Sink.ExternalService!.Replay.ShouldEqual(Contracts.Sinks.ExternalServiceReplay.None);
+    [Fact] void should_carry_the_replay_setting() => _capturedRequest.ReadModels[0].Sink.ExternalService!.Replay.ShouldEqual(Contracts.Sinks.ExternalServiceReplay.Disallowed);
 }

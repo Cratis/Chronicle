@@ -35,4 +35,10 @@ public class SinkDefinition
     /// </remarks>
     [ProtoMember(4)]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets external-service target metadata, set exactly when <see cref="TypeId"/> is <c>ExternalService</c>.
+    /// </summary>
+    [ProtoMember(5)]
+    public ExternalServiceSinkConfiguration? ExternalService { get; set; }
 }

@@ -41,6 +41,6 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
             Method = method.Method,
             Route = route,
             Headers = _headers,
-            Body = _withoutBody ? ExternalServiceOperationBody.None : ExternalServiceOperationBody.ReadModel
+            Body = _withoutBody ? ExternalServiceOperationBody.Empty : ExternalServiceOperationBody.ReadModel
         };
 }

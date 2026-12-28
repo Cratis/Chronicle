@@ -63,7 +63,11 @@ public static class ExternalServiceConverters
             definition.Endpoint.Database?.Database ?? string.Empty,
             definition.Endpoint.Database?.Username ?? string.Empty,
             definition.Endpoint.Database?.Options.ToDictionary(_ => _.Key, _ => string.Empty) ?? new Dictionary<string, string>(),
-            HeaderValuesSetOf(definition.Endpoint.Http));
+            HeaderValuesSetOf(definition.Endpoint.Http))
+        {
+            AllowWrites = definition.Endpoint.Writes?.AllowWrites ?? false,
+            Operations = definition.Endpoint.Writes?.ToContract().Operations ?? new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>()
+        };
 
     /// <summary>
     /// Saves an external service definition while preserving existing database option values that were left blank.
@@ -113,7 +117,8 @@ public static class ExternalServiceConverters
             (ExternalServiceEndpointType)endpoint.Type,
             endpoint.Http?.ToKernel(),
             endpoint.Database?.ToKernel(),
-            endpoint.Schema?.ToKernel());
+            endpoint.Schema?.ToKernel(),
+            endpoint.Writes?.ToKernel());
 
     static Contracts.ExternalServices.ExternalServiceEndpoint ToContract(this ExternalServiceEndpoint endpoint) =>
         new()
@@ -121,7 +126,43 @@ public static class ExternalServiceConverters
             Type = (Contracts.ExternalServices.ExternalServiceEndpointType)endpoint.Type,
             Http = endpoint.Http?.ToContract(),
             Database = endpoint.Database?.ToContract(),
-            Schema = endpoint.Schema?.ToContract()
+            Schema = endpoint.Schema?.ToContract(),
+            Writes = endpoint.Writes?.ToContract()
+        };
+
+    internal static ExternalServiceWrites ToKernel(this Contracts.ExternalServices.ExternalServiceWrites writes) =>
+        new(
+            writes.AllowWrites,
+            (writes.Operations ?? new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>())
+                .ToDictionary(_ => _.Key, _ => _.Value.ToKernel()));
+
+    internal static Contracts.ExternalServices.ExternalServiceWrites ToContract(this ExternalServiceWrites writes) =>
+        new()
+        {
+            AllowWrites = writes.AllowWrites,
+            Operations = writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToContract())
+        };
+
+    internal static ExternalServiceOperation ToKernel(this Contracts.ExternalServices.ExternalServiceOperation operation) =>
+        new(
+            (ExternalServiceOperationRole)(int)operation.Role,
+            operation.Method ?? string.Empty,
+            operation.Route ?? string.Empty,
+            (operation.Headers ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (ExternalServiceOperationBody)(int)operation.Body,
+            operation.KeyField ?? string.Empty,
+            operation.BodyField ?? string.Empty);
+
+    internal static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation) =>
+        new()
+        {
+            Role = (Contracts.ExternalServices.ExternalServiceOperationRole)(int)operation.Role,
+            Method = operation.Method,
+            Route = operation.Route,
+            Headers = operation.OperationHeaders.ToDictionary(_ => _.Key, _ => _.Value),
+            Body = (Contracts.ExternalServices.ExternalServiceOperationBody)(int)operation.Body,
+            KeyField = operation.KeyField,
+            BodyField = operation.BodyField
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>
