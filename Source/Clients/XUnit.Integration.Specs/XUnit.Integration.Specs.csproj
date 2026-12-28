@@ -4,6 +4,8 @@
         <RootNamespace>Cratis.Chronicle.XUnit.Integration</RootNamespace>
         <IsTestProject>true</IsTestProject>
         <IsPackable>false</IsPackable>
+        <!-- Read by the local quality gates, which leave container-based specs to CI. These specify the harness itself and start no container. -->
+        <CratisContainerSpecs>false</CratisContainerSpecs>
     </PropertyGroup>
 
     <ItemGroup>
