@@ -1064,8 +1064,12 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             });
         }
 
+        // Set by the stream itself and not by the scheduler, which already stops while the stream can still be open.
+        var streamHasEnded = false;
+
         // https://github.com/dotnet/reactive/issues/459
         var subscription = eventsToObserve
+            .Finally(() => Volatile.Write(ref streamHasEnded, true))
             .Where(_ => !IsEnded(cancellationToken))
             .Select(events =>
             {
@@ -1093,7 +1097,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 return TrackDelivery(
                     attempt.StaleAt,
                     () => isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt),
-                    () => !scheduler.IsStopped).ToObservable();
+                    () => !Volatile.Read(ref streamHasEnded)).ToObservable();
 
                 Task Reject(DeliveryRejection rejection)
                 {

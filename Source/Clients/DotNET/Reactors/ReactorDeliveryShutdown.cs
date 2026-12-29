@@ -53,7 +53,7 @@ internal sealed class ReactorDeliveryShutdown : IDisposable
     /// </summary>
     /// <param name="deadline">When the kernel gives up on the delivery, or null if it did not say.</param>
     /// <param name="schedule">Schedules the delivery. Called before this method returns, to keep the order of arrival.</param>
-    /// <param name="isAwaited">Tells whether the kernel still waits for an answer. It does not once the stream of the delivery has ended.</param>
+    /// <param name="isAwaited">Tells whether the kernel still waits for an answer. It does not once the stream of the delivery has ended. It must not block.</param>
     /// <returns>A task completing when the scheduled delivery has run, was rejected or was skipped.</returns>
     public async Task Track(DateTimeOffset? deadline, Func<Task> schedule, Func<bool> isAwaited)
     {
@@ -171,22 +171,18 @@ internal sealed class ReactorDeliveryShutdown : IDisposable
 
     TimeSpan GetDrainLimit()
     {
-        OpenDelivery[] openDeliveries;
-        lock (_gate)
-        {
-            openDeliveries = [.. _openDeliveries];
-        }
-
-        // Asked outside the gate, because the answer comes from behind the lock of a scheduler.
-        // The kernel has already given up on a delivery whose deadline has passed.
         var now = _timeProvider.GetUtcNow();
         var limit = _drainTimeout;
-        foreach (var delivery in openDeliveries.Where(delivery => delivery.Deadline > now && delivery.IsAwaited()))
+        lock (_gate)
         {
-            var remaining = delivery.Deadline - now - _deadlineMargin;
-            if (remaining < limit)
+            // The kernel has already given up on a delivery whose deadline has passed.
+            foreach (var delivery in _openDeliveries.Where(delivery => delivery.Deadline > now && delivery.IsAwaited()))
             {
-                limit = remaining;
+                var remaining = delivery.Deadline - now - _deadlineMargin;
+                if (remaining < limit)
+                {
+                    limit = remaining;
+                }
             }
         }
 

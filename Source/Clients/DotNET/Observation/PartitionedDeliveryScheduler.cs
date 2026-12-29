@@ -55,20 +55,6 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     public int MaxConcurrentPartitions { get; }
 
     /// <summary>
-    /// Gets a value indicating whether the scheduler has stopped, which it also does when the stream of its deliveries ends.
-    /// </summary>
-    public bool IsStopped
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _stopped;
-            }
-        }
-    }
-
-    /// <summary>
     /// Gets the number of deliveries still linked for ordering, including those in flight.
     /// </summary>
     internal int LinkedDeliveryCount
