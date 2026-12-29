@@ -54,8 +54,9 @@ public sealed partial class FederationEnrolledIdentities(
             ECDsa key;
             try
             {
-                // The key is owned by the certificate it is attached to, which outlives this call.
+#pragma warning disable CA2000 // The key is owned by the certificate it is attached to, which outlives this call.
                 key = await Unwrap(installed.ProtectedPrivateKey, Purpose, installed.Identity, installed.Serial);
+#pragma warning restore CA2000
             }
             catch (Exception ex) when (ex is CryptographicException or FormatException)
             {
