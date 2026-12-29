@@ -60,13 +60,16 @@ internal static class ExternalServiceDates
 
     static string? ShortTextOf(string text, Type? target)
     {
-        // Text that can be read already is left alone, and so is text that is no date or time: reading it gives the error.
+        // Text that can be read already is left alone, and so is text that lacks the date or the time: reading it gives the error.
+        // Parsing such text here would add today's date or midnight instead.
         if (target is null || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment)) return null;
+        var readsAsDate = DateOnly.TryParse(text, CultureInfo.InvariantCulture, out _);
         if (target == typeof(DateOnly))
         {
-            return DateOnly.TryParse(text, CultureInfo.InvariantCulture, out _) ? null : moment.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var startsWithDate = text.Length > 10 && DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+            return readsAsDate || !startsWithDate ? null : moment.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
-        return TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out _) ? null : moment.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
+        return readsAsDate || TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out _) ? null : moment.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
     }
 }

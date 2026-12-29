@@ -25,7 +25,7 @@ public class a_date_or_time : given.a_sink
         var schema = JsonSchema.FromJson($$$$"""
             {"type":"object","properties":{
                 "value":{{{{property}}}},
-                "optional":{"oneOf":[{"type":"null"},{{{{item}}}}]},
+                "optional":{"anyOf":[{"type":"null"},{{{{item}}}}]},
                 "items":{"type":"array","items":{{{{item}}}}}
             }}
             """);
@@ -43,12 +43,15 @@ public class a_date_or_time : given.a_sink
         ValueOf(((IEnumerable)found["items"]!).Cast<object>().Single()).ShouldEqual(expected);
     }
 
-    [Fact]
-    public async Task should_refuse_text_that_is_no_date()
+    [Theory]
+    [InlineData("date", "tomorrow")]
+    [InlineData("date", "03:04:05Z")]
+    [InlineData("time", "1990-01-02")]
+    public async Task should_refuse_text_without_the_date_or_time(string format, string text)
     {
-        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string","format":"date"}}}""");
+        var schema = JsonSchema.FromJson($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
         var transport = new given.recording_transport();
-        transport.Stored["customer-1"] = new JsonObject { ["value"] = "tomorrow" };
+        transport.Stored["customer-1"] = new JsonObject { ["value"] = text };
 
         var error = await Catch.Exception(async () => await CreateSink(schema, transport).FindOrDefault("customer-1"));
 
