@@ -163,6 +163,8 @@ OpenTelemetry meters `Cratis.Chronicle.Federation` and the kernel meter carry ev
 
 Public events should not carry personal data. As a safeguard, the producer never forwards an event whose event type schema carries protected properties (personal data or `[Encrypted]` values) unless the grant or policy entry lists the event type in `ProtectedEventTypes`. Such events are skipped, counted by the `skipped-protected` metric, and the cursor moves past them. This keeps plaintext and key material from crossing an organization boundary by accident.
 
+The opt-in works only for events that the other kernel pulls. A kernel that dials an authority and serves its own events over that connection has no such setting, so it always skips events with protected values. Neither application gets an error; look at the `skipped-protected` metric on the kernel that serves.
+
 When an event type is opted in, the producer releases the protected values with the key of the event's compliance subject and sends them over the mutually authenticated, encrypted link. Keys never cross. The consumer appends the event to its inbox through the normal path, which protects the values again under its own key for the same subject, so the two organizations hold separate copies and erase them independently. Events forwarded this way are counted by the `forwarded.protected` metric. Erasing a subject on one side is not propagated to the other yet; see [decision 0042](https://github.com/Cratis/Chronicle/blob/main/decisions/0042-personal-data-crosses-a-federation-link-only-by-explicit-opt-in.md). Opt in only event types whose consumer protects the same properties, because the consumer must register the event type with its compliance metadata for the values to be protected again.
 
 ## Hosted federation
@@ -343,7 +345,7 @@ A certificate says who a peer is. A policy says what that peer may do. The polic
 
 `AllPolicies` lists them. Every change is an event with the identity that acted, and takes effect on the subject's links at once without affecting any other subject.
 
-Each direction has its own entry, seen from the kernel that accepts the connection: `AcceptorOutbound` means the peer pulls events from this kernel, `AcceptorInbound` means the peer sends events to it. An entry names the target (an event store and a namespace) and the allowed event types, either every public event type or a list. The ceiling is always the public event types, and event types with protected personal data are never forwarded. Only `AcceptorOutbound` is served today; `AcceptorInbound` can be recorded now so a policy does not have to change when the peer-to-acceptor direction arrives.
+Each direction has its own entry, seen from the kernel that accepts the connection: `AcceptorOutbound` means the peer pulls events from this kernel, `AcceptorInbound` means the peer sends events to it. An entry names the target (an event store and a namespace) and the allowed event types, either every public event type or a list. The ceiling is always the public event types. Event types with protected values are forwarded only where [Personal data across a link](#personal-data-across-a-link) allows it. For `AcceptorInbound`, the peer opens the connection and serves its events over it, as described in [One connection for both directions](#one-connection-for-both-directions).
 
 A peer is admitted only when all of these hold, and every check reads the current state:
 
@@ -417,7 +419,7 @@ The dialer reconnects with backoff when the connection is lost and resumes both 
 | `EventStore`, `Namespace` | The local event store whose inbox receives the authority's events and whose outbox is served to it. `EventStore` has no default and is required for dialing; `Namespace` defaults to `Default`. |
 | `LogicalSource` | The source name your event store subscriptions use for the authority. Defaults to `hosted`. |
 | `Serve` | Also produces this kernel's public outbox to the authority over the same connection. Off by default; the authority still needs an `AcceptorInbound` entry for this kernel. |
-| `ServeEventTypes` | Limits what is served. Empty serves every public event type. |
+| `ServeEventTypes` | Limits what is served. Empty serves every public event type, except types with protected values, which are never served over a dialed connection. |
 
 Because the authority decides the target from the policy, the dialer names no event store or namespace on the authority.
 

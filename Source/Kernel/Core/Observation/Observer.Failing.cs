@@ -434,6 +434,8 @@ public partial class Observer
             ForgetPartitionProgress(partition);
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
+            RememberCatchUpSkipOwner(partition);
+
             // The current retry has now reached the handler. Its first real failure replaces the client wait.
             if (failure.Deferral?.Reason == PartitionDeferralReason.WaitingForClient) failure.Deferral = null;
 
@@ -752,7 +754,8 @@ public partial class Observer
     async Task<bool> ResolveFailedPartition(
         Key partition,
         RetryCompletion? retryCompletion = null,
-        (FailedPartition Failure, FailedPartitionAttempt LastAttempt)? replayedFailure = null)
+        (FailedPartition Failure, FailedPartitionAttempt LastAttempt)? replayedFailure = null,
+        Action? whenCleared = null)
     {
         var episodeId = retryCompletion?.EpisodeId;
         var deferralId = retryCompletion?.DeferralId;
@@ -781,7 +784,7 @@ public partial class Observer
             if (retryCompletion is not null && Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return false;
             if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
             {
-                await PersistResolvedPartition(partition, retryCompletion);
+                await PersistResolvedPartition(partition, retryCompletion, whenCleared);
                 return true;
             }
         }
@@ -795,7 +798,7 @@ public partial class Observer
         return false;
     }
 
-    async Task PersistResolvedPartition(Key partition, RetryCompletion? completion)
+    async Task PersistResolvedPartition(Key partition, RetryCompletion? completion, Action? whenCleared = null)
     {
         if (completion is { } retry)
         {
@@ -815,6 +818,7 @@ public partial class Observer
             State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
         }
 
+        whenCleared?.Invoke();
         ChangeAlertState();
         await WriteStateAsync();
         await WriteFailedPartitions();

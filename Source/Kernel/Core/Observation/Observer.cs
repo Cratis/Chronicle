@@ -415,9 +415,9 @@ public partial class Observer(
     /// <inheritdoc/>
     public Task<IEnumerable<Key>> GetFailedPartitionKeys()
     {
-        var failed = Failures.Partitions.Select(p => p.Partition).ToArray();
-        RecordCatchUpSkips(failed);
-        return Task.FromResult<IEnumerable<Key>>([.. failed.Union(UnsettledCatchUps())]);
+        var leftOut = Failures.Partitions.Select(p => p.Partition).Union(ReplaysLeftOutOfCatchUp()).ToArray();
+        RecordCatchUpSkips(leftOut);
+        return Task.FromResult<IEnumerable<Key>>([.. leftOut.Union(UnsettledCatchUps())]);
     }
 
     /// <inheritdoc/>
@@ -927,6 +927,7 @@ public partial class Observer(
             _alertMutationLock.Release();
         }
 
+        _replayStartInFlight = state is Replay;
         BeginTransitionHook();
     }
 
@@ -934,6 +935,7 @@ public partial class Observer(
     protected override async Task OnAfterEnteringState(IState<ObserverState> state)
     {
         _stateTransitionInProgress = false;
+        _replayStartInFlight = false;
         KeepWhatWasRecordedDuringTransitionHook();
         PublishRunningStateGauge();
         await RecoverSubscriptionAfterLeaving();

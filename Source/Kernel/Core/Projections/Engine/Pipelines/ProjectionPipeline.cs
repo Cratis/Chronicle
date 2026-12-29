@@ -221,7 +221,7 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, isReplayRetry: false);
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, null, isReplayRetry: false);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
@@ -242,12 +242,19 @@ public partial class ProjectionPipeline(
         return states;
     }
 
+    /// <summary>Handles an event retried for a failed partition.</summary>
+    /// <param name="event">The event to handle.</param>
+    /// <param name="position">The position captured before the retry first delivered.</param>
+    /// <returns>The outcome of handling the event.</returns>
+    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event, EventSequenceNumber position) => Handle(@event, IsReplaying() || generation is not null ? null : position, isReplayRetry: false);
+
     /// <summary>Handles a replay retry without changing the event seen by projection steps and sinks.</summary>
     /// <param name="event">The event being retried.</param>
     /// <returns>The handled event context.</returns>
-    internal Task<ProjectionEventContext> HandleReplayRetry(AppendedEvent @event) => Handle(@event, isReplayRetry: true);
+    /// <remarks>A replay retry rebuilds the read model like a replay, so it does not compare with a stored position.</remarks>
+    internal Task<ProjectionEventContext> HandleReplayRetry(AppendedEvent @event) => Handle(@event, null, isReplayRetry: true);
 
-    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool isReplayRetry)
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -268,7 +275,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event, isReplayRetry);
+                var context = await PerformSteps(@event, retryPosition, isReplayRetry);
                 foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
 
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
@@ -296,12 +303,13 @@ public partial class ProjectionPipeline(
         }
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isReplayRetry)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
+            RetryPosition = retryPosition,
             IsReplayRetry = isReplayRetry,
         };
 

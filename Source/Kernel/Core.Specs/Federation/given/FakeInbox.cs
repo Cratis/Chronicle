@@ -12,6 +12,8 @@ public class FakeInbox : IFederationInbox
 
     public List<(string Origin, ulong SequenceNumber)> Appended { get; } = [];
 
+    public List<FederatedEvent> Events { get; } = [];
+
     public List<(string EventStore, string Namespace)> Targets { get; } = [];
 
     public int FailuresRemaining { get; set; }
@@ -33,6 +35,7 @@ public class FakeInbox : IFederationInbox
         }
 
         Appended.Add((originEventStore, @event.SequenceNumber));
+        Events.Add(@event);
         Targets.Add((binding.TargetEventStore, binding.TargetNamespace));
         return Task.FromResult<string?>(null);
     }

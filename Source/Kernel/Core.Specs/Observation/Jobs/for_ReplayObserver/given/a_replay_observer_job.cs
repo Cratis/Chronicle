@@ -154,7 +154,7 @@ public class a_replay_observer_job : Specification
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(_replayServiceClient);
         _clusterReleases = Substitute.For<IClusterReleases>();
-        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.WholeReplayEnd, 1)], 0, 0));
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ContinuedReplays, 1)], 0, 0));
         _silo.AddService(_clusterReleases);
         _silo.AddService(_storage);
         _silo.AddService(_jobTypes);

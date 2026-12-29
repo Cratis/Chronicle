@@ -3,7 +3,10 @@
 
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
+using MongoDB.Bson;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -65,7 +68,21 @@ public partial class ChangesetConverter
     void ApplySet(UpdateAccumulator updates, PropertyDifference propertyDifference)
     {
         var property = updates.AddArrayFilters(converter.ToMongoDBProperty(propertyDifference.PropertyPath, propertyDifference.ArrayIndexers));
-        var value = converter.ToBsonValue(propertyDifference.Changed, propertyDifference.PropertyPath);
-        updates.Set(property.Property, value);
+        updates.Set(property.Property, ToStoredValue(propertyDifference));
+    }
+
+    BsonValue ToStoredValue(PropertyDifference propertyDifference)
+    {
+        // Encryption replaces a protected value with text while its schema keeps the format of the plaintext. Converting
+        // that text to a date or a time yields the default of the type, so the text is stored as it is. Only a written
+        // value is treated this way: keys and filters go through the converter, which has to keep matching stored documents.
+        if (propertyDifference.Changed is string text &&
+            readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(propertyDifference.PropertyPath) is { } property &&
+            ConverterSchemas.HasProtectedValueMetadata(property))
+        {
+            return new BsonString(text);
+        }
+
+        return converter.ToBsonValue(propertyDifference.Changed, propertyDifference.PropertyPath);
     }
 }

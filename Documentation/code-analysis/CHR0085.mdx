@@ -1,0 +1,20 @@
+---
+title: "CHR0085: [ExternalServiceSink] cannot be combined with [Passive] or [Sink]"
+description: "CHR0085 reports a read model marked with [ExternalServiceSink] together with [Passive] or [Sink], which each decide where the read model is stored."
+---
+
+## Rule description
+
+`[ExternalServiceSink]` stores a read model in an external HTTP or gRPC service. `[Passive]` declares that a read model is never stored, and `[Sink("name")]` names the Chronicle sink configuration a read model is stored in. A read model is stored in one place.
+
+## Severity
+
+Error
+
+## How to fix
+
+Remove `[Passive]` or `[Sink]` to store the read model in the external service, or remove `[ExternalServiceSink]` to keep the other behavior.
+
+## Related topics
+
+- [External service sink](../sinks/external-service.mdx)

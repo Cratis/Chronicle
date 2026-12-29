@@ -150,6 +150,12 @@ public record ProjectionEventContext(
     /// </summary>
     internal bool IsResolvingFuture { get; init; }
 
+    /// <summary>Gets the position captured for the retry step that delivered this event.</summary>
+    internal EventSequenceNumber? RetryPosition { get; init; }
+
+    /// <summary>Gets the stored position that refused this event, if any.</summary>
+    internal EventSequenceNumber? RefusedBy { get; init; }
+
     /// <summary>
     /// Gets whether parking should treat this retry as replayed without changing the event used by the projection.
     /// </summary>
