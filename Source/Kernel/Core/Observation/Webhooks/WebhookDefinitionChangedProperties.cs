@@ -35,10 +35,10 @@ public record WebhookDefinitionChangedProperties(
     public bool SigningChanged { get; init; }
 
     /// <summary>
-    /// Gets whether the authorization change adds authorization to a webhook that had none.
+    /// Gets whether the authorization change only adds authorization to a webhook that had none, or a scope to OAuth authorization that had none.
     /// </summary>
     /// <remarks>
-    /// The first registration does this too: the webhook is recorded before its authorization.
+    /// The first registration does this too: the webhook is recorded before its authorization, and the OAuth client before its scope.
     /// </remarks>
     public bool AuthorizationAdded { get; init; }
 
