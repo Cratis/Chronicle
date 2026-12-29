@@ -79,8 +79,8 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
             return new(CancelOutcome.Cancelled, ScheduledAppendState.Cancelled);
         }
 
-        // Not read as Get does: a majority read can lag the state this cancel was just refused by.
-        var existing = await Read(_schedules, eventSequenceId, key);
+        // Not read as Get does: a majority read, or one from a secondary, can lag the state this cancel was just refused by.
+        var existing = await Read(_schedules.WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Local), eventSequenceId, key);
         return existing is null ? new(CancelOutcome.NotFound, null) : new(CancelOutcome.NotPending, existing.State);
     }
 
