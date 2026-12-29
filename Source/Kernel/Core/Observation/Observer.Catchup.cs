@@ -1093,6 +1093,7 @@ public partial class Observer
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _preparingCatchUpTail = tail;
                 onRecordingSkips(BeginRecordingCatchUpSkips(request.FromEventSequenceNumber));
+                foreach (var failure in Failures.Partitions) RememberCatchUpSkipOwner(failure.Partition);
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
 
