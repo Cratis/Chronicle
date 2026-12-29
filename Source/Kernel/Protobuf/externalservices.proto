@@ -86,10 +86,17 @@ message ExternalServiceOperation {
    string KeyField = 6;
    string BodyField = 7;
    map<string,bool> HeaderValuesSet = 8;
+   map<string,string> BodyMap = 9;
+   repeated string BodyOmit = 10;
+   map<string,string> BodyValues = 11;
+   string ResponsePath = 12;
+   map<string,string> ResponseMatch = 13;
 }
 enum ExternalServiceOperationBody {
    ReadModel = 0;
    Empty = 1;
+   Patch = 2;
+   MergePatch = 3;
 }
 enum ExternalServiceOperationRole {
    Upsert = 0;

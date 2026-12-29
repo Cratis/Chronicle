@@ -155,10 +155,13 @@ public class ReadModelsManager(
         foreach (var definition in external)
         {
             ExternalServiceSinkValidator.EnsureDeclaration(definition);
-            var name = definition.Sink.ExternalService!.Service;
-            var service = services.FirstOrDefault(_ => _.Name == name)
-                ?? throw new ExternalServiceSinkRefused(definition.Identifier.Value, $"there is no external service named '{name}'.");
-            ExternalServiceSinkValidator.EnsureAgainst(definition, service);
+            foreach (var target in definition.Sink.ExternalService!.Targets)
+            {
+                var name = target.Service;
+                var service = services.FirstOrDefault(_ => _.Name == name)
+                    ?? throw new ExternalServiceSinkRefused(definition.Identifier.Value, $"there is no external service named '{name}'.");
+                ExternalServiceSinkValidator.EnsureAgainst(definition, service, target);
+            }
         }
     }
 
