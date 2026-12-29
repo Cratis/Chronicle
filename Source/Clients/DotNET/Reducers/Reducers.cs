@@ -859,8 +859,17 @@ public partial class Reducers : IReducers
 
         void ScheduleReconnect() => ScheduleReducerReconnect(StartFor(handler), scheduler, backoff);
 
+        // Set by the stream itself and not by the scheduler, which already stops while the stream can still be open.
+        // Set before the end is handled below, because the client can stop meanwhile. Finally covers a disposed subscription.
+        var streamHasEnded = false;
+
         // https://github.com/dotnet/reactive/issues/459
         var subscription = operationsToObserve
+            .Do(
+                static _ => { },
+                _ => Volatile.Write(ref streamHasEnded, true),
+                () => Volatile.Write(ref streamHasEnded, true))
+            .Finally(() => Volatile.Write(ref streamHasEnded, true))
             .Where(_ => !IsEnded(cancellationToken))
             .Select(events =>
             {
@@ -878,7 +887,10 @@ public partial class Reducers : IReducers
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
                 var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
-                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+                return TrackDelivery(
+                    attempt.StaleAt,
+                    () => isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt),
+                    () => !Volatile.Read(ref streamHasEnded)).ToObservable();
 
                 Task Reject(DeliveryRejection rejection)
                 {
@@ -1136,6 +1148,9 @@ public partial class Reducers : IReducers
 
     Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, long stream, CancellationToken cancellationToken) =>
         _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), stream, cancellationToken);
+
+    Task TrackDelivery(DateTimeOffset? deadline, Func<Task> schedule, Func<bool> isAwaited) =>
+        DeliveryShutdown is { } shutdown ? shutdown.Track(deadline, schedule, isAwaited) : schedule();
 
     Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
         DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);
