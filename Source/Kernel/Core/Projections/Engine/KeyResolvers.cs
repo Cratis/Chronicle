@@ -486,7 +486,8 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 returnParentEvent: false,
                 requestingProjection: projection);
 
-            return viaChildCreation ?? new ParentEventResult(@event, null);
+            // An earlier event with an unusable key says nothing about where the current event belongs.
+            return viaChildCreation?.KeyResolverResult is ResolvedKey ? viaChildCreation : new ParentEventResult(@event, null);
         }
 
         logger.FromParentHierarchyLookupParentEvent();
@@ -606,9 +607,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         parentCreationEvent = projection.ForProjection(parentCreationEvent);
 
         var resolvedProjectionResult = await projectionResolver(eventSequenceStorage, sink, parentCreationEvent);
-        if (resolvedProjectionResult is UnusableTemporalKey or DeferredByUnusableTemporalKey)
+        if (TemporalFailureOf(resolvedProjectionResult) is { } unusable)
         {
-            return childCreationResult ?? new ParentEventResult(null, resolvedProjectionResult);
+            return childCreationResult ?? new ParentEventResult(null, unusable);
         }
 
         if (resolvedProjectionResult is not ResolvedKey resolvedProjectionKey)
@@ -672,9 +673,10 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         creationEvent = resolverProjection.ForProjection(creationEvent);
 
         var resolvedResult = await resolver(eventSequenceStorage, sink, creationEvent);
-        if (resolvedResult is UnusableTemporalKey or DeferredByUnusableTemporalKey)
+        if (TemporalFailureOf(resolvedResult) is { } unusable)
         {
-            return new ParentEventResult(null, resolvedResult);
+            // Only the reason travels on. The future belongs to the earlier event, not to the one being resolved.
+            return new ParentEventResult(null, unusable);
         }
 
         if (resolvedResult is not ResolvedKey resolvedKey)

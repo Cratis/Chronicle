@@ -78,9 +78,10 @@ public partial class KeyResolvers
         {
             return new ParentEventResult(candidate, null);
         }
-        if (result is UnusableTemporalKey or DeferredByUnusableTemporalKey)
+        if (TemporalFailureOf(result) is { } unusable)
         {
-            return new ParentEventResult(null, result);
+            // Only the reason travels on. The future belongs to the historical event, not to the one being resolved.
+            return new ParentEventResult(null, unusable);
         }
 
         logger.FromParentHierarchySkippingDeferredParentEvent(candidate.Context.SequenceNumber.Value);
