@@ -27,7 +27,7 @@ public static class ClusterReleaseBoundary
     /// <remarks>
     /// Dormant observers are released and woken only while every silo of the cluster runs one release at or after this one.
     /// </remarks>
-    public static readonly SemanticVersion DormantObservers = new(19, 173, 0);
+    public static readonly SemanticVersion DormantObservers = new(19, 178, 0);
 
     /// <summary>
     /// Gets the first release that writes protected values with a verifiable managed-key identity (#4619).
@@ -49,8 +49,8 @@ public static class ClusterReleaseBoundary
     /// Gets the first release that persists the held-back delivery ledger in the observer state (#4583).
     /// </summary>
     /// <remarks>
-    /// An earlier silo does not know the field and can finish a catch-up without clearing it, so it is persisted and read back only
-    /// while every silo runs one release at or after this one.
+    /// An earlier silo does not know the field and can finish a catch-up without clearing it, so an observer starts to persist it
+    /// only while every silo runs one release at or after this one. A stored ledger is read back and kept current whatever runs.
     /// </remarks>
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
@@ -80,6 +80,16 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
 
     /// <summary>
+    /// Gets the first release that can park and re-admit projection futures (#6353).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo cannot serve the parking calls and does not check parked futures for duplicates, so futures are parked only
+    /// while every silo runs a release at or after this one. The lowest prerelease of 19.279.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureParking = new(19, 279, 0, "0");
+
+    /// <summary>
     /// The first release whose observer grain service can settle the writes it holds back for a read model key.
     /// </summary>
     /// <remarks>
@@ -87,6 +97,41 @@ public static class ClusterReleaseBoundary
     /// prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
+
+    /// <summary>
+    /// The first release where a silo can tell whether it holds a client stream for an observer (#7287).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo does not host <see cref="Clients.IObserverStreams"/>, so it cannot answer for its streams. The lowest
+    /// prerelease of 19.279.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion StoppedObserving = new(19, 279, 0, "0");
+
+    /// <summary>
+    /// The first release that reads stored DateTime keys from both PostgreSQL column types.
+    /// </summary>
+    /// <remarks>
+    /// The lowest prerelease, so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
+
+    /// <summary>
+    /// The first release that knows that the end of a step in a whole-observer replay is not a limit for its retry (#7340).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reports the end as the limit of the retry, which then never rebuilds the read model of a reducer. The lowest
+    /// prerelease, so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion WholeReplayEnd = new(19, 278, 2, "0");
+
+    /// <summary>
+    /// The first release that continues the partitions a reactor's whole-observer replay left unread (#7353).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo can lose events that a replay continued by this release still has to read. The lowest prerelease, so CI images
+    /// built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ContinuedReplays = new(19, 280, 3, "0");
 
     /// <summary>
     /// Gets the first release that stores the obligation to rebuild constraint indexes and serves the grain calls that settle it (#7096).

@@ -78,6 +78,8 @@ Updated kernels retain successful reindex jobs just like failed ones, so a first
 
 Governed appends are refused with `ConstraintIndexUnavailable` while their index is rebuilding; retry the unchanged append after the job and its handover finish. Unrelated appends can continue.
 
+If the encryption key store is unavailable when the rebuild reads a protected value, the rebuild step fails instead of skipping the claim. Appends that need the affected unique constraint are then refused until the keys can be read and automatic index recovery catches up. The Kernel can take up to half a minute to notice the failed step. If it restarts in that time, recovery still runs, but appends are not refused while it does.
+
 The replay reads only governed event type ids, across all stored generations. Unique constraints include claiming and removal types; closing constraints include closing, reopening, and redaction types. Missing governed schemas still fail the job. Missing schemas for unrelated types do not block it.
 
 Unscoped unique indexes are cleared even when no governed history remains. A scoped unique index is cleared when governed history first encounters that scope; scopes without governed events remain untouched. Progress follows the last governed event processed. Clearing an index without processing an event leaves progress unknown so catch-up can establish it safely.

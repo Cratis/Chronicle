@@ -19,6 +19,15 @@ public class HandleEventsForPartitionState : JobStepState
     /// </summary>
     public FailedPartitionId? EpisodeId { get; set; }
 
+    /// <summary>Gets or sets whether this step retries a failed partition, or null for older steps.</summary>
+    public bool? RetriesFailedPartition { get; set; }
+
+    /// <summary>Gets or sets whether the first read of the retry's position has been persisted.</summary>
+    public bool RetryPositionCaptured { get; set; }
+
+    /// <summary>Gets or sets the last handled event before delivery, or null for absence or an unknown result.</summary>
+    public EventSequenceNumber? RetryPosition { get; set; }
+
     /// <summary>
     /// Gets or sets the deferral that owns the recovery.
     /// </summary>
@@ -76,4 +85,14 @@ public class HandleEventsForPartitionState : JobStepState
 
     /// <summary>Gets or sets the token for the retry start this run covers.</summary>
     public Guid? RecoveryToken { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the step may rebuild the read model of the partition from its first event.
+    /// </summary>
+    public bool RebuildsReadModel { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ownership epoch the job was started with, absent for legacy steps.
+    /// </summary>
+    public ulong? OwnershipEpoch { get; set; }
 }

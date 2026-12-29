@@ -9,12 +9,14 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Keys;
 using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.States.for_Routing.given;
 
 /// <summary>
 /// A routing state entered with one partition held for catch-up and one held for replay, whose jobs are looked up in the job storage.
+/// A partition that is not held has events behind as well.
 /// </summary>
 public class a_routing_state_with_partition_holds : a_routing_state
 {
@@ -39,6 +41,12 @@ public class a_routing_state_with_partition_holds : a_routing_state
         _jobStorage = Substitute.For<IJobStorage>();
         _storage.GetEventStore(Arg.Any<Concepts.EventStoreName>()).GetNamespace(Arg.Any<Concepts.EventStoreNamespaceName>()).Jobs.Returns(_jobStorage);
         HasOutstandingJobs();
+
+        var index = Substitute.For<IObserverKeyIndex>();
+        index.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(_ => new ObserverKeysForTesting([new Key("not-held", ArrayIndexers.NoIndexers)]));
+        var indexes = Substitute.For<IObserverKeyIndexes>();
+        indexes.GetFor(Arg.Any<ObserverKey>(), Arg.Any<ObserverReaderScope>()).Returns(index);
+        _storage.GetEventStore(Arg.Any<Concepts.EventStoreName>()).GetNamespace(Arg.Any<Concepts.EventStoreNamespaceName>()).ObserverKeyIndexes.Returns(indexes);
     }
 
     protected void HasOutstandingJobs(params JobState[] jobs) =>

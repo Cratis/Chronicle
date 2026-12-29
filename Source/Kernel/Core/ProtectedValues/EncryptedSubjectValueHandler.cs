@@ -72,4 +72,8 @@ public class EncryptedSubjectValueHandler(
     /// <inheritdoc/>
     public Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         EncryptedValueOperations.Release(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForSubject(identifier), value);
+
+    /// <inheritdoc/>
+    public Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        EncryptedValueOperations.ReleaseReportingBlankedValue(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForSubject(identifier), value, emptyOnUnavailable: false);
 }

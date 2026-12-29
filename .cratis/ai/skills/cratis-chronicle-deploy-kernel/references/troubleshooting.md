@@ -31,7 +31,7 @@ changing it. Client-side connection problems belong to the
 | Replays starve live traffic | Too many job steps in parallel | `jobs.maxParallelSteps`, `observers.maxConcurrentPartitions` |
 | PostgreSQL reports too many connections | One pool per database adds up | `storage.postgreSqlPooling` in [storage](storage.md) |
 | A webhook registers but nothing is delivered | Destination validation blocked the target | [Webhook delivery](webhooks.md) |
-| A node is killed during shutdown | The stop grace period is shorter than the drain | `shutdown.drainTimeout` and the container's grace period |
+| A node is killed during shutdown | The stop grace period is shorter than the drain | `shutdown.drainTimeout`, `shutdown.hostShutdownReserve` and the container's grace period |
 | Nodes do not form a cluster | Different `clusterId` or `serviceId`, `Localhost` clustering, or blocked silo ports | Clustering in the [configuration reference](configuration.md) |
 | Warning `Observer may have skipped N event(s) of partition P ... (<reason>)` | A suspicion, not proof; see below | The partition's state or side effect |
 

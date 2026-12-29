@@ -58,6 +58,9 @@ public class SnapshotSink(
     public SinkTypeId TypeId => inner.TypeId;
 
     /// <inheritdoc/>
+    public bool KeepsTimeOfDayAsText => inner.KeepsTimeOfDayAsText;
+
+    /// <inheritdoc/>
     public bool SupportsIsolatedReplace => inner.SupportsIsolatedReplace;
 
     /// <inheritdoc/>
@@ -140,6 +143,19 @@ public class SnapshotSink(
         await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
         return await inner.ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
     }
+
+    /// <inheritdoc/>
+    public async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false)
+    {
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesWithClaim(key, changeset, eventSequenceNumber, mode, claim, immediately);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> HasClaim(Key key, SinkWriteClaim claim) => inner.HasClaim(key, claim);
+
+    /// <inheritdoc/>
+    public Task ReleaseClaims(IReadOnlyCollection<Key> keys, IReadOnlyCollection<SinkWriteClaim> claims) => inner.ReleaseClaims(keys, claims);
 
     /// <inheritdoc/>
     public async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
@@ -243,14 +259,14 @@ public class SnapshotSink(
         if (touchesKey)
         {
             touched.Add((key, await inner.FindOrDefault(key)));
-            known.Add(OverlayKeys.Canonical(key, inner.KeptTime));
+            known.Add(OverlayKeys.Canonical(key, inner));
         }
 
         foreach (var change in changes)
         {
             foreach (var (other, version) in await OverlaySink.InstancesTouchedBy(inner, change))
             {
-                if (known.Add(OverlayKeys.Canonical(other, inner.KeptTime)))
+                if (known.Add(OverlayKeys.Canonical(other, inner)))
                 {
                     touched.Add((other, version));
                 }

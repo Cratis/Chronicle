@@ -116,6 +116,13 @@ public class ObserverState
     /// </summary>
     public WebhookRetirement? WebhookRetirement { get; set; }
 
+    /// <summary>
+    /// Gets or sets the last identified full replay job whose completion was stored.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    [BsonGuidRepresentation(global::MongoDB.Bson.GuidRepresentation.Standard)]
+    public Guid? LastConcludedReplayJob { get; set; }
+
     /// <summary>Gets or sets the optional durable subscription of the observer (decision 0034).</summary>
     [BsonElement("durableSubscription")]
     [BsonIgnoreIfNull]

@@ -62,6 +62,11 @@ public partial class Sink
     async Task<IEnumerable<FailedPartition>> ApplyGuardedCycle(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, PendingWrite write)
     {
         await using var cycleScope = await OpenActiveScope();
+        if (changeset.HasBeenRemoved() || write.Changes.Length > 0)
+        {
+            EnsureKeyCanBeUsed(cycleScope.DbContext, write.Id);
+        }
+
         await RunInCycleTransaction(cycleScope, write.SequenceNumber, write.Changes.Length > 0, async () =>
         {
             var order = OrderWrites(changeset.Changes);
@@ -83,7 +88,7 @@ public partial class Sink
     }
 
     Task<int> DeleteRowsNotNewerThan(DbContextScope<ReadModelDbContext> scope, string id, long incoming) =>
-        scope.DbContext.Entries.Where(BuildIdPredicate(id))
+        scope.DbContext.Entries.Where(BuildIdPredicate(scope.DbContext, id))
             .Where(row => EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) == null || EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) < incoming)
             .ExecuteDeleteAsync();
 
@@ -106,7 +111,7 @@ public partial class Sink
         // incorporated by recomputing the changes, rather than overwritten with stale state.
         var desired = entry.Entity;
         ClearReadModelTracking(scope.DbContext);
-        var updated = await scope.DbContext.Entries.Where(BuildIdPredicate(write.Id))
+        var updated = await scope.DbContext.Entries.Where(BuildIdPredicate(scope.DbContext, write.Id))
             .Where(row => EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) == original)
             .ExecuteUpdateAsync(setters => SetReplacementValues(setters, desired));
         return updated > 0 ? GuardedOutcome.Applied : GuardedOutcome.Retry;

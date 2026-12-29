@@ -4,7 +4,6 @@
 extern alias KernelCore;
 
 using Cratis.Chronicle.Contracts.Commands;
-using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 

@@ -26,5 +26,5 @@ public class and_production_redacted_a_copied_event : given.a_rehearsal_holding_
     [Fact] void should_redact_only_the_copy_of_the_event() => _redacted.Select(_ => _.SequenceNumber).ShouldEqual([new EventSequenceNumber(4UL)]);
     [Fact] void should_keep_it_a_copy_of_production_s_event() => BranchProvenance.MirroredFrom(_redacted[0].Causation).ShouldEqual(new EventSequenceNumber(3UL));
     [Fact] void should_revise_nothing() => _revised.ShouldBeEmpty();
-    [Fact] void should_replay_the_projection_of_the_rehearsal() => _projection.Received(1).Replay();
+    [Fact] void should_replay_the_projection_of_the_rehearsal() => _projection.Received(1).RequestReplay();
 }

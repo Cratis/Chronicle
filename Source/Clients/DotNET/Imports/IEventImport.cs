@@ -29,6 +29,10 @@ public interface IEventImport : IAsyncDisposable
     /// <summary>
     /// Gets the progress of the import as the kernel reports it.
     /// </summary>
+    /// <remarks>
+    /// The stream ends with <see cref="Contracts.Queries.QueryFailed"/> if the kernel fails or refuses the query. If access to
+    /// the event store is revoked while the stream is open, it ends with an RpcException instead.
+    /// </remarks>
     IObservable<ImportProgress> Progress { get; }
 
     /// <summary>
@@ -51,7 +55,17 @@ public interface IEventImport : IAsyncDisposable
     /// Completes the import: waits for every chunk to be acknowledged, closes staging and starts the commit.
     /// </summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
-    /// <returns>The <see cref="ImportResult"/>, once committed unless <see cref="ImportOptions.WaitForCommit"/> is false.</returns>
+    /// <returns>The <see cref="ImportResult"/>. When the kernel accepts the completion, it is returned once the import has ended, unless <see cref="ImportOptions.WaitForCommit"/> is false.</returns>
+    /// <exception cref="Contracts.Commands.CommandFailed">The kernel fails to handle the request to complete the import, or refuses it.</exception>
+    /// <exception cref="Contracts.Queries.QueryFailed">The kernel accepted the completion, but does not permit the caller to read the import while waiting for the commit. This does not stop the commit.</exception>
+    /// <remarks>
+    /// When the kernel answers that the import cannot be completed, the result holds its state, and the reason if it failed, without waiting.
+    /// When <see cref="ImportOptions.WaitForCommit"/> is false and the kernel refuses to read the import or no longer has it,
+    /// the result holds the state the kernel answered the completion with, and no counts.
+    /// While waiting for the commit, a read the kernel refuses for any other reason is tried again until the import ends or
+    /// <paramref name="cancellationToken"/> is cancelled. An import that no longer exists is reported as <see cref="ImportState.Failed"/>;
+    /// that does not tell whether any of its events were committed.
+    /// </remarks>
     Task<ImportResult> Complete(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -64,7 +78,8 @@ public interface IEventImport : IAsyncDisposable
     /// in progress is stopped rather than waited for, so a stream that never yields again cannot hold up the abandon: it
     /// ends with <see cref="ImportWasAbandoned"/> once the stream observes cancellation or yields its next event. Chunks
     /// already handed to the kernel are waited for, so none is staged after the import is abandoned. Adding to or
-    /// completing the import afterwards throws <see cref="ImportWasAbandoned"/>.
+    /// completing the import afterwards throws <see cref="ImportWasAbandoned"/>. When the import cannot be read afterwards, the
+    /// result holds the state and reason the kernel answered the abandon with, and no counts.
     /// </remarks>
     Task<ImportResult> Abandon(CancellationToken cancellationToken = default);
 }

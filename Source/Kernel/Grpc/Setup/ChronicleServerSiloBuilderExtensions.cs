@@ -124,6 +124,7 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<Cratis.Chronicle.Supervision.SiloSupervisor>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Observation.UnseenObserverRemoval>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Events.Constraints.ConstraintReindexReconciliation>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Imports.ImportRetention>());
 
         builder.Services.Replace(ServiceDescriptor.Singleton<ProjectionPipelineManager, ProjectionPipelineManager>());
         builder.Services.Replace(ServiceDescriptor.Singleton<IProjectionPipelineManager>(sp => sp.GetRequiredService<ProjectionPipelineManager>()));
@@ -200,7 +201,7 @@ public static class ChronicleServerSiloBuilderExtensions
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ExternalServices.ExternalServices>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Captures.Captures>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Observation.EventStoreSubscriptions.EventStoreSubscriptions>(sp),
-                new Cratis.Chronicle.Services.ReadModels.ReadModels(grainFactory, storage, sp.GetRequiredService<IReadModelReadBindings>(), expandoObjectConverter, sp.GetRequiredService<IReducerMediator>(), sp.GetRequiredService<Cratis.Chronicle.Projections.IProjectionChangesetMediator>(), sp.GetRequiredService<ILocalSiloDetails>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<IMaterializedReadModelStore>(), jsonSerializerOptions, sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<IReadModelSinkProvenance>()),
+                new Cratis.Chronicle.Services.ReadModels.ReadModels(grainFactory, storage, sp.GetRequiredService<IReadModelReadBindings>(), expandoObjectConverter, sp.GetRequiredService<IReducerMediator>(), sp.GetRequiredService<Cratis.Chronicle.Projections.IProjectionChangesetMediator>(), sp.GetRequiredService<ILocalSiloDetails>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<IMaterializedReadModelStore>(), jsonSerializerOptions, sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<IReadModelSinkProvenance>(), sp.GetRequiredService<IEventCompliance>()),
                 new Cratis.Chronicle.Services.ReadModels.MaterializedReadModels(grainFactory, sp.GetRequiredService<IReadModelReadBindings>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.ReadModels.MaterializedReadModels>>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ReadModelExplorer.ReadModelExplorer>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Jobs.Jobs>(sp),
@@ -376,6 +377,10 @@ public static class ChronicleServerSiloBuilderExtensions
     {
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IGrainInterfacePropertiesProvider, KernelReleaseInterfaceProperties>());
         services.TryAddSingleton<IClusterReleases, ClusterReleases>();
+
+        // SQL membership needs the migrator before the cluster manifest can be resolved.
+        services.TryAddSingleton<IPostgreSqlDateTimeColumnGate>(provider =>
+            new PostgreSqlDateTimeColumnFloor(() => provider.GetRequiredService<IClusterReleases>()));
     }
 
     /// <summary>

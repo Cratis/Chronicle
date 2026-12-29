@@ -313,8 +313,9 @@ and renames the previous container to `<container>-<yyyyMMddHHmmss>-<guid8>`
 | `shutdown.drainTimeout` | 8 seconds | In-flight work needs longer to finish on stop |
 
 The kernel leaves its cluster in an orderly way on `SIGTERM`. Give the
-container a stop grace period comfortably above the drain timeout (30 seconds
-is a sound floor); a platform that kills after 10 seconds leaves no margin.
+container a stop grace period comfortably above `shutdown.drainTimeout` plus
+`shutdown.hostShutdownReserve` (13 seconds by default; 30 seconds is a sound
+floor); a platform that kills after 10 seconds cuts the stop short.
 
 ## Clustering
 

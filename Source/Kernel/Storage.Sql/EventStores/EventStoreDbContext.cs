@@ -178,6 +178,8 @@ public class EventStoreDbContext(DbContextOptions<EventStoreDbContext> options) 
         modelBuilder.Ignore<ExternalServiceEndpoint>();
         modelBuilder.Ignore<HttpEndpointConfiguration>();
         modelBuilder.Ignore<DatabaseEndpointConfiguration>();
+        modelBuilder.Ignore<ExternalServiceWrites>();
+        modelBuilder.Ignore<ExternalServiceOperation>();
 
         // ObserverDefinition is stored in the ObserverDefinitions table. Override the default
         // convention (DbSet name "Observers") so it doesn't collide with the NamespaceDbContext's

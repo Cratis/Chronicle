@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -10,6 +11,7 @@ using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_waking_from_dormancy.given;
 
@@ -22,6 +24,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
     protected List<(Key Partition, AppendedEvent[] Events)> _delivered = [];
     protected EventSequenceNumber _tail = EventSequenceNumber.Unavailable;
     protected ObserverState _stored;
+    protected readonly IObserverStreams _observerStreams = Substitute.For<IObserverStreams>();
 
     protected virtual bool FloorIsReachedWhenWaking => true;
 
@@ -32,7 +35,20 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
     /// <summary>
     /// Gets the release every silo runs when the observer wakes.
     /// </summary>
-    protected virtual Concepts.System.SemanticVersion ReleaseWhenWaking => new(19, 173, 0);
+    protected virtual Concepts.System.SemanticVersion ReleaseWhenWaking => new(19, 178, 0);
+
+    protected override void ConfigureProbes(TestKitSilo silo)
+    {
+        base.ConfigureProbes(silo);
+        silo.AddProbe<IObserverStreams>(identity => ObserverStreamsOf(identity.ToString()));
+    }
+
+    /// <summary>
+    /// Gets what answers for the streams of a silo. By default one substitute answers for every silo.
+    /// </summary>
+    /// <param name="silo">The silo address the grain is keyed by.</param>
+    /// <returns>The substitute.</returns>
+    protected virtual IObserverStreams ObserverStreamsOf(string silo) => _observerStreams;
 
     protected override Observers CreateObserversConfig() => new()
     {

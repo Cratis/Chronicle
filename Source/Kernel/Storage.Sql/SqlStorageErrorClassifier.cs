@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Data.Common;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
@@ -21,6 +22,19 @@ public class SqlStorageErrorClassifier : IStorageErrorClassifier
         (exception is AggregateException aggregate
             ? aggregate.InnerExceptions.Any(IsTransient)
             : exception.InnerException is { } inner && IsTransient(inner));
+
+    /// <summary>
+    /// Decide whether a read failed only because the database did not answer.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns>Whether repeating the same read later can succeed.</returns>
+    /// <remarks>
+    /// Narrower than <see cref="IsTransient"/>: it follows only the wrappers EF Core adds around a provider failure, and refused
+    /// credentials or a database that does not exist are not an outage.
+    /// </remarks>
+    internal static bool IsTemporaryOutage(Exception exception) =>
+        exception is OperationCanceledException or SqliteException { SqliteErrorCode: 5 or 6 } ||
+        SqlConnectionOpenRetry.IsTransient(exception, databaseMayBeComingOnline: false);
 
     /// <summary>
     /// Classifies SqlError.Number without requiring the driver's non-public exception constructors.

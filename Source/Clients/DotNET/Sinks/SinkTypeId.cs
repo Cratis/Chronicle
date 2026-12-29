@@ -20,6 +20,11 @@ public record SinkTypeId(string Value) : ConceptAs<string>(Value)
     public static readonly SinkTypeId EventSequence = "EventSequence";
 
     /// <summary>
+    /// Gets the identifier of the sink that stores state in an external HTTP or gRPC service.
+    /// </summary>
+    public static readonly SinkTypeId ExternalService = "ExternalService";
+
+    /// <summary>
     /// Implicitly convert from <see cref="string"/> to <see cref="SinkTypeId"/>.
     /// </summary>
     /// <param name="value">String value to convert from.</param>

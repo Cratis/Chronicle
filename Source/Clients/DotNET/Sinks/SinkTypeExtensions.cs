@@ -17,4 +17,27 @@ public static class SinkTypeExtensions
     /// <returns>The name, or null when the type declares none.</returns>
     public static string? GetSinkName(this Type type) =>
         type.GetCustomAttribute<SinkAttribute>() is { Name: { } name } && !string.IsNullOrWhiteSpace(name) ? name.Trim() : null;
+
+    /// <summary>
+    /// Get the external service a type declares as its storage with <see cref="ExternalServiceSinkAttribute"/>.
+    /// </summary>
+    /// <param name="type">The type to get for.</param>
+    /// <returns>The <see cref="ExternalServiceSinkAttribute"/>, or null when the type is not stored in an external service.</returns>
+    public static ExternalServiceSinkAttribute? GetExternalServiceSink(this Type type) =>
+        type.GetCustomAttribute<ExternalServiceSinkAttribute>();
+
+    /// <summary>
+    /// Convert the declaration of an external service sink to its contract.
+    /// </summary>
+    /// <param name="attribute">The <see cref="ExternalServiceSinkAttribute"/>.</param>
+    /// <returns>The contract the kernel receives.</returns>
+    public static Contracts.Sinks.ExternalServiceSinkConfiguration ToContract(this ExternalServiceSinkAttribute attribute) =>
+        new()
+        {
+            Service = attribute.Service.Trim(),
+            Upsert = attribute.Upsert.Trim(),
+            Remove = string.IsNullOrWhiteSpace(attribute.Remove) ? null : attribute.Remove.Trim(),
+            Read = string.IsNullOrWhiteSpace(attribute.Read) ? null : attribute.Read.Trim(),
+            Replay = (Contracts.Sinks.ExternalServiceReplay)(int)attribute.Replay
+        };
 }

@@ -14,6 +14,7 @@ public class when_preserving_the_default_metric_metadata : Specification
     [
         new("chronicle-observer-successful-observations", null, "Number of successful observations per observer in a given event store and namespace"),
         new("chronicle-observer-partitions-failed", null, "Number of failed handling attempts for partitions per observer in a given event store and namespace. Every failure is counted, including failures of retries, so the same partition counts once per failed attempt"),
+        new("chronicle-observer-first-positions", null, "Number of client observers initially positioned on a sequence with existing events"),
         new("chronicle-observer-partitions-quarantined", null, "Number of partitions per observer that ran out of retry attempts and were quarantined. Does not count the observer itself being quarantined, see chronicle-observer-quarantined"),
         new("chronicle-observer-partition-quarantines-cleared", null, "Number of times an operator cleared the quarantine of a partition per observer, which also resets the retry budget of the partition"),
         new("chronicle-observer-quarantined", null, "Number of times an observer was quarantined"),

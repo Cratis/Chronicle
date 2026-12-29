@@ -39,6 +39,11 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     public PostgreSqlFixture? Fixture { get; set; }
 
     /// <summary>
+    /// Gets options appended to the connection string of the database, such as the session time zone.
+    /// </summary>
+    public string ConnectionOptions { get; init; } = string.Empty;
+
+    /// <summary>
     /// Gets the connection string for the database the sink writes to.
     /// </summary>
     public string ConnectionString { get; private set; } = string.Empty;
@@ -69,7 +74,13 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     /// </summary>
     public ILogger<SqlSink> Logger { get; init; } = Substitute.For<ILogger<SqlSink>>();
 
+    /// <summary>
+    /// Gets the cluster compatibility check for creating PostgreSQL DateTime columns.
+    /// </summary>
+    public IPostgreSqlDateTimeColumnGate? DateTimeColumnGate { get; init; }
+
     ReadModelMigrator Migrator => _migrator ??= new(
+        DateTimeColumnGate,
         new RecordingTableMigrator<ReadModelDbContext>(
             new TableMigrator<ReadModelDbContext>(Substitute.For<ILogger<TableMigrator<ReadModelDbContext>>>()),
             () => Interceptors.OfType<SqlCommandCapture>().FirstOrDefault()),
@@ -80,7 +91,7 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     {
         if (ConnectionString.Length == 0)
         {
-            ConnectionString = Fixture!.CreateDatabase().GetAwaiter().GetResult();
+            ConnectionString = Fixture!.CreateDatabase().GetAwaiter().GetResult() + ConnectionOptions;
         }
 
         _definition = definition;

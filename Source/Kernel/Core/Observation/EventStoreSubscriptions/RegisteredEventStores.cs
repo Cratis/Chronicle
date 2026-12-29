@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -23,4 +25,26 @@ internal static class RegisteredEventStores
     /// </remarks>
     internal static async Task<bool> IsRegistered(this IStorage storage, EventStoreName eventStore) =>
         (await storage.GetEventStores()).Contains(eventStore, CaseInsensitiveEventStoreNameComparer.Instance);
+
+    /// <summary>
+    /// Gets the name the source of a pinned subscription is registered under.
+    /// </summary>
+    /// <param name="storage">The storage holding the registered event stores.</param>
+    /// <param name="subscription">The subscription being registered.</param>
+    /// <param name="source">The source as the subscription names it.</param>
+    /// <param name="pin">A generation the subscription pins.</param>
+    /// <returns>The name itself when registered, otherwise the only one registered in another casing.</returns>
+    /// <exception cref="EventTypeGenerationNotRegisteredForObserver">The source is not registered, so neither is the generation.</exception>
+    /// <exception cref="EventStoreSubscriptionSourceNameIsAmbiguous">The source is registered only in other casings, and in more than one.</exception>
+    internal static async Task<EventStoreName> GetRegisteredSource(this IStorage storage, EventStoreSubscriptionId subscription, EventStoreName source, EventType pin)
+    {
+        var matches = (await storage.GetEventStores()).Where(name => CaseInsensitiveEventStoreNameComparer.Instance.Equals(name, source)).Distinct().ToArray();
+        if (matches.Contains(source)) return source;
+        return matches switch
+        {
+            [] => throw new EventTypeGenerationNotRegisteredForObserver(pin),
+            [var only] => only,
+            _ => throw new EventStoreSubscriptionSourceNameIsAmbiguous(subscription, source)
+        };
+    }
 }

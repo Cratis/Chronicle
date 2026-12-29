@@ -342,7 +342,7 @@ public class FederationServeService(
                 continue;
             }
 
-            if (!selector.Wants(contractEvent.EventType) || !Allows(entry, contractEvent.EventType))
+            if (!selector.Wants(contractEvent.EventType, contractEvent.NamedTags.ToCore()) || !Allows(entry, contractEvent.EventType))
             {
                 consumerMetrics.EventSkipped(linkId, FederationSkipReasons.Filtered);
                 continue;

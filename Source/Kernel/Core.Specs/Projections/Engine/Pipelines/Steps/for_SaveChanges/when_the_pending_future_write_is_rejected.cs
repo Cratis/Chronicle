@@ -18,5 +18,6 @@ public class when_the_pending_future_write_is_rejected : given.a_pending_future_
     async Task Because() => _result = await _step.Perform(_projection, _context);
 
     [Fact] void should_leave_the_future_in_storage() => _futures.DidNotReceive().ResolveFuture(_futureId);
-    [Fact] void should_report_the_failed_partition() => _result.FailedPartitions.ShouldContainOnly(_failure);
+    [Fact] void should_report_the_failed_partition() => _result.FailedPartitions.ShouldContain(_failure);
+    [Fact] void should_fail_the_event() => _result.FailedPartitions.ShouldContain(_failure with { EventSourceId = _context.Event.Context.EventSourceId });
 }

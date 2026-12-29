@@ -25,6 +25,36 @@ public record ParkReason(string Value) : ConceptAs<string>(Value)
     public static readonly ParkReason ChildPathNotFound = new("child-path-not-found");
 
     /// <summary>
+    /// The subject of the event was erased, so everything that can identify a person was removed from the future.
+    /// </summary>
+    public static readonly ParkReason SubjectErased = new("subject-erased");
+
+    /// <summary>
+    /// The event could not be found again, and the future does not say whose data it holds.
+    /// </summary>
+    public static readonly ParkReason SubjectUnknown = new("subject-unknown");
+
+    /// <summary>
+    /// The event could not be found again, so the future still holds its content instead of a reference.
+    /// </summary>
+    public static readonly ParkReason ReferenceNotEstablished = new("reference-not-established");
+
+    /// <summary>
+    /// The projection reads another event sequence than the one the future refers to.
+    /// </summary>
+    public static readonly ParkReason EventSequenceChanged = new("event-sequence-changed");
+
+    /// <summary>
+    /// The event the future refers to is not in the event sequence, or another event is stored in its place.
+    /// </summary>
+    public static readonly ParkReason EventNotFound = new("event-not-found");
+
+    /// <summary>
+    /// The projection does not supply the parent and child keys of the event.
+    /// </summary>
+    public static readonly ParkReason RoutingInputsNotFound = new("routing-inputs-not-found");
+
+    /// <summary>
     /// Implicitly convert from <see cref="string"/> to <see cref="ParkReason"/>.
     /// </summary>
     /// <param name="value">The <see cref="string"/> value.</param>
