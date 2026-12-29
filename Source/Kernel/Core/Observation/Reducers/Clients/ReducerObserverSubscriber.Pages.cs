@@ -182,11 +182,12 @@ public partial class ReducerObserverSubscriber
         foreach (var batch in batches)
         {
             var writeFailures = outcome.FailedPartitions.Where(failure => Equals(failure.EventSourceId.Value, batch.Partition.Value)).ToArray();
+
+            // A retry was checked before writing. Other origins keep their original answers for the write and are checked here.
             var result = (outcome.Results.TryGetValue(batch.Partition, out var reduced), writeFailures.Length) switch
             {
                 (false, _) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
                 (true, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
-                // A retry was checked before writing. Other origins keep their original answers for the write and are checked here.
                 (true, 0) when origin == ObservationOrigin.Retry => AsHandledByThePipeline(reduced!.ObserverResult, batch.Events),
                 _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events, origin), batch.Events)
             };
