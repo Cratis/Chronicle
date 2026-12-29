@@ -126,6 +126,24 @@ public class Webhook(
     static string ReplayIdentity(WebhookDefinition definition) =>
         DefinitionChangeIdentity.For(definition with { Signing = WebhookSigningMode.None });
 
+    /// <summary>
+    /// Checks whether a pending replay is superseded by the definition that is now stored.
+    /// </summary>
+    /// <param name="pending">The <see cref="WebhookDefinition"/> the replay is pending for.</param>
+    /// <param name="current">The <see cref="WebhookDefinition"/> that is now stored.</param>
+    /// <returns>True if it is superseded; false otherwise.</returns>
+    /// <remarks>Adding authorization to a webhook that had none schedules no replay, so it must not supersede the one pending.</remarks>
+    static bool IsReplaySuperseded(WebhookDefinition pending, WebhookDefinition current)
+    {
+        // A removed webhook has no target.
+        if (current.Target is not null && pending.Target.Authorization.IsT3)
+        {
+            current = current with { Target = current.Target with { Authorization = pending.Target.Authorization } };
+        }
+
+        return ReplayIdentity(current) != ReplayIdentity(pending);
+    }
+
     static TimeSpan ReplayBackoff(int attempt) =>
         TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
 
@@ -207,7 +225,7 @@ public class Webhook(
     async Task ReplayWhenSubscribed(WebhookKey key, EventStoreNamespaceName @namespace, WebhookDefinition definition, string changeId, int attempt)
     {
         // A later definition has been set: it scheduled its own replay, which covers this change too.
-        if (ReplayIdentity(State) != ReplayIdentity(definition))
+        if (IsReplaySuperseded(definition, State))
         {
             return;
         }
