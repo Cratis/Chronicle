@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage.Sinks;
 using Grpc.Core;
@@ -31,6 +32,14 @@ public static class ReadModelPublicReadGuard
         EventStoreNamespaceName @namespace,
         ReadModelDefinition definition)
     {
+        if (definition.Sink.Type == WellKnownSinkTypes.ExternalService)
+        {
+            // Chronicle holds no instances of such a read model: the external service is the storage, and it is where they are read.
+            throw new RpcException(new Status(
+                StatusCode.FailedPrecondition,
+                $"The read model '{definition.Identifier}' is stored in the external service '{definition.Sink.ExternalService?.Service}' and cannot be read through Chronicle. Read it from the service."));
+        }
+
         if (!SinkProvenanceExemptions.AllowsPublicReads(definition.Sink.Type))
         {
             throw new RpcException(new Status(StatusCode.PermissionDenied, SystemStoreAccess.Refused));
