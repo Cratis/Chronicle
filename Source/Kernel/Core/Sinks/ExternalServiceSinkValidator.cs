@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 
 namespace Cratis.Chronicle.Sinks;
 
@@ -27,7 +28,18 @@ public static class ExternalServiceSinkValidator
         if (string.IsNullOrWhiteSpace(configuration.Upsert)) throw new ExternalServiceSinkRefused(identifier, "no upsert operation is named.");
 
         // The state is read back before it is changed, so a missing read operation would make every change start from nothing.
-        if (string.IsNullOrWhiteSpace(configuration.Read)) throw new ExternalServiceSinkRefused(identifier, "state that is changed over time needs a read operation to read the previous state back from the service.");
+        foreach (var target in configuration.Targets)
+        {
+            if (string.IsNullOrWhiteSpace(target.Service.Value)) throw new ExternalServiceSinkRefused(identifier, "no external service is named.");
+            if (string.IsNullOrWhiteSpace(target.Upsert)) throw new ExternalServiceSinkRefused(identifier, $"no upsert operation is named for '{target.Service}'.");
+            if (string.IsNullOrWhiteSpace(target.Read)) throw new ExternalServiceSinkRefused(identifier, $"state that is changed over time needs a read operation to read the previous state back from '{target.Service}'.");
+        }
+
+        var services = configuration.Targets.Select(_ => _.Service.Value).ToArray();
+        if (services.Length != services.Distinct(StringComparer.Ordinal).Count())
+        {
+            throw new ExternalServiceSinkRefused(identifier, "the same external service is named more than once; the order of the services cannot say what comes first for one service.");
+        }
 
         // Compliance runs when events are appended; the state is not stored by Chronicle, so protected values would leave it unprotected.
         if (CarriesCompliance(JsonNode.Parse(readModel.GetTargetSchema().ToJson())))
@@ -42,9 +54,18 @@ public static class ExternalServiceSinkValidator
     /// <param name="readModel">The <see cref="ReadModelDefinition"/>.</param>
     /// <param name="service">The registered <see cref="ExternalServiceDefinition"/>.</param>
     /// <exception cref="ExternalServiceSinkRefused">Thrown when the service cannot store the read model.</exception>
-    public static void EnsureAgainst(ReadModelDefinition readModel, ExternalServiceDefinition service)
+    public static void EnsureAgainst(ReadModelDefinition readModel, ExternalServiceDefinition service) =>
+        EnsureAgainst(readModel, service, readModel.Sink.ExternalService!.Targets[0]);
+
+    /// <summary>
+    /// Refuses a service that cannot store the read model through the operations a target names.
+    /// </summary>
+    /// <param name="readModel">The <see cref="ReadModelDefinition"/> stored in the service.</param>
+    /// <param name="service">The <see cref="ExternalServiceDefinition"/> of the service.</param>
+    /// <param name="configuration">The <see cref="ExternalServiceSinkTarget"/> that names the service and its operations.</param>
+    /// <exception cref="ExternalServiceSinkRefused">Thrown when the service cannot store the read model.</exception>
+    public static void EnsureAgainst(ReadModelDefinition readModel, ExternalServiceDefinition service, ExternalServiceSinkTarget configuration)
     {
-        var configuration = readModel.Sink.ExternalService!;
         var identifier = readModel.Identifier.Value;
         if (service.Endpoint.Type is not (ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc))
         {
@@ -93,9 +114,9 @@ public static class ExternalServiceSinkValidator
             throw new ExternalServiceSinkRefused(readModel, $"the route of '{name}' must be relative to the base address of '{service.Name}'.");
         }
 
-        if (role != ExternalServiceOperationRole.Upsert && !operation.Route.Contains(ExternalServiceOperation.KeyPlaceholder, StringComparison.Ordinal))
+        if (role != ExternalServiceOperationRole.Upsert && ExternalServiceOperation.PlaceholdersOf(operation.Route).Count == 0)
         {
-            throw new ExternalServiceSinkRefused(readModel, $"the route of '{name}' must contain {ExternalServiceOperation.KeyPlaceholder}, or every instance would share it.");
+            throw new ExternalServiceSinkRefused(readModel, $"the route of '{name}' must contain {ExternalServiceOperation.KeyPlaceholder}, or a placeholder for a part of the key, or every instance would share it.");
         }
     }
 

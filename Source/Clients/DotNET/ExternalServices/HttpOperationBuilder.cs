@@ -14,7 +14,13 @@ namespace Cratis.Chronicle.ExternalServices;
 public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod method, string route) : IHttpOperationBuilder
 {
     readonly Dictionary<string, string> _headers = [];
+    readonly Dictionary<string, string> _bodyMap = [];
+    readonly List<string> _bodyOmit = [];
+    readonly Dictionary<string, string> _bodyValues = [];
+    readonly Dictionary<string, string> _responseMatch = [];
     bool _withoutBody;
+    ExternalServiceOperationBody? _body;
+    string _responsePath = string.Empty;
 
     /// <inheritdoc/>
     public IHttpOperationBuilder WithHeader(string key, string value)
@@ -30,10 +36,66 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
         return this;
     }
 
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithPatchBody()
+    {
+        _body = ExternalServiceOperationBody.Patch;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithMergePatchBody()
+    {
+        _body = ExternalServiceOperationBody.MergePatch;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder RenameProperty(string serviceName, string readModelProperty)
+    {
+        _bodyMap[serviceName] = readModelProperty;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder OmitProperty(string readModelProperty)
+    {
+        _bodyOmit.Add(readModelProperty);
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithValue(string serviceName, string value)
+    {
+        _bodyValues[serviceName] = value;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable)
+    {
+        _bodyValues[serviceName] = "{env:" + environmentVariable + "}";
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder SelectFromResponse(string path)
+    {
+        _responsePath = path;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder MatchResponse(string responseProperty, string valueOrPlaceholder)
+    {
+        _responseMatch[responseProperty] = valueOrPlaceholder;
+        return this;
+    }
+
     /// <summary>
-    /// Builds the <see cref="ExternalServiceOperation"/>.
+    /// Builds the operation.
     /// </summary>
-    /// <returns>The operation.</returns>
+    /// <returns>The <see cref="ExternalServiceOperation"/>.</returns>
     public ExternalServiceOperation Build() =>
         new()
         {
@@ -41,6 +103,11 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
             Method = method.Method,
             Route = route,
             Headers = _headers,
-            Body = _withoutBody ? ExternalServiceOperationBody.Empty : ExternalServiceOperationBody.ReadModel
+            Body = _withoutBody ? ExternalServiceOperationBody.Empty : _body ?? ExternalServiceOperationBody.ReadModel,
+            BodyMap = _bodyMap,
+            BodyOmit = _bodyOmit,
+            BodyValues = _bodyValues,
+            ResponsePath = _responsePath,
+            ResponseMatch = _responseMatch
         };
 }

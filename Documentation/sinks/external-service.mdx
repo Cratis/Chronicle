@@ -18,6 +18,7 @@ The sink type is `ExternalService`. It names the registered service and the oper
 | Remove | The operation that removes an instance. Without it, removals are refused |
 | Read | The operation that reads an instance back. Required: the previous state always comes from the service |
 | Replay | `Allowed` (the default) or `None` |
+| Then | Further services the same state is written to, in order. See [Several services, in order](#several-services-in-order) |
 
 Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. A client that registers the read model gets the reason with the gRPC status `FailedPrecondition`. Listing or observing the instances of such a read model is refused with a clear error, because Chronicle holds none. Bulk and batch writes and ETag concurrency are not supported.
 
@@ -29,6 +30,57 @@ Name the service and its operations on the read model or reducer:
 
 <ChronicleClientTabs snippet="sinks/external-service/declare-sink" />
 
+## One instance per remote resource
+
+The key of an instance is the key of the partition, and it addresses one resource in the service.
+
+- A key of a single value goes where a route has `{key}`.
+- A **composite key** has named parts, and each part goes where a route has a placeholder with its name, such as `{group}` and `{member}` in `/groups/{group}/members/{member}`. `{key}` is every part, ordered by name and separated by `/`. Two composite keys with different parts are two instances.
+- A placeholder that is not a part of the key is taken from the read model's properties when the state is written. A removal or a read back only has the key, so a placeholder there must be a part of it.
+- Placeholders work in the query string too, so a removal that needs the identifying values as query parameters says `/members?group={group}&member={member}`.
+- A route needs at least one placeholder, or every instance would share it. Values are escaped for use in a URL.
+
+The verb is the one the operation declares, so a create can be a `PUT` with a body and a removal a `DELETE` with query parameters.
+
+## Shaping the request
+
+An HTTP operation sends the read model as JSON unless it says otherwise. Many services update a resource with another shape than they return, so an operation can shape what it sends:
+
+| Setting | Meaning |
+| --- | --- |
+| Rename | A read model property is sent under the name the service expects |
+| Omit | A read model property is not sent, such as one the service owns and refuses to take |
+| Value | A property with a fixed value is added to the body |
+| Environment value | A property whose value is read from an environment variable of the Chronicle server when the request is built, written `{env:NAME}` |
+| Body kind | The read model (the default), no body, a **JSON Patch** (RFC 6902) or a **JSON Merge Patch** (RFC 7386) |
+
+A patch is computed from the difference between the state read back and the desired state, so only what changed is sent, with the content type of the patch format. Only the top level properties are compared: a changed nested value is replaced as a whole. Omitted properties are never part of a patch, and an instance the service does not hold yet is patched from nothing. A value from the environment is sent with every patch that is sent, because it is never read back.
+
+The comparison that decides whether to write at all always uses the read model's own properties, before any renaming.
+
+### Secrets
+
+A secret must not be in an event, and a read model that carries compliance metadata is refused. An environment value is the way to send one: the definition holds the name of the variable and never the secret, and the value is read only when a request is built. A request fails, naming the variable and never its value, when the variable is not set. Chronicle does not write secrets to its log.
+
+## Finding the instance in a response
+
+The read operation must find the instance in what the service returns, and treat "not there" as absent.
+
+| Setting | Meaning |
+| --- | --- |
+| Response path | The dot separated path in the response to the instance, or to the list that holds it, such as `items` for `{"items": [...]}`. Empty means the response is the instance |
+| Response match | When the response holds a list: the property of the items and the value that selects one, which is text or a placeholder such as `{member}` for a part of the key |
+
+A `404`, an empty body, a `null`, an empty list and a list without a matching item all mean the instance is absent. A list with several items and no match is refused, because Chronicle cannot tell which one is the instance. Only the properties of the read model are compared with the state, so a resource with more fields than the read model is not rewritten for them.
+
+## Several services, in order
+
+A read model can be written to more than one service in a declared order, for a resource that depends on another. The state goes to the first service, then to each service named after it, in order. A removal goes the other way: the last service first, so the dependent resource is gone before the one it depends on and every intermediate state is safe.
+
+- Every service has its own operations, including a `Read` operation, and a service can be named only once.
+- Each service gets its own idempotency key, because it is a different write.
+- Writing stops at the first service that fails and the partition fails with the reason. The retry reads each service back, so one that already holds the state is left alone and the retry carries on from the failing one.
+
 ## What happens on a write
 
 For each change of an instance Chronicle reads the instance back with the `Read` operation, computes the new state and calls `Upsert` or, when the instance was removed, `Remove`.
@@ -39,7 +91,13 @@ A failed call fails the partition with the reason, like any sink failure. A remo
 
 ## Replay
 
-Replay is configured on the sink.
+Replay is configured on the sink. Whether to rely on it:
+
+- A **replay folds from empty state**: what the service holds is not an input to the replay, so state that was built over time from events that are no longer in the sequence is not recovered.
+- Replaying sends every instance again. That is safe when the service honors the idempotency key or when the write is naturally repeatable, such as a replace of the whole resource.
+- Use `None` for a read model whose writes are not repeatable, such as one that creates resources a service numbers itself, or whose state only the events that arrived since the service was changed can explain.
+
+The two settings:
 
 - **Allowed**: a replay re-sends the state. The calls carry the same idempotency keys as the first time, so a service that honors them does not apply a write twice.
 - **None**: the state cannot be replayed. The observer becomes non-replayable, for projections and reducers alike, and a replay request for it is refused.
