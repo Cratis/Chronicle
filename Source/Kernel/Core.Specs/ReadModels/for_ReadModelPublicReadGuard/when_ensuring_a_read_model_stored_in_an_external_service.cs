@@ -5,7 +5,6 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Grpc.Core;
-using Orleans;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelPublicReadGuard;
 
