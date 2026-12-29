@@ -99,18 +99,12 @@ public static class ExternalServiceState
         var rightTime = ParseClock(right);
         if (leftTime.HasValue || rightTime.HasValue) return leftTime == rightTime;
 
-        // A date without a time must also stay distinct from a timestamp.
-        if (IsDate(left) || IsDate(right)) return false;
-
-        // The same moment written with another offset or precision is the same value.
+        // The same moment written with another offset or precision is the same value. So is a date the service returns as midnight.
         return ParseMoment(left) is { } leftMoment && leftMoment == ParseMoment(right);
     }
 
     static TimeOnly? ParseClock(string value) =>
         TimeOnly.TryParseExact(value, _clockFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock) ? clock : null;
-
-    static bool IsDate(string value) =>
-        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     static DateTimeOffset? ParseMoment(string value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var moment) ? moment : null;
