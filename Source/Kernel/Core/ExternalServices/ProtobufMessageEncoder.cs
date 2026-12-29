@@ -206,7 +206,12 @@ public static class ProtobufMessageEncoder
 
     static void WriteTimestamp(CodedOutputStream output, JsonNode? node)
     {
-        var moment = DateTimeOffset.Parse(Text(node), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUniversalTime();
+        var text = Text(node);
+
+        // A time without a date goes on the first day. Parsing it alone would add today's date, so a replay would send another value.
+        var moment = TimeOnly.TryParseExact(text, "HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock)
+            ? new DateTimeOffset(DateOnly.MinValue.ToDateTime(clock), TimeSpan.Zero)
+            : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUniversalTime();
         var seconds = moment.ToUnixTimeSeconds();
         var subSecondTicks = moment.Ticks % TimeSpan.TicksPerSecond;
         var nanos = (int)(subSecondTicks * 100);

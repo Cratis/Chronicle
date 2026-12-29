@@ -30,6 +30,7 @@ public class formatted_values : Specification
     [Theory]
     [InlineData("03:04:05", "03:04:05.000", true)]
     [InlineData("03:04:05.1200000", "03:04:05.12", true)]
+    [InlineData("10:00:00", "10:00", true)]
     [InlineData("03:04:05", "3:04:05 AM", false)]
     public void should_only_normalize_clock_texts_with_the_same_value(string left, string right, bool expected) =>
         ExternalServiceState.AreEquivalent(new() { ["value"] = left }, new() { ["value"] = right }).ShouldEqual(expected);

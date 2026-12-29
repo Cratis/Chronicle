@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Sinks;
 /// </remarks>
 public static class ExternalServiceState
 {
-    static readonly string[] _clockFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
+    static readonly string[] _clockFormats = ["HH:mm", "HH:mm:ss.FFFFFFF"];
 
     /// <summary>
     /// Check whether the state an external service holds is the computed state.
@@ -100,6 +100,7 @@ public static class ExternalServiceState
         if (leftTime.HasValue || rightTime.HasValue) return leftTime == rightTime;
 
         // The same moment written with another offset or precision is the same value. So is a date the service returns as midnight.
+        // A text without an offset is read as UTC, so the answer does not depend on the time zone of the server.
         return ParseMoment(left) is { } leftMoment && leftMoment == ParseMoment(right);
     }
 
@@ -107,5 +108,5 @@ public static class ExternalServiceState
         TimeOnly.TryParseExact(value, _clockFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock) ? clock : null;
 
     static DateTimeOffset? ParseMoment(string value) =>
-        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var moment) ? moment : null;
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment) ? moment : null;
 }

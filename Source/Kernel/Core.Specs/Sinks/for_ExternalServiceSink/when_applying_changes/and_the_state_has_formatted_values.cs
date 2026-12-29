@@ -55,6 +55,7 @@ public class and_the_state_has_formatted_values : given.a_sink
     [Theory]
     [InlineData("date", "1990-01-02", null)]
     [InlineData("date", "1990-01-02T00:00:00", null)]
+    [InlineData("date", "1990-01-02T00:00:00.0000000Z", null)]
     [InlineData("time", "03:04:05.0000000", null)]
     [InlineData("date-time", "1990-01-02T03:04:05Z", null)]
     [InlineData("date-time-offset", "1990-01-01T21:34:05Z", null)]
