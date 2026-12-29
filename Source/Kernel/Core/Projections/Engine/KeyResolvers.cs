@@ -144,7 +144,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
 
             if (!projection.HasParent)
             {
-                var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value!);
+                var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value);
                 if (rootKeyResult.TryGetValue(out var rootKey))
                 {
                     return KeyResolverResult.Resolved(rootKey, key.Value);
@@ -155,7 +155,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
 
             var arrayIndexers = new List<ArrayIndexer>
             {
-                new(projection.ChildrenPropertyPath, identifiedByProperty, key.Value!)
+                new(projection.ChildrenPropertyPath, identifiedByProperty, key.Value)
             };
 
             return KeyResolverResult.Resolved(key with { ArrayIndexers = new ArrayIndexers(arrayIndexers) });

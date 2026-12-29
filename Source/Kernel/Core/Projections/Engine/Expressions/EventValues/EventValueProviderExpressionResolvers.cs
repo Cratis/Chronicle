@@ -49,12 +49,29 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         return Resolve(targetSchemaProperty, expression, isKey: false);
     }
 
+    /// <summary>
+    /// Resolves an expression for a key property.
+    /// </summary>
+    /// <param name="targetSchemaProperty">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The value provider.</returns>
     internal ValueProvider<AppendedEvent> ResolveKey(JsonSchemaProperty targetSchemaProperty, string expression) =>
         Resolve(targetSchemaProperty, expression, isKey: true);
 
+    /// <summary>
+    /// Resolves an expression for a mapped identity, falling back to the conversion used for other properties.
+    /// </summary>
+    /// <param name="targetSchemaProperty">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The value provider.</returns>
     internal ValueProvider<AppendedEvent> ResolveMappedIdentity(JsonSchemaProperty targetSchemaProperty, string expression) =>
         Resolve(targetSchemaProperty, expression, isKey: true, fallBackToPropertyConversion: true);
 
+    /// <summary>
+    /// Gets the type a property is converted to.
+    /// </summary>
+    /// <param name="property">The schema of the property.</param>
+    /// <returns>The type, or null when the schema does not declare one.</returns>
     internal Type? TargetTypeFor(JsonSchemaProperty property) => property.GetTargetTypeForJsonSchemaProperty(typeFormats);
 
     static bool TryGetWrappedScalarValue(IDictionary<string, object> input, JsonSchemaProperty schemaProperty, ITypeFormats typeFormats, out object? value)
@@ -78,13 +95,13 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
 
     static IDictionary<string, object> CopyOf(IDictionary<string, object> source)
     {
-        var copy = (IDictionary<string, object>)new ExpandoObject();
+        var copy = (IDictionary<string, object?>)new ExpandoObject();
         foreach (var (name, value) in source)
         {
             copy.Add(name, value);
         }
 
-        return copy;
+        return copy!;
     }
 
     static JsonSchemaProperty GetItemSchemaProperty(JsonSchemaProperty schemaProperty)
