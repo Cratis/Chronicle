@@ -56,7 +56,7 @@ public class chronicle_authentication_services : for_CertificateLoader.given.a_c
         AuthenticationScenario scenario,
         SharedDataProtectionKeys sharedKeys)
     {
-        var (authenticationEnabled, useInternalAuthority, externalAdministratorClaim, http) = scenario;
+        var (authenticationEnabled, useInternalAuthority, externalAdministratorClaim, http, oauthAuthority) = scenario;
         var dataProtectionKeys = sharedKeys.CreateGrain();
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IDataProtectionKeys>(Arg.Any<string>()).Returns(dataProtectionKeys);
@@ -83,7 +83,8 @@ public class chronicle_authentication_services : for_CertificateLoader.given.a_c
                 Authority = authenticationEnabled && !useInternalAuthority ? "https://identity.example" : null,
                 ExternalAdministratorClaim = externalAdministratorClaim,
                 Http = http ?? new()
-            }
+            },
+            Features = new() { OAuthAuthority = oauthAuthority }
         };
         services.AddChronicleAuthentication(options);
         return (grainFactory, dataProtectionKeys, storage, options);
@@ -93,7 +94,8 @@ public class chronicle_authentication_services : for_CertificateLoader.given.a_c
         bool AuthenticationEnabled,
         bool UseInternalAuthority,
         Configuration.ExternalAdministratorClaim? ExternalAdministratorClaim,
-        Configuration.HttpAuthentication? Http = null);
+        Configuration.HttpAuthentication? Http = null,
+        bool OAuthAuthority = true);
 
     protected sealed record ChronicleAuthenticationServices(
         ServiceProvider ServiceProvider,

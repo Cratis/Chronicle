@@ -70,7 +70,10 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         ProxyWithBadBearer = 22,
         ProxyWithLeftoverCookie = 23,
         UnreadableIdentityTicket = 24,
-        UnverifiedProxy = 25
+        UnverifiedProxy = 25,
+        IdentityTicketWithoutAuthority = 26,
+        ExpiredIdentityTicketWithoutAuthority = 27,
+        AlteredIdentityTicketWithoutAuthority = 28
     }
 
     protected async Task<Outcome> Call(Caller caller, string? route = null)
@@ -117,7 +120,7 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         var http = proxy
             ? new HttpAuthentication { Mode = HttpAuthenticationMode.TrustedProxy, TrustedProxy = new() { SharedSecret = ProxySecret } }
             : null;
-        var (grains, _, storage, options) = RegisterAuthentication(builder.Services, new(true, !external, null, http), new());
+        var (grains, _, storage, options) = RegisterAuthentication(builder.Services, new(true, !external, null, http, !WithoutAuthority(caller)), new());
         grains.GetGrain<IEventSequence>(Arg.Any<string>()).Returns(Substitute.For<IEventSequence>());
         var user = new User
         {
@@ -191,10 +194,25 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         Caller.LongBearer => new string('x', 16 * 1024),
         Caller.ForeignIdentityTicket => await SignInWithAnotherKeyRing(),
         Caller.IdentityRefreshToken => await SignInWithTicket(client, "refreshToken"),
+        Caller.IdentityTicketWithoutAuthority => CreateIdentityTicket(services, TimeSpan.FromHours(1)),
+        Caller.ExpiredIdentityTicketWithoutAuthority => CreateIdentityTicket(services, TimeSpan.FromMinutes(-1)),
+        Caller.AlteredIdentityTicketWithoutAuthority => Alter(CreateIdentityTicket(services, TimeSpan.FromHours(1))),
         Caller.ExternalJwt => an_external_authority.IssueToken(TimeSpan.FromHours(1)),
         Caller.ForeignJwt => an_external_authority.IssueToken(TimeSpan.FromHours(1), "https://foreign.example"),
         _ => null
     };
+
+    static bool WithoutAuthority(Caller caller) =>
+        caller is Caller.IdentityTicketWithoutAuthority or Caller.ExpiredIdentityTicketWithoutAuthority or Caller.AlteredIdentityTicketWithoutAuthority;
+
+    static string CreateIdentityTicket(IServiceProvider services, TimeSpan lifetime)
+    {
+        var scheme = IdentityConstants.BearerScheme;
+        var format = services.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(scheme).BearerTokenProtector;
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", UserId)], scheme));
+        var properties = new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.Add(lifetime) };
+        return format.Protect(new AuthenticationTicket(principal, properties, scheme));
+    }
 
     async Task<string> SignInWithAnotherKeyRing()
     {
