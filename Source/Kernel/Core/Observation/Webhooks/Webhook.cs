@@ -126,6 +126,8 @@ public class Webhook(
         // Only a confirmed deletion drops what a retry of an unfinished change depends on.
         _unfinishedChangeBaseline = null;
         _lastNotifiedDefinition = null;
+        _latestReplayDefinition = null;
+        _latestReplayCoveredIdentity = null;
     }
 
     /// <summary>
