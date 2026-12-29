@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.Releases;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Server.for_KernelHostedServices;
 

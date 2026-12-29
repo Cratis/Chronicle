@@ -56,7 +56,7 @@ public class an_event_store_that_can_owe_rebuilds : Specification
     IClusterReleases _releases;
     IGrainFactory _grainFactory;
 
-    protected virtual string[] Namespaces => [First];
+    protected virtual IReadOnlyList<string> Namespaces => [First];
 
     protected IEnumerable<string> StartedNames => _started.SelectMany(_ => _.Request.Changes).Select(_ => _.Name.Value);
 

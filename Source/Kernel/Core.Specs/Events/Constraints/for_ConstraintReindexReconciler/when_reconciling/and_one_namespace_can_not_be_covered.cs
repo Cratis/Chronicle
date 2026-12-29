@@ -10,7 +10,7 @@ public class and_one_namespace_can_not_be_covered : given.an_event_store_that_ca
 {
     string[] _startedWhileFailing;
 
-    protected override string[] Namespaces => [First, Second];
+    protected override IReadOnlyList<string> Namespaces => [First, Second];
 
     async Task Establish()
     {
