@@ -50,6 +50,7 @@ public class an_event_store_that_can_owe_rebuilds : Specification
     protected Constraints _constraints;
     protected ConstraintReindexReconciler _reconciler;
     protected Func<int, bool> _canSaveDefinition = _ => true;
+    protected bool _canReadDefinitions = true;
 
     readonly Dictionary<string, List<JobState>> _jobs = [];
     IStorage _storage;
@@ -161,7 +162,7 @@ public class an_event_store_that_can_owe_rebuilds : Specification
         services.GetRequiredKeyedService(typeof(IBroadcastChannelProvider), WellKnownBroadcastChannelNames.ConstraintsChanged).Returns(broadcasts);
         broadcasts.GetChannelWriter<ConstraintsChanged>(Arg.Any<ChannelId>()).Returns(Substitute.For<IBroadcastChannelWriter<ConstraintsChanged>>());
 
-        var state = new ConstraintsStateStorage(_definitions, saved => _canSaveDefinition(saved));
+        var state = new ConstraintsStateStorage(_definitions, saved => _canSaveDefinition(saved), () => _canReadDefinitions);
         await state.ReadStateAsync();
         var silo = new TestKitSilo();
         silo.Options.StorageFactory = _ => state;

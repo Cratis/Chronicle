@@ -38,6 +38,7 @@ public class Constraints(
     readonly IBroadcastChannelProvider _constraintsChangedChannel = clusterClient.GetBroadcastChannelProvider(WellKnownBroadcastChannelNames.ConstraintsChanged);
     IReadOnlyCollection<IConstraintDefinition> _persisted = [];
     ConstraintsVersion? _version;
+    bool _mustReload;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -77,6 +78,9 @@ public class Constraints(
     /// <inheritdoc/>
     public async Task<IReadOnlyCollection<ConstraintReindexObligationId>> GetOwedReindexes()
     {
+        // A pass rebuilds for the stored definitions, and event sequences refresh to the ones served here. If these differed,
+        // a rebuild could be settled while new events are still indexed for the earlier definition.
+        await ReloadIfRequired();
         var eventStore = ConstraintsKey.Parse(this.GetPrimaryKeyString()).EventStore;
         var obligations = await storage.GetEventStore(eventStore).ConstraintReindexObligations.GetAll();
         return [.. obligations.Select(_ => _.Id)];
@@ -110,6 +114,7 @@ public class Constraints(
     async Task<KernelRegistrationOutcome> RegisterDefinitions(IEnumerable<IConstraintDefinition> definitions, IRegistrationTelemetry? clientTelemetry)
     {
         var eventStore = ConstraintsKey.Parse(this.GetPrimaryKeyString()).EventStore;
+        await ReloadIfRequired();
         var previous = State.Constraints.ToArray();
         IConstraintDefinition[] newDefinitions;
         IConstraintDefinition[] changed;
@@ -149,7 +154,8 @@ public class Constraints(
         }
 
         using var applying = RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.Constraints, RegistrationTelemetry.PhaseName.Applying, timeProvider);
-        var obligation = ConstraintReindexObligationsFloor.IsReached(clusterReleases)
+        var storesObligations = ConstraintReindexObligationsFloor.IsReached(clusterReleases);
+        var obligation = storesObligations
             ? CreateObligation(newDefinitions, changed, previous)
             : null;
         try
@@ -165,12 +171,22 @@ public class Constraints(
         }
         catch
         {
-            // Nothing is rebuilt now - a reindex reads the definitions from storage. The in-memory definitions go back to
-            // the ones from before, or a retried registration would find nothing changed and never persist or rebuild
-            // at all. The definitions are stored one by one, so some may be stored already. The obligation is therefore
-            // kept: it covers those, and owes nothing for the others.
-            State.Constraints.Clear();
-            previous.ForEach(State.Constraints.Add);
+            // Nothing is rebuilt now. The in-memory definitions must not stay as they are, or a retried registration would
+            // find nothing changed and never persist or rebuild at all.
+            if (storesObligations)
+            {
+                // The definitions are stored one by one, so some may be stored already. The obligation is kept: it covers
+                // those, and owes nothing for the others. Going back to the definitions from before would let the next
+                // registration write them over the stored ones, without an obligation to rebuild for them.
+                await ReloadAfterFailedWrite(eventStore);
+            }
+            else
+            {
+                // Without an obligation, only a retry that finds the change again rebuilds for what is stored already.
+                State.Constraints.Clear();
+                previous.ForEach(State.Constraints.Add);
+            }
+
             throw;
         }
 
@@ -204,6 +220,36 @@ public class Constraints(
         }
 
         return KernelRegistrationOutcome.Applied;
+    }
+
+    /// <summary>
+    /// Replace the definitions in memory with the stored ones. A failure is logged only, so that the caller gets to see why the write failed.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the definitions belong to.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task ReloadAfterFailedWrite(EventStoreName eventStore)
+    {
+        _mustReload = true;
+        try
+        {
+            await ReloadIfRequired();
+        }
+        catch (Exception ex)
+        {
+            logger.FailedReloadingDefinitions(eventStore, ex);
+        }
+    }
+
+    async Task ReloadIfRequired()
+    {
+        if (!_mustReload)
+        {
+            return;
+        }
+
+        await ReadStateAsync();
+        SnapshotPersisted();
+        _mustReload = false;
     }
 
     ConstraintReindexObligation? CreateObligation(

@@ -9,9 +9,9 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// Represents what became of every constraint of an admitted reindex request.
 /// </summary>
 /// <param name="JobId">The started, reused or blocking job identifier, or null when every constraint was refused.</param>
-/// <param name="Waiting">The constraints that no stored job is certain to rebuild. Every other requested constraint has one.</param>
+/// <param name="Waiting">The constraints that no stored job is certain to rebuild. A job was started for every other requested constraint.</param>
 /// <param name="Jobs">
-/// The job of every constraint a job was started or reused for, also when that job has not finished preparing.
+/// The job of every constraint a job was started or reused for, although a reused job is not certain to rebuild it.
 /// A waiting constraint without a job here is held by a job that does not rebuild the requested definition.
 /// </param>
 /// <param name="Refusal">Why a constraint was refused, or null when none was. Refused constraints are also waiting.</param>

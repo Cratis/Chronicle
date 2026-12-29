@@ -13,6 +13,7 @@ public class two_event_stores : Specification
     protected const string First = "first-store";
     protected const string Second = "second-store";
 
+    protected IStorage _storage;
     protected IEventStoreStorage _firstStorage;
     protected IGrainFactory _grainFactory;
     protected IConstraintReindexReconciler _reconciler;
@@ -21,16 +22,18 @@ public class two_event_stores : Specification
 
     readonly ConstraintReindexObligationStorage _secondObligations = new();
 
+    protected virtual TimeProvider Time => TimeProvider.System;
+
     void Establish()
     {
-        var storage = Substitute.For<IStorage>();
-        storage.GetEventStores().Returns([First, Second]);
+        _storage = Substitute.For<IStorage>();
+        _storage.GetEventStores().Returns([First, Second]);
         _firstStorage = Substitute.For<IEventStoreStorage>();
         _firstStorage.ConstraintReindexObligations.Returns(new ConstraintReindexObligationStorage());
-        storage.GetEventStore(First).Returns(_firstStorage);
+        _storage.GetEventStore(First).Returns(_firstStorage);
         var secondStorage = Substitute.For<IEventStoreStorage>();
         secondStorage.ConstraintReindexObligations.Returns(_secondObligations);
-        storage.GetEventStore(Second).Returns(secondStorage);
+        _storage.GetEventStore(Second).Returns(secondStorage);
 
         _reconciler = Substitute.For<IConstraintReindexReconciler>();
         _grainFactory = Substitute.For<IGrainFactory>();
@@ -38,7 +41,7 @@ public class two_event_stores : Specification
         _grainFactory.ClearReceivedCalls();
         _releases = Substitute.For<IClusterReleases>();
         _releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ConstraintReindexObligations, 2)], 0, 0));
-        _reconciliation = new(storage, _grainFactory, NullLogger<ConstraintReindexReconciliation>.Instance, _releases);
+        _reconciliation = new(_storage, _grainFactory, NullLogger<ConstraintReindexReconciliation>.Instance, _releases, Time);
     }
 
     void Destroy() => _reconciliation.Dispose();

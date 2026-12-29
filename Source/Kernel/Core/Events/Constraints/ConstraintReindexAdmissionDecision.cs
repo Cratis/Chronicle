@@ -110,16 +110,6 @@ internal static class ConstraintReindexAdmissionDecision
     public static bool CanFinishReindex(JobStatus status) => status is
         JobStatus.None or JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running;
 
-    /// <summary>
-    /// Check whether a job with a given status is stored with everything it needs to be resumed after a stop.
-    /// </summary>
-    /// <param name="status">The <see cref="JobStatus"/>.</param>
-    /// <returns>True if it is; otherwise false.</returns>
-    /// <remarks>
-    /// A job that stopped while it was still preparing can be removed as dead without ever running.
-    /// </remarks>
-    public static bool HasFinishedPreparing(JobStatus status) => status is JobStatus.StartingSteps or JobStatus.Running;
-
     static bool Holds(JobState job, ConstraintName name) =>
         ((ReindexConstraintsRequest)job.Request).Changes.Any(_ => _.Name == name);
 

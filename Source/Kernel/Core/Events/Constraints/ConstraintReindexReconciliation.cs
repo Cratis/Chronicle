@@ -47,8 +47,9 @@ public sealed class ConstraintReindexReconciliation(
     /// <summary>
     /// Looks at every event store once.
     /// </summary>
+    /// <param name="cancellationToken">Ends the sweep. Any other cancellation is a failure like any other.</param>
     /// <returns>Awaitable task.</returns>
-    public async Task Sweep()
+    public async Task Sweep(CancellationToken cancellationToken = default)
     {
         if (!ConstraintReindexObligationsFloor.IsReached(clusterReleases))
         {
@@ -65,7 +66,7 @@ public sealed class ConstraintReindexReconciliation(
                     await grainFactory.GetGrain<IConstraintReindexReconciler>(eventStore).Reconcile();
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.SweepFailedForEventStore(eventStore, ex);
             }
@@ -103,16 +104,16 @@ public sealed class ConstraintReindexReconciliation(
             {
                 try
                 {
-                    await Sweep();
+                    await Sweep(cancellationToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     logger.SweepFailed(ex);
                 }
             }
             while (await timer.WaitForNextTickAsync(cancellationToken));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Stopping.
         }

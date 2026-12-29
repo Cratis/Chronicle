@@ -11,13 +11,22 @@ namespace Cratis.Chronicle.Events.Constraints.for_ConstraintReindexReconciler.gi
 /// </summary>
 /// <param name="definitions">The <see cref="IConstraintsStorage"/> the definitions are in.</param>
 /// <param name="canSave">Gets whether another definition can be stored, given how many this write has stored.</param>
-public class ConstraintsStateStorage(IConstraintsStorage definitions, Func<int, bool> canSave) : IStorage<ConstraintsState>
+/// <param name="canRead">Gets whether the definitions can be read.</param>
+public class ConstraintsStateStorage(IConstraintsStorage definitions, Func<int, bool> canSave, Func<bool> canRead) : IStorage<ConstraintsState>
 {
     public string Etag => string.Empty;
     public bool RecordExists => true;
     public ConstraintsState State { get; set; } = new();
 
-    public async Task ReadStateAsync() => State = new() { Constraints = [.. await definitions.GetDefinitions()] };
+    public async Task ReadStateAsync()
+    {
+        if (!canRead())
+        {
+            throw new TimeoutException("The definitions cannot be read");
+        }
+
+        State = new() { Constraints = [.. await definitions.GetDefinitions()] };
+    }
 
     public async Task WriteStateAsync()
     {

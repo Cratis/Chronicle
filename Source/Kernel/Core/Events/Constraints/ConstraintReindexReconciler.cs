@@ -34,6 +34,11 @@ public class ConstraintReindexReconciler(
     readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     readonly Dictionary<(ConstraintReindexObligationId Obligation, EventStoreNamespaceName? Namespace, EventSequenceId? EventSequence, ConstraintName? Constraint), (string Reason, DateTimeOffset At)> _reported = [];
 
+    /// <summary>
+    /// What has been started for each obligation, also when that could not be stored. Otherwise every pass would start it again.
+    /// </summary>
+    readonly Dictionary<ConstraintReindexObligationId, ConstraintReindexCoverage> _coverage = [];
+
     EventStoreName EventStore => this.GetPrimaryKeyString();
 
     /// <inheritdoc/>
@@ -46,7 +51,7 @@ public class ConstraintReindexReconciler(
 
         // Waits for a registration in progress, so the definitions behind each of these obligations are stored if they ever will be.
         var owed = await GrainFactory.GetGrain<IConstraints>(EventStore).GetOwedReindexes();
-        ForgetReportsExceptFor(owed);
+        ForgetExceptFor(owed);
         if (owed.Count == 0)
         {
             return;
@@ -109,11 +114,18 @@ public class ConstraintReindexReconciler(
 
     async Task Settle(IConstraintReindexObligationStorage obligations, ConstraintReindexObligation obligation, IConstraintDefinition[] definitions)
     {
-        var current = definitions.Where(_ => obligation.Constraints.Contains(_.Name)).ToArray();
-        var coverage = await constraintIndexes.RebuildOwedIndexes(EventStore, obligation.Previous, current, obligation.Covered);
+        if (!_coverage.TryGetValue(obligation.Id, out var coverage) || !coverage.IsComplete)
+        {
+            var current = definitions.Where(_ => obligation.Constraints.Contains(_.Name)).ToArray();
+            ConstraintIndexTarget[] covered = [.. obligation.Covered.Union(coverage?.Covered ?? [])];
+            coverage = await constraintIndexes.RebuildOwedIndexes(EventStore, obligation.Previous, current, covered);
+            _coverage[obligation.Id] = coverage;
+        }
+
         if (coverage.IsComplete)
         {
             await obligations.Remove(obligation.Id);
+            _coverage.Remove(obligation.Id);
             logger.SettledObligation(EventStore, Names(obligation));
             return;
         }
@@ -147,8 +159,13 @@ public class ConstraintReindexReconciler(
         }
     }
 
-    void ForgetReportsExceptFor(IReadOnlyCollection<ConstraintReindexObligationId> owed)
+    void ForgetExceptFor(IReadOnlyCollection<ConstraintReindexObligationId> owed)
     {
+        foreach (var id in _coverage.Keys.Where(id => !owed.Contains(id)).ToArray())
+        {
+            _coverage.Remove(id);
+        }
+
         foreach (var key in _reported.Keys.Where(key => !owed.Contains(key.Obligation)).ToArray())
         {
             _reported.Remove(key);

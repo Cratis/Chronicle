@@ -38,7 +38,7 @@ A command that passes this check can still be refused, for example because anoth
 
 Changed constraint registrations and upgrade patches are kept instead, because nobody repeats them. The Kernel handles each constraint they affect separately:
 
-- A constraint that is already being rebuilt with the same definition uses the running job.
+- A constraint that is already being rebuilt with the same definition uses the running job. After a changed registration, the Kernel can rebuild it once more when that job ends, because the job may have read another definition.
 - A constraint whose definition changed during a running rebuild is rebuilt again after that job ends.
 - A constraint held by a stopped job, or by a job that is being removed, waits until that job no longer holds it. Resume or delete a stopped job to let the rebuild continue. An upgrade patch reports this as a failure and runs again at the next start.
 - Other constraints start at once, in their own job.
@@ -56,7 +56,7 @@ Know these limits:
 - Until the rebuild starts, appends are not refused. The constraint can then accept a duplicate of a value in an earlier event.
 - The Kernel makes sure that the job starts, not that it succeeds. If the job fails, or you delete it, use `ReindexConstraints`.
 - The Kernel stores owed rebuilds only when every server in the cluster runs the same release, and that release has this behavior. A rebuild lost before then, also during a rolling upgrade, is not found later. If a constraint changed around an upgrade, check that it has a completed job for the new definition, and use `ReindexConstraints` if it doesn't.
-- A custom storage provider that doesn't implement `ConstraintReindexObligations` can still lose a rebuild when the Kernel stops.
+- A custom storage provider that doesn't implement `ConstraintReindexObligations` can still lose a rebuild when the Kernel stops, or when only some of the changed definitions could be stored.
 
 ### Rebuilds after an upgrade patch
 

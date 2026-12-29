@@ -261,10 +261,11 @@ internal class ConstraintReindexAdmissionCoordinator(
         }
 
         // One constraint that has to wait must not make the others look unadmitted: their jobs are stored, and asking again
-        // after those jobs have ended would rebuild them once more.
+        // after those jobs have ended would rebuild them once more. A reused job is no guarantee: it can have read another
+        // definition that was stored meanwhile, which is remembered in memory only, or be removed before it has run. Whoever
+        // asks again once it has ended gets a job of its own.
         var waiting = outcome.Reused
-            .Where(_ => !ConstraintReindexAdmissionDecision.HasFinishedPreparing(_.Job.Status))
-            .Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Job.Id}' has not finished preparing. Its status is {_.Job.Status}."))
+            .Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Job.Id}' was started earlier and may have read another definition."))
             .Concat(outcome.Deferred.Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Blocker.Id}' is rebuilding an earlier definition.")))
             .Concat(outcome.Refused.Select(_ => new ConstraintReindexWaiting(_.Change.Name, RefusalBy(_.Blocker))))
             .ToArray();

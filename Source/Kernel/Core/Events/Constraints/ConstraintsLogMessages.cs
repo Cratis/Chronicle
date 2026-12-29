@@ -19,4 +19,7 @@ internal static partial class ConstraintsLogMessages
 
     [LoggerMessage(LogLevel.Warning, "{Count} constraint index rebuilds for event store {EventStore} could not be started when the constraints were registered, and are tried again until they start. The first one: {Reason}")]
     internal static partial void RebuildOfStaleIndexesIsOwed(this ILogger<Constraints> logger, EventStoreName eventStore, int count, string reason);
+
+    [LoggerMessage(LogLevel.Error, "Failed reloading the constraints of event store {EventStore} after they could not be stored; registrations are refused until they can be reloaded")]
+    internal static partial void FailedReloadingDefinitions(this ILogger<Constraints> logger, EventStoreName eventStore, Exception exception);
 }
