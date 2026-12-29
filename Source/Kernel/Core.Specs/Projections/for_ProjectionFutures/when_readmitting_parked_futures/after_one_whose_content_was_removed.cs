@@ -17,7 +17,7 @@ public class after_one_whose_content_was_removed : given.a_parking_futures_grain
         _withoutContent = WithIdInOrder(Future(1), 0);
         _withContent = WithIdInOrder(Future(2), 1);
         await Park(_withoutContent, _withContent);
-        await _persisted.StripAndPark(_projectionId, _withoutContent.Id, ParkReason.EventNotFound, FuturesTelemetry.Now);
+        await _persisted.StripAndPark(_projectionId, _withoutContent.Id, ParkReason.EventNotFound, _clock.GetUtcNow());
         Append(_withContent);
         _grain = await Activate(batchSize: 1);
     }
