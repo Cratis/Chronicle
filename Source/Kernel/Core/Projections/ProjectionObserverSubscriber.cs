@@ -1090,11 +1090,14 @@ public class ProjectionObserverSubscriber(
 
     bool MatchesExpectedReadModel(ProjectionPipelineBinding binding)
     {
-        var expected = announcedReadModels is not null &&
+        var expected = _binding?.ReadModel;
+        if (announcedReadModels is not null &&
             announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var announced) &&
-            announcement != _comparedAnnouncement
-            ? announced
-            : _binding?.ReadModel;
+            announcement != _comparedAnnouncement)
+        {
+            expected = announced;
+        }
+
         return expected is not null && ReadModels.ReadModelDefinitions.AreEqual(binding.ReadModel, expected);
     }
 
