@@ -12,11 +12,23 @@ namespace Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_creatin
 [PerFactSpecificationLifecycle]
 public class and_events_have_unusable_temporal_keys : given.a_keyed_projection_pipeline
 {
-    public static IEnumerable<object[]> UnusableKeys =>
-        from shape in new[] { "scalar", "nested", "flat" }
-        from format in new[] { "date", "time", "date-time-offset", "duration" }
-        from input in new[] { "unreadable-key-value", "" }
-        select new object[] { shape, format, input };
+    public static TheoryData<string, string, string> UnusableKeys
+    {
+        get
+        {
+            var data = new TheoryData<string, string, string>();
+            foreach (var shape in new[] { "scalar", "nested", "flat" })
+            {
+                foreach (var format in new[] { "date", "time", "date-time-offset", "duration" })
+                {
+                    data.Add(shape, format, "unreadable-key-value");
+                    data.Add(shape, format, string.Empty);
+                }
+            }
+
+            return data;
+        }
+    }
 
     [Theory]
     [MemberData(nameof(UnusableKeys))]
