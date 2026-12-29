@@ -1090,7 +1090,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
                 var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
-                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+                return TrackDelivery(attempt.StaleAt, () => isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
 
                 Task Reject(DeliveryRejection rejection)
                 {
@@ -1170,6 +1170,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         start.Opened(subscription);
         _logger.ReactorObservationSubscribed(handler.Id);
     }
+
+    Task TrackDelivery(DateTimeOffset? deadline, Func<Task> schedule) =>
+        DeliveryShutdown is { } shutdown ? shutdown.Track(deadline, schedule) : schedule();
 
     Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
         DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);
