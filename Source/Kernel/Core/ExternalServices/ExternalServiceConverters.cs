@@ -250,7 +250,12 @@ public static class ExternalServiceConverters
             (operation.Headers ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
             (ExternalServiceOperationBody)(int)operation.Body,
             operation.KeyField ?? string.Empty,
-            operation.BodyField ?? string.Empty);
+            operation.BodyField ?? string.Empty,
+            (operation.BodyMap ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (operation.BodyOmit ?? []).ToArray(),
+            (operation.BodyValues ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            operation.ResponsePath ?? string.Empty,
+            (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value));
 
     static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation, bool includeHeaderValues) =>
         new()
@@ -262,7 +267,12 @@ public static class ExternalServiceConverters
             HeaderValuesSet = includeHeaderValues ? new Dictionary<string, bool>() : HeaderValuesSetOf(operation.OperationHeaders),
             Body = (Contracts.ExternalServices.ExternalServiceOperationBody)(int)operation.Body,
             KeyField = operation.KeyField,
-            BodyField = operation.BodyField
+            BodyField = operation.BodyField,
+            BodyMap = operation.OperationBodyMap.ToDictionary(_ => _.Key, _ => _.Value),
+            BodyOmit = operation.OperationBodyOmit.ToList(),
+            BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
+            ResponsePath = operation.ResponsePath,
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>

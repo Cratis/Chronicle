@@ -625,7 +625,7 @@ public partial class ReadModels(
             {
                 ConfigurationId = Guid.Empty,
                 TypeId = SinkTypeId.ExternalService,
-                ExternalService = externalService.ToContract()
+                ExternalService = externalService.ToContract(readModelType)
             };
         }
 

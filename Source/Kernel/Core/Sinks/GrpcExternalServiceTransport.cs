@@ -21,11 +21,11 @@ public class GrpcExternalServiceTransport(ExternalServiceDefinition service, IEx
     static readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
 
     /// <inheritdoc/>
-    public async Task<JsonObject?> Read(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task<JsonObject?> Read(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken)
     {
         var definition = Operation(operation);
         var request = new JsonObject();
-        if (definition.KeyField.Length > 0) request[definition.KeyField] = key;
+        if (definition.KeyField.Length > 0) request[definition.KeyField] = key.Text;
 
         try
         {
@@ -45,30 +45,30 @@ public class GrpcExternalServiceTransport(ExternalServiceDefinition service, IEx
     }
 
     /// <inheritdoc/>
-    public async Task Upsert(string operation, string key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task Upsert(string operation, ExternalServiceKey key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken, JsonObject? current = null)
     {
         var definition = Operation(operation);
         JsonObject request;
         if (definition.BodyField.Length == 0)
         {
             request = (JsonObject)state.DeepClone();
-            if (definition.KeyField.Length > 0) request[definition.KeyField] = key;
+            if (definition.KeyField.Length > 0) request[definition.KeyField] = key.Text;
         }
         else
         {
             request = new JsonObject { [definition.BodyField] = state.DeepClone() };
-            if (definition.KeyField.Length > 0) request[definition.KeyField] = key;
+            if (definition.KeyField.Length > 0) request[definition.KeyField] = key.Text;
         }
 
         await Invoke(operation, definition, request, call, cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async Task Remove(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task Remove(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken)
     {
         var definition = Operation(operation);
         var request = new JsonObject();
-        if (definition.KeyField.Length > 0) request[definition.KeyField] = key;
+        if (definition.KeyField.Length > 0) request[definition.KeyField] = key.Text;
 
         try
         {

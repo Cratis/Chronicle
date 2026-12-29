@@ -65,13 +65,51 @@ await eventStore.ExternalServices.Register("CustomersGrpc", _ => _
     .GrpcRead("Get", "customers.Customers/Get", keyField: "id"));
 ```
 
-Registration refuses an HTTP operation on a gRPC service and the other way round, an HTTP route without `{key}`, and a gRPC method that is not `package.Service/Method`.
+Registration refuses an HTTP operation on a gRPC service and the other way round, an HTTP route without a placeholder, and a gRPC method that is not `package.Service/Method`.
+
+### Composite keys and several parts in a route
+
+A resource addressed by several values uses a placeholder per part of the composite key, in the path and in the query string:
+
+```csharp
+.HttpRead("GetMember", HttpMethod.Get, "/groups/{group}/members/{member}")
+.HttpRemove("DeleteMember", HttpMethod.Delete, "/groups/{group}/members/{member}?force=true", _ => _.WithoutBody())
+```
+
+### Shaping the request and finding the instance
+
+An operation can rename or leave out read model properties, add values, send a patch instead of the read model, and say where in the response the instance is:
+
+```csharp
+await eventStore.ExternalServices.Register("GroupsApi", _ => _
+    .Http("https://groups.example.com")
+    .AllowWrites()
+    .HttpUpsert("PatchMember", HttpMethod.Patch, "/groups/{group}/members/{member}", _ => _
+        .WithPatchBody()
+        .RenameProperty("display_name", "DisplayName")
+        .OmitProperty("Id")
+        .WithEnvironmentValue("password", "MEMBER_PASSWORD"))
+    .HttpRead("ListMembers", HttpMethod.Get, "/groups/{group}/members", _ => _
+        .SelectFromResponse("items")
+        .MatchResponse("id", "{member}"))
+    .HttpRemove("DeleteMember", HttpMethod.Delete, "/groups/{group}/members/{member}", _ => _.WithoutBody()));
+```
+
+`WithMergePatchBody()` sends a JSON Merge Patch. `WithEnvironmentValue` reads the value from the named environment variable of the Chronicle server when the request is built, so the secret is not stored in the registration. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
 
 Name the service and its operations on the read model with `[ExternalServiceSink]`:
 
 ```csharp
 [ExternalServiceSink("CustomersApi", "PutCustomer", Remove = "DeleteCustomer", Read = "GetCustomer", Replay = ExternalServiceReplay.Allowed)]
 public record Customer(string Name, string Email);
+```
+
+To write the same read model to more than one service in a given order, add `[ExternalServiceSinkThen]` for each further service. The number sets the order after the first service. A removal goes in the reverse order, so a resource that depends on another is removed first:
+
+```csharp
+[ExternalServiceSink("DirectoryApi", "PutUser", Remove = "DeleteUser", Read = "GetUser")]
+[ExternalServiceSinkThen(1, "GroupsApi", "PutMembership", Remove = "DeleteMembership", Read = "GetMembership")]
+public record User(string Name, string Group);
 ```
 
 `Replay` is `Allowed` by default. With `ExternalServiceReplay.None` the observer that writes the read model is not replayable. See [External service sink](/chronicle/sinks/external-service/) for what the kernel does with the operations.

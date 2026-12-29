@@ -42,7 +42,8 @@ internal static class SinkDefinitionConverters
                 Upsert = definition.ExternalService.Upsert,
                 Remove = definition.ExternalService.Remove,
                 Read = definition.ExternalService.Read,
-                Replay = (Contracts.Sinks.ExternalServiceReplay)(int)definition.ExternalService.Replay
+                Replay = (Contracts.Sinks.ExternalServiceReplay)(int)definition.ExternalService.Replay,
+                Then = [.. (definition.ExternalService.Then ?? []).Select(_ => new Contracts.Sinks.ExternalServiceSinkTarget { Service = _.Service, Upsert = _.Upsert, Remove = _.Remove, Read = _.Read })]
             };
         }
 
@@ -81,7 +82,10 @@ internal static class SinkDefinitionConverters
                 target.Upsert,
                 string.IsNullOrWhiteSpace(target.Remove) ? null : target.Remove,
                 string.IsNullOrWhiteSpace(target.Read) ? null : target.Read,
-                (ExternalServiceReplay)(int)target.Replay);
+                (ExternalServiceReplay)(int)target.Replay,
+                (target.Then ?? [])
+                    .Select(_ => new ExternalServiceSinkTarget(_.Service, _.Upsert, string.IsNullOrWhiteSpace(_.Remove) ? null : _.Remove, string.IsNullOrWhiteSpace(_.Read) ? null : _.Read))
+                    .ToArray());
         }
 
         var type = TypeIdOf(contract, eventSequence is not null, externalService is not null);

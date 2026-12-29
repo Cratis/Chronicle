@@ -62,9 +62,9 @@ public static class ExternalServiceWritesRules
             yield return $"The method of operation '{name}' must be an HTTP verb.";
         }
 
-        if (string.IsNullOrWhiteSpace(operation.Route) || !operation.Route.Contains(KeyPlaceholder, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(operation.Route) || Concepts.ExternalServices.ExternalServiceOperation.PlaceholdersOf(operation.Route).Count == 0)
         {
-            yield return $"The route of operation '{name}' must contain '{KeyPlaceholder}' where the key of the instance goes.";
+            yield return $"The route of operation '{name}' must contain '{KeyPlaceholder}', or a placeholder such as '{{group}}' for a part of the key, where the instance goes.";
         }
 
         if (operation.Route?.Contains("://", StringComparison.Ordinal) == true || operation.Route?.StartsWith("//", StringComparison.Ordinal) == true)
@@ -75,6 +75,11 @@ public static class ExternalServiceWritesRules
         if (!string.IsNullOrEmpty(operation.KeyField) || !string.IsNullOrEmpty(operation.BodyField))
         {
             yield return $"Operation '{name}' sets a gRPC field, but the service is an HTTP service.";
+        }
+
+        if (operation.Body is ExternalServiceOperationBody.Empty && (operation.BodyMap?.Count > 0 || operation.BodyOmit?.Count > 0 || operation.BodyValues?.Count > 0))
+        {
+            yield return $"Operation '{name}' shapes a request body, but it sends no body.";
         }
     }
 

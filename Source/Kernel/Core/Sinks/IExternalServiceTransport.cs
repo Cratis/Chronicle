@@ -18,7 +18,7 @@ public interface IExternalServiceTransport
     /// <param name="call">The <see cref="ExternalServiceCall"/>.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The state of the instance, or null when the service has none.</returns>
-    Task<JsonObject?> Read(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken);
+    Task<JsonObject?> Read(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken);
 
     /// <summary>
     /// Create or replace the state of an instance.
@@ -28,8 +28,9 @@ public interface IExternalServiceTransport
     /// <param name="state">The state, in the shape the external service expects.</param>
     /// <param name="call">The <see cref="ExternalServiceCall"/>.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+    /// <param name="current">The state read back from the service, which an operation that sends a patch computes it against; null when the service has none.</param>
     /// <returns>The task.</returns>
-    Task Upsert(string operation, string key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken);
+    Task Upsert(string operation, ExternalServiceKey key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken, JsonObject? current = null);
 
     /// <summary>
     /// Remove an instance.
@@ -39,5 +40,5 @@ public interface IExternalServiceTransport
     /// <param name="call">The <see cref="ExternalServiceCall"/>.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The task.</returns>
-    Task Remove(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken);
+    Task Remove(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken);
 }

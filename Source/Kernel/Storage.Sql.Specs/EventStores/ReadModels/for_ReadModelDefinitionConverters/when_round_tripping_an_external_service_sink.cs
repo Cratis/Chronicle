@@ -25,7 +25,7 @@ public class when_round_tripping_an_external_service_sink : Specification
             ReadModelSource.Code,
             ReadModelObserverType.Projection,
             "customer-projection",
-            new SinkDefinition(Guid.Empty, WellKnownSinkTypes.ExternalService, null, new ExternalServiceSinkConfiguration(new ExternalServiceName("CustomersApi"), "Put", "Delete", "Get", ExternalServiceReplay.None)),
+            new SinkDefinition(Guid.Empty, WellKnownSinkTypes.ExternalService, null, new ExternalServiceSinkConfiguration(new ExternalServiceName("CustomersApi"), "Put", "Delete", "Get", ExternalServiceReplay.None, [new(new ExternalServiceName("MailboxApi"), "PutMailbox", "DeleteMailbox", "GetMailbox")])),
             schemas,
             []);
         var plain = external with { Sink = new SinkDefinition(Guid.Empty, WellKnownSinkTypes.MongoDB) };
@@ -40,5 +40,6 @@ public class when_round_tripping_an_external_service_sink : Specification
     [Fact] void should_keep_the_service() => _result.Sink.ExternalService!.Service.Value.ShouldEqual("CustomersApi");
     [Fact] void should_keep_the_operations() => (_result.Sink.ExternalService!.Upsert, _result.Sink.ExternalService.Remove, _result.Sink.ExternalService.Read).ShouldEqual(("Put", "Delete", "Get"));
     [Fact] void should_keep_the_replay_setting() => _result.Sink.ExternalService!.Replay.ShouldEqual(ExternalServiceReplay.None);
+    [Fact] void should_keep_the_further_services() => _result.Sink.ExternalService!.Then!.Single().Service.Value.ShouldEqual("MailboxApi");
     [Fact] void should_not_invent_a_target_for_other_sinks() => _plain.Sink.ExternalService.ShouldBeNull();
 }

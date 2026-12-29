@@ -94,13 +94,13 @@ A service is read only until you allow writes. Allowing writes adds a write part
 | `Remove` | Removes one instance. Without a `Remove` operation, removals are refused |
 | `Read` | Reads one instance back, so the previous state of a read model or reducer comes from the service. A sink needs one |
 
-An HTTP operation has a verb, a route relative to the base URL with `{key}` where the key goes, optional headers and a body (`ReadModel` sends the read model as JSON; `None` sends nothing). A gRPC operation is a unary method (`package.Service/Method`), the request field that takes the key (`KeyField`) and the field that takes the read model (`BodyField`; empty means the read model is the request message). Streaming methods are refused.
+An HTTP operation has a verb, a route relative to the base URL with `{key}`, or a placeholder for a part of a composite key such as `{group}`, where the key goes, optional headers and a body (`ReadModel` sends the read model as JSON; `None` sends nothing; a patch sends what differs). An operation can also rename, omit or add body properties and say where in the response the instance is; see [External service sink](../sinks/external-service.mdx). A gRPC operation is a unary method (`package.Service/Method`), the request field that takes the key (`KeyField`) and the field that takes the read model (`BodyField`; empty means the read model is the request message). Streaming methods are refused.
 
 Writes need the permission on the service (`AllowWrites`, default `false`). They also go through the `ExternalServices` [destination policy](#http-capture-destination-policy) below, exactly as capture polling does, so a host that is not approved is not written to. Every call carries a stable idempotency key and the correlation id: `Idempotency-Key` and `X-Correlation-Id` headers for HTTP, `idempotency-key` and `x-correlation-id` metadata for gRPC.
 
 ### Registering write operations
 
-An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body.
+An HTTP service declares each operation with a verb and a route that has `{key}`, or a placeholder for a part of a composite key, where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body.
 
 <ChronicleClientTabs snippet="external-services/write-operations/register-http" />
 
