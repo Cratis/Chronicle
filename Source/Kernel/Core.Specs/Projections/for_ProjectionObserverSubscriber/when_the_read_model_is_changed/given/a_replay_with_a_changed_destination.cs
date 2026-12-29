@@ -37,6 +37,7 @@ public class a_replay_with_a_changed_destination : for_ProjectionObserverSubscri
     protected static readonly EventType _eventType = new("accepted-event", 1);
 
     protected readonly ReplayContexts _replayContexts = new();
+    protected readonly IGrainFactory _grainFactory = Substitute.For<IGrainFactory>();
     protected ProjectionPipelineManager _manager;
     protected ReadModelDefinition _replacement;
     protected ReplaySink _ownerSink;
@@ -44,7 +45,6 @@ public class a_replay_with_a_changed_destination : for_ProjectionObserverSubscri
     protected ProjectionReplayHandler _handler;
     protected ObserverDetails _replay;
 
-    readonly IGrainFactory _grainFactory = Substitute.For<IGrainFactory>();
     readonly IOptions<ChronicleOptions> _options = Options.Create(new ChronicleOptions());
     EngineProjection _replacementProjection;
 
@@ -177,6 +177,8 @@ public class a_replay_with_a_changed_destination : for_ProjectionObserverSubscri
 
         internal bool FailsToBegin { get; set; }
 
+        internal IEnumerable<Storage.Sinks.FailedPartition> FailuresWhenDrained { get; set; } = [];
+
         Task ISink.BeginReplay(ReplayContext context)
         {
             Begins++;
@@ -190,7 +192,7 @@ public class a_replay_with_a_changed_destination : for_ProjectionObserverSubscri
             if (FailsToDrain) return Task.FromException<IEnumerable<Storage.Sinks.FailedPartition>>(new TimeoutException());
 
             Drains++;
-            return EndBulk();
+            return FailuresWhenDrained.Any() ? Task.FromResult(FailuresWhenDrained) : EndBulk();
         }
     }
 }

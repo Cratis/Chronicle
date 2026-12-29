@@ -387,12 +387,13 @@ public class ProjectionReplayHandler(
     /// </summary>
     /// <remarks>
     /// A replay that failed while it was opened, or a catch-up that never ended, leaves one. The writes of a bulk window belong
-    /// to the live read model, so its failures are recorded. Those of a replay describe a discarded container and are not.
+    /// to the live read model, so its failures are logged. They are not reported to the observer: it can be waiting for this
+    /// replay to begin, and the replay writes those instances again. Those of a replay describe a discarded container.
     /// </remarks>
-    /// <param name="observerDetails">The observer whose session is ended.</param>
+    /// <param name="key">The key of the observer whose session is ended.</param>
     /// <param name="pipeline">The pipeline that holds the session.</param>
     /// <returns>Awaitable task.</returns>
-    async Task EndSessionLeftOpen(ObserverDetails observerDetails, IProjectionPipeline pipeline)
+    async Task EndSessionLeftOpen(ObserverKey key, IProjectionPipeline pipeline)
     {
         if (pipeline.IsReplaying())
         {
@@ -400,7 +401,8 @@ public class ProjectionReplayHandler(
             return;
         }
 
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, await pipeline.EndBulk());
+        var failedPartitions = (await pipeline.EndBulk()).Count();
+        if (failedPartitions > 0) logger.BulkWindowLeftOpenHadFailures(key, failedPartitions);
         await pipeline.LeaveReplay();
     }
 
@@ -489,7 +491,7 @@ public class ProjectionReplayHandler(
                     _localReplays.Release(key, reservation);
                 }
 
-                if (leftOpen is not null && !ReferenceEquals(leftOpen, binding.Pipeline)) await EndSessionLeftOpen(observerDetails, leftOpen);
+                if (leftOpen is not null && !ReferenceEquals(leftOpen, binding.Pipeline)) await EndSessionLeftOpen(key, leftOpen);
 
                 owner = new(binding, observerDetails.ReplayJobId ?? replayContext.ReplayJobId);
                 if (!_localReplays.Reserve(key, owner)) return ICanHandleReplayForObserver.Error.Failed;
