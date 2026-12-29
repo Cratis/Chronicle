@@ -860,10 +860,15 @@ public partial class Reducers : IReducers
         void ScheduleReconnect() => ScheduleReducerReconnect(StartFor(handler), scheduler, backoff);
 
         // Set by the stream itself and not by the scheduler, which already stops while the stream can still be open.
+        // Set before the end is handled below, because the client can stop meanwhile. Finally covers a disposed subscription.
         var streamHasEnded = false;
 
         // https://github.com/dotnet/reactive/issues/459
         var subscription = operationsToObserve
+            .Do(
+                static _ => { },
+                _ => Volatile.Write(ref streamHasEnded, true),
+                () => Volatile.Write(ref streamHasEnded, true))
             .Finally(() => Volatile.Write(ref streamHasEnded, true))
             .Where(_ => !IsEnded(cancellationToken))
             .Select(events =>
