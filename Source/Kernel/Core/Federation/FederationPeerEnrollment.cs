@@ -77,7 +77,6 @@ public sealed class FederationPeerEnrollment(
 
             if (unreadable is not null)
             {
-                logger.ReplacingUnreadableIdentity(unreadable.Serial, parsed.EnrollmentId);
                 await identities.DiscardUnusablePendingKey(FederationIssuanceReasons.Enrollment, unreadable.Serial);
             }
 
@@ -115,6 +114,11 @@ public sealed class FederationPeerEnrollment(
 
             var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null, parsed.EnrollmentId)
                 ?? throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
+            if (unreadable is not null)
+            {
+                logger.ReplacedUnreadableIdentity(unreadable.Serial, unreadable.EnrollmentId, parsed.EnrollmentId);
+            }
+
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
         }

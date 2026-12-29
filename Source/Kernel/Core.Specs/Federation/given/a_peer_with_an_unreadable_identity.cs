@@ -15,8 +15,10 @@ public class a_peer_with_an_unreadable_identity : a_federation_authority
     protected InProcessEnrollmentTransport _transport;
     protected string _usedCode;
     protected FederationIdentityInstalled _unreadable;
+    protected string _lostKeyPath;
     protected FederationEnrolledIdentities _underTheLostKey;
     protected FederationEnrolledIdentities _identities;
+    protected CapturingLogger<FederationPeerEnrollment> _logger;
     protected FederationPeerEnrollment _peer;
 
     async Task Establish()
@@ -25,7 +27,8 @@ public class a_peer_with_an_unreadable_identity : a_federation_authority
         _keyFiles = new();
         _usedCode = await NewCode();
 
-        _underTheLostKey = new(_peerRegistry, KeyEncryptionKeyFile.Protection(_keyFiles.Create()));
+        _lostKeyPath = _keyFiles.Create();
+        _underTheLostKey = new(_peerRegistry, KeyEncryptionKeyFile.Protection(_lostKeyPath));
         using var enrolling = new FederationPeerEnrollment(_underTheLostKey, new InProcessEnrollmentTransport(_authority, _keys.Authority), _time, NullLogger<FederationPeerEnrollment>.Instance);
         await enrolling.Redeem(_usedCode);
         _unreadable = (await _peerRegistry.GetInstalledIdentity())!;
@@ -33,7 +36,8 @@ public class a_peer_with_an_unreadable_identity : a_federation_authority
         // The counts of this one start after the enrollment above.
         _transport = new(_authority, _keys.Authority);
         _identities = new(_peerRegistry, KeyEncryptionKeyFile.Protection(_keyFiles.Create()));
-        _peer = new(_identities, _transport, _time, NullLogger<FederationPeerEnrollment>.Instance);
+        _logger = new();
+        _peer = new(_identities, _transport, _time, _logger);
     }
 
     void Destroy()
