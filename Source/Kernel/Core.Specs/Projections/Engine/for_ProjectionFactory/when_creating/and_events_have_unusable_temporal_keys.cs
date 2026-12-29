@@ -131,30 +131,25 @@ public class and_events_have_unusable_temporal_keys : given.a_keyed_projection_p
 
     async Task StartWithKey(string shape, string? format)
     {
-        var part = new JsonSchemaProperty { Type = JsonObjectType.String, Format = format };
-        var schema = _readModel.Schemas[ReadModelGeneration.First];
-        var expression = "keyPart";
-        if (shape == "nested")
+        var part = format is null ? """{"type":"string"}""" : $$"""{"type":"string","format":"{{format}}"}""";
+        var parts = $$"""
+            "keyPart":{{part}},"group":{"type":"string"}
+            """;
+        var (key, expression) = shape switch
         {
-            var id = new JsonSchemaProperty { Type = JsonObjectType.Object };
-            id.Properties["keyPart"] = part;
-            id.Properties["group"] = new JsonSchemaProperty { Type = JsonObjectType.String };
-            schema.Properties["id"] = id;
-            expression = "$composite(keyPart=keyPart,group=group)";
-        }
-        else if (shape == "flat")
+            "nested" => ($$"""
+                "id":{"type":"object","properties":{ {{parts}} } }
+                """, "$composite(keyPart=keyPart,group=group)"),
+            "flat" => (parts, "$flatComposite(keyPart=keyPart,group=group)"),
+            _ => ($"\"id\":{part}", "keyPart")
+        };
+        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson($$"""
+            {"type":"object","properties":{ {{key}},"lastValue":{"type":"string"},"count":{"type":"integer","format":"int64"} } }
+            """);
+        if (shape == "flat")
         {
-            schema.Properties.Remove("id");
-            schema.Properties["keyPart"] = part;
-            schema.Properties["group"] = new JsonSchemaProperty { Type = JsonObjectType.String };
-            expression = "$flatComposite(keyPart=keyPart,group=group)";
-
             // Flat composite keys refuse mappings for every event.
             _definition = _definition with { FromEvery = new(new Dictionary<PropertyPath, string>(), false) };
-        }
-        else
-        {
-            schema.Properties["id"].Format = format;
         }
 
         _definition = _definition.WithoutChildren().WithoutFrom().WithFrom(_valueChanged, _definition.From[_valueChanged] with { Key = expression });

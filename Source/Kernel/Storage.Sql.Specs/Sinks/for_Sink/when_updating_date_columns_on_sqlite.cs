@@ -25,12 +25,19 @@ public class when_updating_date_columns_on_sqlite : Specification
     {
         _harness = new();
         var schema = JsonSchema.FromJson("""
-            {"type":"object","properties":{"id":{"type":"string"},"day":{"type":"string","format":"date"},"timestamp":{"type":"string","format":"date-time"}}}
+            {"type":"object","properties":{"id":{"type":"string"},"day":{"type":"string","format":"date"},"timestamp":{"type":"string","format":"date-time"},"birthday":{"type":"string","format":"date","compliance":[{"metadataType":"PII","details":""}]}}}
             """);
         _sink = _harness.CreateSink(new ReadModelDefinition(
-            "dates", "projection_dates", "Dates", ReadModelOwner.Client, ReadModelSource.Code,
-            ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None,
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []));
+            "dates",
+            "projection_dates",
+            "Dates",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Projection,
+            ReadModelObserverIdentifier.Unspecified,
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
+            []));
     }
 
     void Destroy() => _harness.Dispose();
@@ -55,11 +62,28 @@ public class when_updating_date_columns_on_sqlite : Specification
 
         await Write(2UL, new PropertyDifference("day", _day, value));
 
+        (await ReadStored("day")).ShouldEqual(DBNull.Value);
+    }
+
+    [Fact]
+    async Task should_not_clear_a_protected_date_when_the_new_value_is_encrypted()
+    {
+        await Write(1UL, new PropertyDifference("birthday", null, _day));
+
+        await Catch.Exception(() => Write(2UL, new PropertyDifference("birthday", _day, "bm90LWEtZGF0ZQ==")));
+
+        (await ReadStored("birthday")).ShouldNotEqual(DBNull.Value);
+    }
+
+    async Task<object> ReadStored(string column)
+    {
         await using var connection = new SqliteConnection(_harness.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT day FROM projection_dates WHERE id = 'root'";
-        (await command.ExecuteScalarAsync()).ShouldEqual(DBNull.Value);
+        command.CommandText = "SELECT day, birthday FROM projection_dates WHERE id = 'root'";
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).ShouldBeTrue();
+        return reader[column];
     }
 
     async Task Write(EventSequenceNumber sequence, params PropertyDifference[] differences)

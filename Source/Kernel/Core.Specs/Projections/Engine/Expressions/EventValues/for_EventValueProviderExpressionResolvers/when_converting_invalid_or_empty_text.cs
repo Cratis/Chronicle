@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.given;
 using Cratis.Chronicle.Schemas;
 using Microsoft.Extensions.Logging;
 
@@ -19,18 +20,17 @@ public class when_converting_invalid_or_empty_text : given.an_appended_event
     [InlineData("99999999999", JsonObjectType.String, "int32", "Int32")]
     void should_retain_unreadable_text_and_log_only_the_property_and_types(string text, JsonObjectType type, string? format, string expectedType)
     {
-        var logger = Substitute.For<ILogger<EventValueProviderExpressionResolvers>>();
-        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var logger = new CapturingLogger<EventValueProviderExpressionResolvers>();
 
         Project(text, type, format, logger).ShouldEqual(text);
 
-        var arguments = logger.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).GetArguments();
-        var log = arguments[2]!.ToString()!;
+        var (_, message, state, exception) = logger.Entries.Single();
+        var log = string.Join(' ', state.Select(field => field.Value).Prepend(message));
         log.ShouldContain("Payload");
         log.ShouldContain(expectedType);
         log.ShouldContain(nameof(String));
         log.ShouldNotContain(text);
-        arguments[3].ShouldBeNull();
+        exception.ShouldBeNull();
     }
 
     [Theory]
