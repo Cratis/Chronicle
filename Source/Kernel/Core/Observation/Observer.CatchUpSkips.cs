@@ -101,6 +101,38 @@ public partial class Observer
         if (_catchUpSkipRound is { Concluding: false } round) round.Skips.TryAdd(partition, default);
     }
 
+    /// <summary>Reads the job state only when there is no in-memory round.</summary>
+    /// <param name="jobId">The job registering its scope.</param>
+    /// <returns>The stored job, if it is needed and exists.</returns>
+    Task<JobStateWithLastHandledEvent?> ReadCatchUpJobForSkipRound(JobId jobId) =>
+        _catchUpSkipRound is null && jobId != JobId.NotSet ? ReadConcludingCatchUpJob(jobId) : Task.FromResult<JobStateWithLastHandledEvent?>(null);
+
+    /// <summary>Seeds a new round from the saved exclusions, including keys that have not recovered yet.</summary>
+    /// <param name="job">The stored job.</param>
+    void RestoreCatchUpSkipRound(JobStateWithLastHandledEvent? job)
+    {
+        if (_catchUpSkipRound is not null || job?.Request is not CatchUpObserverRequest request) return;
+        BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
+        RecordCatchUpSkips(job.IncompletePartitions?.Select(_ => _.Partition) ?? []);
+    }
+
+    /// <summary>Checks whether the concluding job carries individual exclusions to settle.</summary>
+    /// <param name="job">The stored job, if read.</param>
+    /// <returns>Whether an exclusion list is present and usable.</returns>
+    static bool HasSavedCatchUpExclusions(JobStateWithLastHandledEvent? job) =>
+        job is { IncompletePartitionsOverflowed: false, IncompletePartitions.Count: > 0 };
+
+    /// <summary>Merges saved keys into the concluding round without taking work owned by another job.</summary>
+    /// <param name="jobId">The concluding job.</param>
+    /// <param name="job">The stored state, if read.</param>
+    /// <returns>The round with merged keys, or null if there was no list to merge.</returns>
+    CatchUpSkipRound? MergeSavedCatchUpExclusions(JobId jobId, JobStateWithLastHandledEvent? job)
+    {
+        if (job is not { IncompletePartitionsOverflowed: false, IncompletePartitions: { Count: > 0 } incomplete }) return null;
+        var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber)!;
+        return AddIncompleteCatchUpPartitions(jobId, from, incomplete);
+    }
+
     CatchUpSkipRound? AddIncompleteCatchUpPartitions(JobId job, EventSequenceNumber from, IList<IncompletePartition> partitions)
     {
         if (_lastSettledIncompleteCatchUp == job) return _catchUpSkipRound;
@@ -385,6 +417,9 @@ public partial class Observer
 
         /// <summary>Gets keys left solely to their own catch-up by this activation.</summary>
         public HashSet<Key> ExcludedForOwnCatchUp { get; } = [];
+
+        /// <summary>Gets a value indicating whether the walk left out any partition.</summary>
+        public bool HasExclusions => ExcludedForOwnCatchUp.Count > 0 || Skips.Values.Any(_ => _.HandedOut);
 
         public JobId? IncompleteJob { get; set; }
 

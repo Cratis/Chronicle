@@ -249,19 +249,18 @@ public class CatchUpObserver(
             logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Count);
             // Keep the exclusions even when there are too many incomplete steps to report individually.
             if (State.IncompletePartitions is { Count: 0 }) State.IncompletePartitions = null;
+            await WriteIncompletePartitions();
+            return;
         }
-        else
+
+        var incomplete = (State.IncompletePartitions ?? []).ToDictionary(_ => _.Partition);
+        foreach (var step in partitions)
         {
-            var incomplete = (State.IncompletePartitions ?? []).ToDictionary(_ => _.Partition);
-            foreach (var step in partitions)
-            {
-                var progress = await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress);
-                incomplete[progress.Partition] = progress;
-            }
-
-            State.IncompletePartitions = [.. incomplete.Values];
+            var progress = await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress);
+            incomplete[progress.Partition] = progress;
         }
 
+        State.IncompletePartitions = [.. incomplete.Values];
         await WriteIncompletePartitions();
     }
 

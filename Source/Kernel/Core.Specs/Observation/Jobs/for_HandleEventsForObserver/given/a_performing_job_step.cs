@@ -72,6 +72,16 @@ public class a_performing_job_step : Specification
         return storage;
     }
 
+    /// <summary>Provides the storage result for steps whose jobs predate saved exclusions.</summary>
+    /// <param name="namespaceStorage">The namespace that owns the job.</param>
+    void ConfigureJobStorage(Storage.IEventStoreNamespaceStorage namespaceStorage)
+    {
+        _jobStorage = Substitute.For<IJobStorage>();
+        namespaceStorage.Jobs.Returns(_jobStorage);
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(
+            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.FromError(Cratis.Choreography.Storage.Jobs.JobError.NotFound));
+    }
+
     async Task Establish()
     {
         var eventStoreStorage = Substitute.For<Storage.IEventStoreStorage>();
@@ -83,10 +93,7 @@ public class a_performing_job_step : Specification
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
         namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
-        _jobStorage = Substitute.For<IJobStorage>();
-        namespaceStorage.Jobs.Returns(_jobStorage);
-        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(
-            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.FromError(Cratis.Choreography.Storage.Jobs.JobError.NotFound));
+        ConfigureJobStorage(namespaceStorage);
         eventStoreStorage.EventTypes.Returns(_eventTypesStorage);
         _eventTypesStorage.GetFor(Arg.Any<IEnumerable<EventType>>())
             .Returns(Task.FromResult<IEnumerable<EventTypeSchema>>([]));
