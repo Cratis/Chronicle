@@ -25,7 +25,7 @@
     <PackageVersion Include="Aspire.Hosting.Yarp" Version="17.0.0" />
     <!-- Cratis -->
     <!-- Cratis.Choreography requires at least Cratis.Fundamentals 7.34.4. -->
-    <PackageVersion Include="Cratis.Fundamentals" Version="7.39.2" />
+    <PackageVersion Include="Cratis.Fundamentals" Version="7.42.0" />
     <PackageVersion Include="Cratis.Metrics.Roslyn" Version="7.39.2" />
     <!-- Match the Arc.Availability version required by Choreography; Chronicle.Testing declares Arc dependencies for its embedded kernel. -->
     <PackageVersion Include="Cratis.Arc" Version="25.87.1" />
