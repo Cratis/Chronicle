@@ -440,6 +440,48 @@ internal sealed class Reducers(
         }
     }
 
+    /// <summary>
+    /// Validates that the read model a reducer registers for is known to the kernel and has a usable key.
+    /// </summary>
+    /// <param name="registration">The reducer registration.</param>
+    /// <param name="readModel">The definition the kernel holds for the read model, if any.</param>
+    /// <exception cref="ReducerRegistrationFailed">The read model is not registered or its definition is invalid.</exception>
+    internal static void ValidateReadModelDefinition(RegisterReducer registration, ReadModelDefinition? readModel)
+    {
+        // An unknown read model comes back from its grain as an empty state: no definition, or one without sink or schemas.
+        if (readModel?.Sink is null || readModel.Schemas is null)
+        {
+            throw CreateRegistrationFailure(registration, new ReadModelNotRegisteredForReducer(registration.Reducer.ReadModel));
+        }
+
+        var schema = readModel.GetSchemaForLatestGeneration();
+
+        if (schema.HasKeyProperty())
+        {
+            var keyPropertyName = schema.GetKeyProperty().Name;
+            var keyPropertyPath = new PropertyPath(keyPropertyName);
+            if (schema.GetSchemaPropertyForPropertyPath(keyPropertyPath) is null)
+            {
+                throw CreateRegistrationFailure(
+                    registration,
+                    new InvalidReadModelDefinitionForReducer(readModel.Identifier, $"The key property path '{keyPropertyPath.Path}' does not exist in the read model schema."));
+            }
+
+            return;
+        }
+
+        // When no explicit key property is declared, validate that there are properties at all
+        // so that the key can be inferred. The MongoDBConverter handles the case where the
+        // heuristic key name doesn't exist in the schema gracefully.
+        var likelyKeyPropertyName = schema.GetLikelyKeyPropertyName();
+        if (string.IsNullOrWhiteSpace(likelyKeyPropertyName))
+        {
+            throw CreateRegistrationFailure(
+                registration,
+                new InvalidReadModelDefinitionForReducer(readModel.Identifier, "No key property could be inferred from the read model schema."));
+        }
+    }
+
     static ReduceOperationMessage CreateDelivery(ulong deliveryId, ReduceOperation operation) => new()
     {
         DeliveryId = deliveryId,
@@ -515,36 +557,6 @@ internal sealed class Reducers(
             registration.Reducer.EventSequenceId,
             registration.ConnectionId,
             rootCause);
-    }
-
-    static void ValidateReadModelDefinition(RegisterReducer registration, ReadModelDefinition readModel)
-    {
-        var schema = readModel.GetSchemaForLatestGeneration();
-
-        if (schema.HasKeyProperty())
-        {
-            var keyPropertyName = schema.GetKeyProperty().Name;
-            var keyPropertyPath = new PropertyPath(keyPropertyName);
-            if (schema.GetSchemaPropertyForPropertyPath(keyPropertyPath) is null)
-            {
-                throw CreateRegistrationFailure(
-                    registration,
-                    new InvalidReadModelDefinitionForReducer(readModel.Identifier, $"The key property path '{keyPropertyPath.Path}' does not exist in the read model schema."));
-            }
-
-            return;
-        }
-
-        // When no explicit key property is declared, validate that there are properties at all
-        // so that the key can be inferred. The MongoDBConverter handles the case where the
-        // heuristic key name doesn't exist in the schema gracefully.
-        var likelyKeyPropertyName = schema.GetLikelyKeyPropertyName();
-        if (string.IsNullOrWhiteSpace(likelyKeyPropertyName))
-        {
-            throw CreateRegistrationFailure(
-                registration,
-                new InvalidReadModelDefinitionForReducer(readModel.Identifier, "No key property could be inferred from the read model schema."));
-        }
     }
 
     IClientReducerSubscription? ObserverAfterCancellation(IClientReducerSubscription? observer, bool revoked, (ObserverId Observer, ConnectionId Connection) stream)

@@ -95,6 +95,18 @@ Multiple databases need the Enterprise edition, so CI runs one extra in-process 
 
 The same organization is declared with model-bound attributes, with the fluent builder and in the projection declaration language, and each declaration must leave the same graph behind. CI runs the namespace in process against MongoDB and out of process against every other storage backend the run selects.
 
+## External service sink specifications
+
+The `for_ExternalServiceSinks` namespace of the Client suite runs a real kernel against an HTTP server and a gRPC server in the test process, both on a loopback address, acting as the external service. The servers (`InProcessExternalService`) keep the state they are written, answer reads, and record every call with its idempotency key and correlation id. Every specification runs for a projection and a reducer, against the HTTP service and against the gRPC service, and proves: state is upserted and removed; the service is read before it is written; every write carries the idempotency key and the correlation id; a replay that is allowed sends the same idempotency keys again; a replay that is not allowed leaves the observer non-replayable; nothing is written when the computed state equals what is read back; the circuit breaker parks a partition when a capture of the service writes back changed state; and a read model with compliance metadata is refused.
+
+The servers are reachable only from a kernel in the test process, so the facts are skipped when the suite runs `outofprocess`. Run them in process:
+
+```bash
+CHRONICLE_RUNTIME_MODE=inprocess CHRONICLE_STORAGE_PROVIDER=mongodb \
+    dotnet Integration/Client/bin/Debug/net11.0/Cratis.Chronicle.Integration.dll \
+    -namespace Cratis.Chronicle.Integration.for_ExternalServiceSinks.when_writing_state
+```
+
 ## Neo4j storage specifications
 
 `Integration/Neo4j` is the storage level of the graph integration specifications. It starts one Neo4j container for the run and uses `Neo4jGraphSink`, `Neo4jGraphSinkFactory` and `Neo4jConnections` the way the kernel does, with no kernel, no silo and no client. Every specification gets a namespace of its own, writes through the sink, and reads the result back with Cypher through a driver that is not the one under test. What it leaves behind is removed again: the nodes of its namespaces in single database mode, the databases of its namespaces otherwise.

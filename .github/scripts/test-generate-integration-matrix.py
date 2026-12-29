@@ -204,6 +204,13 @@ class for_generating_the_matrix(unittest.TestCase):
                 self.assertEqual("outofprocess", entry["mode"])
                 self.assertEqual("mongodb", entry["database"])
 
+    def test_external_service_sinks_run_only_in_process_with_mongodb_so_no_lane_executes_zero_tests(self):
+        for arguments in ((), ("--all-providers",), ("--databases", "sqlite")):
+            entries = [entry for entry in _run(*arguments)
+                       if entry["namespace"].endswith(".for_ExternalServiceSinks")]
+            self.assertEqual([] if arguments == ("--databases", "sqlite") else [("inprocess", "mongodb")],
+                             [(entry["mode"], entry["database"]) for entry in entries])
+
     def test_process_recovery_runs_only_out_of_process_with_postgresql(self):
         entries = [entry for entry in _run()
                    if "for_OccurrenceProcessRecovery" in entry["filter"]]
@@ -268,7 +275,7 @@ class for_batched_namespaces(unittest.TestCase):
 
     CONFIG_RESTRICTED = (
         "SqlServerAlertIncidents", "for_KernelTlsLifecycle", "for_PerProcessActivation",
-        "for_OccurrenceProcessRecovery", "for_ContainerStartup",
+        "for_OccurrenceProcessRecovery", "for_ContainerStartup", "for_ExternalServiceSinks",
     )
 
     def test_the_kernel_and_clustering_suites_cover_every_directory_exactly_once(self):
@@ -369,6 +376,7 @@ class for_batched_namespaces(unittest.TestCase):
             "for_KernelTlsLifecycle": ("outofprocess", "mongodb"),
             "for_PerProcessActivation": ("outofprocess", "mongodb"),
             "for_OccurrenceProcessRecovery": ("outofprocess", "postgresql"),
+            "for_ExternalServiceSinks": ("inprocess", "mongodb"),
         }
         for name, lane in lanes.items():
             with self.subTest(namespace=name):
