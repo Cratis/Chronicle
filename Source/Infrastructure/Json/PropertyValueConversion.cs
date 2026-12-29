@@ -162,7 +162,7 @@ internal static class PropertyValueConversion
         if (target == typeof(DateTime) && value is DateOnly day) return MidnightUtc(day);
         if (target != typeof(DateTime) && target != typeof(DateOnly) && target != typeof(TimeOnly)) return null;
 
-        DateTime? dateTime = value switch
+        var dateTime = value switch
         {
             DateTimeOffset timestamp => timestamp.UtcDateTime,
             DateTime timestamp when timestamp.Kind == DateTimeKind.Local => timestamp.ToUniversalTime(),
