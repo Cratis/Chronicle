@@ -1,9 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Dynamic;
+using System.Collections;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Dynamic;
@@ -89,7 +88,7 @@ public class and_a_child_identity_is_mapped : given.a_keyed_projection_pipeline
         Notes().Single()["id"].ShouldBeNull();
     }
 
-    IEnumerable<IDictionary<string, object?>> Notes() => ((IEnumerable<ExpandoObject>)RowFor("source")["notes"]!).Cast<IDictionary<string, object?>>();
+    IEnumerable<IDictionary<string, object?>> Notes() => ((IEnumerable)RowFor("source")["notes"]!).Cast<IDictionary<string, object?>>();
 
     void SetNotes(ChildrenDefinition notes) => _definition = _definition.WithoutFrom() with
     {

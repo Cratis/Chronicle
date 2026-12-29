@@ -128,9 +128,14 @@ internal static class PropertyValueConversion
             : PrepareForWrite(target, value);
     }
 
-    // String schemas with a scalar format use the legacy key parser, which can return the raw text.
+    /// <summary>
+    /// Gets whether the legacy key parser, used by string schemas with a scalar format, can return the raw text.
+    /// </summary>
+    /// <param name="schema">The schema of the value.</param>
+    /// <param name="target">The declared type.</param>
+    /// <returns>Whether unreadable text is kept.</returns>
     static bool PreservesLegacyScalarText(JsonSchema schema, Type target) =>
-        schema.Type == JsonObjectType.String && !target.IsEnum && (Type.GetTypeCode(target) is TypeCode.Boolean or >= TypeCode.SByte and <= TypeCode.Decimal);
+        schema.Type == JsonObjectType.String && !target.IsEnum && (Type.GetTypeCode(target) is TypeCode.Boolean or (>= TypeCode.SByte and <= TypeCode.Decimal));
 
     static object? TryConvertTemporal(Type target, object value)
     {

@@ -186,12 +186,6 @@ public class MongoDBConverter(
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
     }
 
-    internal BsonValue ToBsonValueForWrite(object? input, PropertyPath path)
-    {
-        var schema = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(path);
-        return schema is null ? ToBsonValue(input!) : ToBsonValue(PropertyValueConversion.PrepareForWrite(schema, typeFormats, input), schema);
-    }
-
     /// <inheritdoc/>
     public bool IsReferencedChildPath(PropertyPath identifierPath)
     {
@@ -283,6 +277,12 @@ public class MongoDBConverter(
 
         var value = input.ToBsonValueBasedOnSchemaPropertyType(schemaProperty, TimeOfDayFormat);
         return value == BsonNull.Value ? BsonNull.Value : value;
+    }
+
+    internal BsonValue ToBsonValueForWrite(object? input, PropertyPath path)
+    {
+        var schema = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(path);
+        return schema is null ? ToBsonValue(input!) : ToBsonValue(PropertyValueConversion.PrepareForWrite(schema, typeFormats, input), schema);
     }
 
     static string ClaimCollectionIdentifier(string name, HashSet<string> claimed)

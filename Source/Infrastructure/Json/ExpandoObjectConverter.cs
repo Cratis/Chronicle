@@ -200,12 +200,6 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         return found;
     }
 
-    bool ShouldKeepNull(JsonSchemaProperty property, bool found, object? value) =>
-        found && (IsTextForTypedScalar(property, value) || (value is null && property.IsNullable()));
-
-    bool IsTextForTypedScalar(JsonSchemaProperty property, object? value) =>
-        value is string && property.GetTargetTypeForJsonSchemaProperty(typeFormats) is { } type && type != typeof(string);
-
     static PropertyPresence GetPresence(bool found, bool isNull)
     {
         if (!found)
@@ -215,6 +209,12 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         return isNull ? PropertyPresence.Null : PropertyPresence.Value;
     }
+
+    bool ShouldKeepNull(JsonSchemaProperty property, bool found, object? value) =>
+        found && (IsTextForTypedScalar(property, value) || (value is null && property.IsNullable()));
+
+    bool IsTextForTypedScalar(JsonSchemaProperty property, object? value) =>
+        value is string && property.GetTargetTypeForJsonSchemaProperty(typeFormats) is { } type && type != typeof(string);
 
     void SetReadProperty(IDictionary<string, object?> target, JsonSchemaProperty property, PropertyPresence presence, object? converted)
     {

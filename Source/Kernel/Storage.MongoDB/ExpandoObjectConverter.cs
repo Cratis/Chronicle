@@ -64,9 +64,6 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
         return document;
     }
 
-    internal BsonDocument ToBsonDocumentForWrite(ExpandoObject document, JsonSchema schema) =>
-        ToBsonDocument((ExpandoObject)PropertyValueConversion.PrepareForWrite(schema, typeFormats, document)!, schema);
-
     /// <inheritdoc/>
     public ExpandoObject ToExpandoObject(BsonDocument document, JsonSchema schema)
     {
@@ -108,6 +105,9 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
 
         return expandoObject;
     }
+
+    internal BsonDocument ToBsonDocumentForWrite(ExpandoObject document, JsonSchema schema) =>
+        ToBsonDocument((ExpandoObject)PropertyValueConversion.PrepareForWrite(schema, typeFormats, document)!, schema);
 
     BsonValue ConvertToBsonValue(object? value, JsonSchema schemaProperty)
     {

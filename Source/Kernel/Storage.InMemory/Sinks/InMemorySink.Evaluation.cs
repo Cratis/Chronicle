@@ -13,15 +13,6 @@ namespace Cratis.Chronicle.Storage.InMemory.Sinks;
 
 public partial class InMemorySink
 {
-    PropertiesChanged<ExpandoObject> PrepareForWrite(PropertiesChanged<ExpandoObject> propertiesChanged)
-    {
-        return propertiesChanged with
-        {
-            Differences = [.. propertiesChanged.Differences.Select(difference => difference.WithChanged(Detached(
-                PropertyValueConversion.PrepareForWrite(_writeSchema.GetSchemaPropertyForPropertyPath(difference.PropertyPath), _writeTypeFormats, difference.Changed))))]
-        };
-    }
-
     /// <summary>
     /// Copies a value taken from a change, so the row it is inserted into owns it.
     /// </summary>
@@ -110,6 +101,15 @@ public partial class InMemorySink
         }
 
         return child is not null;
+    }
+
+    PropertiesChanged<ExpandoObject> PrepareForWrite(PropertiesChanged<ExpandoObject> propertiesChanged)
+    {
+        return propertiesChanged with
+        {
+            Differences = [.. propertiesChanged.Differences.Select(difference => difference.WithChanged(Detached(
+                PropertyValueConversion.PrepareForWrite(_writeSchema.GetSchemaPropertyForPropertyPath(difference.PropertyPath), _writeTypeFormats, difference.Changed))))]
+        };
     }
 
     ExpandoObject ApplyActualChanges(Key key, IEnumerable<Change> changes, ExpandoObject state)
