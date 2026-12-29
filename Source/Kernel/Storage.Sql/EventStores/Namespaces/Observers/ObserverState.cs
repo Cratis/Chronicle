@@ -128,6 +128,11 @@ public class ObserverState
     /// </summary>
     public string? WebhookRetirement { get; set; }
 
+    /// <summary>
+    /// Gets or sets the last identified full replay job whose completion was stored.
+    /// </summary>
+    public Guid? LastConcludedReplayJob { get; set; }
+
     /// <summary>Gets or sets the serialized optional durable subscription of the observer (decision 0034).</summary>
     public string? DurableSubscription { get; set; }
 

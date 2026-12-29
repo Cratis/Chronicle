@@ -14,7 +14,7 @@ Reducers use the same interface:
 
 ## Notifications are separate from events
 
-A notification does not go through the event handlers, so a `[Replay]` handler does not receive it. Replay events are delivered between the lifecycle calls. To change which handler processes those events, use [Replay](replay); to skip a handler during replay, use [OnceOnly](once-only).
+A notification does not go through the event handlers, so a `[Replay]` handler does not receive it. Replay events are delivered between the lifecycle calls. The exception is a reactor's full replay that stops early for some event sources: Chronicle continues the replay of those event sources, and their replay events can arrive after `EndReplay()`. To change which handler processes those events, use [Replay](replay); to skip a handler during replay, use [OnceOnly](once-only).
 
 ## Each notification gets a new instance
 
