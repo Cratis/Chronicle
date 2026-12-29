@@ -22,13 +22,10 @@ public class and_read_model_is_an_immediate_projection_with_pii : given.all_depe
 
     void Establish()
     {
-        var schema = new JsonSchema
+        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"date":{"type":"string","format":"date"}}}""");
+        schema.ExtensionData = new Dictionary<string, object?>
         {
-            Properties = { ["date"] = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" } },
-            ExtensionData = new Dictionary<string, object?>
-            {
-                { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
-            }
+            { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
         };
 
         _readModelDefinition = _readModelDefinition with

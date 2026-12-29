@@ -12,8 +12,8 @@ public class and_the_instance_carries_initialization_state : given.an_instance_w
     void Establish()
     {
         var schema = _readModelDefinition.GetSchemaForLatestGeneration();
-        schema.Properties.Add("name", new JsonSchemaProperty { Type = JsonObjectType.String });
-        schema.Properties.Add("date", new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" });
+        schema.Properties.Add("name", new JsonSchemaProperty("name", new JsonObject { ["type"] = "string" }, schema));
+        schema.Properties.Add("date", new JsonSchemaProperty("date", new JsonObject { ["type"] = "string", ["format"] = "date" }, schema));
         _values["date"] = new DateOnly(1990, 1, 2);
     }
 

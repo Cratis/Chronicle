@@ -32,7 +32,8 @@ public class and_read_model_is_from_reducer : given.all_dependencies
             ObserverType = Concepts.ReadModels.ReadModelObserverType.Reducer,
             ObserverIdentifier = "my-reducer"
         };
-        _readModelDefinition.GetSchemaForLatestGeneration().Properties.Add("date", new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" });
+        var readModelSchema = _readModelDefinition.GetSchemaForLatestGeneration();
+        readModelSchema.Properties.Add("date", new JsonSchemaProperty("date", new JsonObject { ["type"] = "string", ["format"] = "date" }, readModelSchema));
         _readModel.GetDefinition().Returns(_readModelDefinition);
 
         var observer = Substitute.For<IObserver>();

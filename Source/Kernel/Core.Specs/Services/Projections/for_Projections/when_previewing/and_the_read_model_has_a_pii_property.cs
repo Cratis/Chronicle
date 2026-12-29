@@ -27,7 +27,8 @@ public class and_the_read_model_has_a_pii_property : given.all_dependencies
 
     void Establish()
     {
-        var piiProperty = new JsonSchemaProperty
+        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"date":{"type":"string","format":"date"}}}""");
+        var piiProperty = new JsonSchemaProperty("name", new(), schema)
         {
             ExtensionData = new Dictionary<string, object?>
             {
@@ -35,11 +36,12 @@ public class and_the_read_model_has_a_pii_property : given.all_dependencies
             }
         };
 
+        schema.Properties.Add("name", piiProperty);
         _readModelDefinition = _readModelDefinition with
         {
             Schemas = new Dictionary<ReadModelGeneration, JsonSchema>
             {
-                { ReadModelGeneration.First, new JsonSchema { Type = JsonObjectType.Object, Properties = { ["name"] = piiProperty, ["date"] = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" } } } }
+                { ReadModelGeneration.First, schema }
             }
         };
         SetReadModels(_readModelDefinition);
