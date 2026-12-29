@@ -137,10 +137,10 @@ public static class ClusterReleaseBoundary
     /// Gets the first release that stores the obligation to rebuild constraint indexes and serves the grain calls that settle it (#7096).
     /// </summary>
     /// <remarks>
-    /// The lowest prerelease of 19.281.0 is used, so that the prerelease images continuous integration builds before the release
+    /// The lowest prerelease of 19.282.0 is used, so that the prerelease images continuous integration builds before the release
     /// also reach it.
     /// </remarks>
-    public static readonly SemanticVersion ConstraintReindexObligations = new(19, 281, 0, "0");
+    public static readonly SemanticVersion ConstraintReindexObligations = new(19, 282, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

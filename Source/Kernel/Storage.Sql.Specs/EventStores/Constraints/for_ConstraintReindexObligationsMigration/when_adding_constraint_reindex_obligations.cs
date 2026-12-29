@@ -16,15 +16,15 @@ public class when_adding_constraint_reindex_obligations : Specification
 
     void Because()
     {
-        var migration = new Migrations.v19_281_0 { ActiveProvider = "Microsoft.EntityFrameworkCore.Sqlite" };
-        _id = typeof(Migrations.v19_281_0).GetCustomAttribute<MigrationAttribute>()!.Id;
-        _context = typeof(Migrations.v19_281_0).GetCustomAttribute<DbContextAttribute>()!.ContextType;
+        var migration = new Migrations.v19_282_0 { ActiveProvider = "Microsoft.EntityFrameworkCore.Sqlite" };
+        _id = typeof(Migrations.v19_282_0).GetCustomAttribute<MigrationAttribute>()!.Id;
+        _context = typeof(Migrations.v19_282_0).GetCustomAttribute<DbContextAttribute>()!.ContextType;
         _operations = [.. migration.UpOperations];
     }
 
     CreateTableOperation Table => (CreateTableOperation)_operations.Single();
 
-    [Fact] void should_name_the_release() => _id.ShouldEqual("ES-v19_281_0");
+    [Fact] void should_name_the_release() => _id.ShouldEqual("ES-v19_282_0");
     [Fact] void should_bind_the_event_store_context() => _context.ShouldEqual(typeof(EventStoreDbContext));
     [Fact] void should_add_only_the_obligations_table() => Table.Name.ShouldEqual(WellKnownTableNames.ConstraintReindexObligations);
     [Fact] void should_have_a_column_for_every_property_of_the_row() => Table.Columns.Select(_ => _.Name).ShouldContainOnly(typeof(ConstraintReindexObligationEntry).GetProperties().Select(_ => _.Name));

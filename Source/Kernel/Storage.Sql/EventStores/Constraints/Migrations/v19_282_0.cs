@@ -11,8 +11,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Constraints.Migrations;
 /// Adds the constraint index rebuilds an event store owes.
 /// </summary>
 [DbContext(typeof(EventStoreDbContext))]
-[Migration("ES-v19_281_0")]
-public class v19_281_0 : Migration
+[Migration("ES-v19_282_0")]
+public class v19_282_0 : Migration
 {
     /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CreateTable(
