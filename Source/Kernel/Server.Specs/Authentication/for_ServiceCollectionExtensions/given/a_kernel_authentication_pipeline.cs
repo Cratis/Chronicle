@@ -216,11 +216,11 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         _ => null
     };
 
-    // The authorization middleware gets its provider while the pipeline is built and keeps the real one, so only the
-    // lookup that chooses the authentication scheme is affected.
     static void UsePolicyLookupDuringRequests(IServiceCollection services, Task<AuthorizationPolicy?> lookup) =>
         services.AddHttpContextAccessor().AddTransient<IAuthorizationPolicyProvider>(provider =>
         {
+            // The authorization middleware gets its provider while the pipeline is built and keeps the real one, so only the
+            // lookup that chooses the authentication scheme is affected.
             if (provider.GetRequiredService<IHttpContextAccessor>().HttpContext is null)
             {
                 return ActivatorUtilities.CreateInstance<DefaultAuthorizationPolicyProvider>(provider);
