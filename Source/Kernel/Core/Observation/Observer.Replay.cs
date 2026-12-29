@@ -156,7 +156,11 @@ public partial class Observer
     {
         // A failed write may already have replaced the predecessor's claim in memory. Its report still owes that write.
         if (_queuedPartitionReplayStarts.TryGetValue(partition, out var queued) && queued.PersistHandover &&
-            queued.ReplayPredecessorEpoch == ownershipEpoch && await ResumeQueuedReplayHandover(partition)) return;
+            queued.ReplayPredecessorEpoch == ownershipEpoch && await ResumeQueuedReplayHandover(partition))
+        {
+            return;
+        }
+
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         var replayedWildcard = ReaderScope.IsWildcard && replayedEventTypes.Length > 0 &&
             await GetReplayRequest(jobId) is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true } request &&
@@ -238,6 +242,25 @@ public partial class Observer
 
     [LoggerMessage(LogLevel.Information, "Observer ignored a partition replay completion for {Partition} from job {ReportingJob}; the partition replay is run by job {TrackedJob}")]
     static partial void IgnoredPartitionReplayCompletion(ILogger logger, Key partition, JobId reportingJob, JobId trackedJob);
+
+    /// <summary>
+    /// Reports that a queued replay is still owed after its preparation failed.
+    /// </summary>
+    /// <param name="logger">The observer's logger.</param>
+    /// <param name="level">Warning on the first failure and debug for later attempts.</param>
+    /// <param name="exception">The failure during preparation.</param>
+    /// <param name="partition">The held partition.</param>
+    [LoggerMessage("Could not prepare the queued replay of partition {Partition}; the request and hold are kept for retry")]
+    static partial void QueuedPartitionReplayPreparationFailed(ILogger logger, LogLevel level, Exception exception, Key partition);
+
+    /// <summary>
+    /// Reports that the queued replay was permanently refused.
+    /// </summary>
+    /// <param name="logger">The observer's logger.</param>
+    /// <param name="exception">The reason the replay is unsupported.</param>
+    /// <param name="partition">The held partition.</param>
+    [LoggerMessage(LogLevel.Warning, "Refused the queued replay of partition {Partition} because its projection has a global sink")]
+    static partial void QueuedPartitionReplayRefused(ILogger logger, Exception exception, Key partition);
 
     async Task<bool> IsFromAReplacedReplayJob(JobId jobId, string report)
     {
@@ -577,7 +600,10 @@ public partial class Observer
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
         if (hasFollowUp && !HasNewerReplay() &&
-            await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true, onHoldGranted: ReleaseSupersededCatchUp, replayPredecessorEpoch: ownershipEpoch)) return;
+            await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true, onHoldGranted: ReleaseSupersededCatchUp, replayPredecessorEpoch: ownershipEpoch))
+        {
+            return;
+        }
 
         await WriteStateAsync();
         if (IsRetired || _removed || HasNewerReplay()) return;
@@ -745,7 +771,7 @@ public partial class Observer
             State = WithSubtractedPartitionHandledEventCounts(State, replayed);
             RecordedHandlingState();
             reset = new(replayed, retained);
-            if (queued is not null) queued.Counts = reset;
+            queued?.Counts = reset;
         }
 
         // Repeat the remove before replacing the retained counts: a failed increment may have been stored.
@@ -975,25 +1001,6 @@ public partial class Observer
         pending.RemoveAt(0);
         if (pending.Count == 0) _pendingPartitionReplays.Remove(partition);
     }
-
-    /// <summary>
-    /// Reports that a queued replay is still owed after its preparation failed.
-    /// </summary>
-    /// <param name="logger">The observer's logger.</param>
-    /// <param name="level">Warning on the first failure and debug for later attempts.</param>
-    /// <param name="exception">The failure during preparation.</param>
-    /// <param name="partition">The held partition.</param>
-    [LoggerMessage("Could not prepare the queued replay of partition {Partition}; the request and hold are kept for retry")]
-    static partial void QueuedPartitionReplayPreparationFailed(ILogger logger, LogLevel level, Exception exception, Key partition);
-
-    /// <summary>
-    /// Reports that the queued replay was permanently refused.
-    /// </summary>
-    /// <param name="logger">The observer's logger.</param>
-    /// <param name="exception">The reason the replay is unsupported.</param>
-    /// <param name="partition">The held partition.</param>
-    [LoggerMessage(LogLevel.Warning, "Refused the queued replay of partition {Partition} because its projection has a global sink")]
-    static partial void QueuedPartitionReplayRefused(ILogger logger, Exception exception, Key partition);
 
     /// <summary>
     /// Reports the job-boundary refusal only after the transition and its release have finished.

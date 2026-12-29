@@ -146,7 +146,10 @@ public partial class Observer
             }
 
             if (!HoldsReplay(partition, hold.Epoch) || HasQueuedPartitionReplayStart(partition) ||
-                !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition))) return;
+                !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition)))
+            {
+                return;
+            }
 
             var settled = await SettleReplayFromJobListing(jobs, partition, hold, all, unconfirmed is not null);
 
