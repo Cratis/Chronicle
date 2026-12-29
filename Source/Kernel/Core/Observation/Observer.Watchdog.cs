@@ -454,12 +454,12 @@ public partial class Observer
 
     bool OwnsCatchUpOrRetry(JobState job, bool includePartitionRetries, DateTimeOffset now) =>
         job.Request is IObserverJobRequest request && request.ObserverKey == _observerKey && job.IsLive(now) &&
-        (request switch
+        request switch
         {
             CatchUpObserverRequest => !_concludedCatchUpJobs.Contains(job.Id),
             RetryFailedPartitionRequest => includePartitionRetries,
             _ => false
-        });
+        };
 
     /// <summary>
     /// Gets whether every held catch-up partition is owned by its own job. An empty set of holds is not ownership.

@@ -62,8 +62,11 @@ public partial class Observer
         return !await HasRunningCatchupJob(includePartitionRetries: true) && !QueueRepairMustWait();
     }
 
-    // A queue rejoin with failed partitions must not supersede the backoff that settled the last zero-work lap.
-    // The watchdog already routes when that deadline expires.
+    /// <summary>
+    /// Gets whether the queue repair must wait. A queue rejoin with failed partitions must not supersede the backoff that
+    /// settled the last zero-work lap; the watchdog already routes when that deadline expires.
+    /// </summary>
+    /// <returns>True if the repair must wait, false if not.</returns>
     bool QueueRepairMustWait() =>
         IsQuarantined || State.IsReplaying || State.CatchingUpPartitions.Count > 0 || _isPreparingCatchup ||
         (IsBackingOffCatchUp && Failures.HasFailedPartitions);

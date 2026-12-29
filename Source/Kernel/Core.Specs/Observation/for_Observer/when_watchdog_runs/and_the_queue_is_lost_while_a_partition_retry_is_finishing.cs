@@ -44,5 +44,5 @@ public class and_the_queue_is_lost_while_a_partition_retry_is_finishing : an_obs
     [Fact] void should_not_start_the_partition_retry_twice() => ShouldHaveStartedOnlyTheOriginalRetry();
     [Fact] void should_restore_the_queue_on_the_next_watchdog_tick() => _queueHoldsSubscription.ShouldBeTrue();
     [Fact] void should_deliver_the_retried_events_once_then_the_missed_event_and_later_events() =>
-        _receivedByHealthyClient.SequenceEqual([failed_at, 2UL, 3UL, MissedHealthyEvent, _laterEvent]).ShouldBeTrue();
+        _receivedByHealthyClient.ShouldEqual(new EventSequenceNumber[] { failed_at, 2UL, 3UL, MissedHealthyEvent, _laterEvent });
 }
