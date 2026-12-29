@@ -15,16 +15,18 @@ const pages = artifacts => Array.from({ length: Math.ceil(artifacts.length / 100
     total_count: artifacts.length, artifacts: artifacts.slice(index * 100, (index + 1) * 100)
 }));
 
-function workspace(action) {
+async function workspace(action) {
     const root = new URL('../../.ai-work/', import.meta.url);
     mkdirSync(root, { recursive: true });
     const directory = mkdtempSync(join(root.pathname, 'legacy-contract-artifacts-'));
     try {
-        return action(directory);
+        return await action(directory);
     } finally {
         rmSync(directory, { recursive: true });
     }
 }
+
+const noWait = () => Promise.resolve();
 
 function fakeApi(artifacts, calls, includeTrx = true) {
     return (command, args) => {
@@ -92,10 +94,10 @@ test('incomplete inputs name every missing artifact; an expired newest upload ca
     assert.throws(() => selectSpecArtifacts([], expected), /input incomplete: missing spec result artifacts/);
 });
 
-test('downloads use fully paginated REST listing and only the selected IDs in separate directories', () => workspace(directory => {
+test('downloads use fully paginated REST listing and only the selected IDs in separate directories', () => workspace(async directory => {
     const calls = [];
     const newer = artifact(expected[0], 50, '2026-11-21T12:00:00Z');
-    const selected = downloadSpecArtifacts(inputs(directory), fakeApi([...fullRun, newer], calls));
+    const selected = await downloadSpecArtifacts(inputs(directory), fakeApi([...fullRun, newer], calls), noWait);
     assert.deepEqual(calls[0], {
         command: 'gh', args: ['api', 'repos/Cratis/Chronicle/actions/runs/44900383278/artifacts?per_page=100', '--paginate', '--slurp']
     });
@@ -106,12 +108,12 @@ test('downloads use fully paginated REST listing and only the selected IDs in se
     for (const name of expected) assert.equal(readFileSync(join(directory, name, 'project/results.trx'), 'utf8'), '<TestRun/>');
 }));
 
-test('missing artifacts produce an explicit error before any download or evaluation', () => workspace(directory => {
+test('missing artifacts produce an explicit error before any download or evaluation', () => workspace(async directory => {
     const calls = [];
     let annotation;
-    assert.throws(() => {
+    await assert.rejects(async () => {
         try {
-            downloadSpecArtifacts(inputs(directory), fakeApi(fullRun.slice(1), calls));
+            await downloadSpecArtifacts(inputs(directory), fakeApi(fullRun.slice(1), calls), noWait);
         } catch (error) {
             reportInputError(error, value => { annotation = value; });
             throw error;
@@ -122,9 +124,61 @@ test('missing artifacts produce an explicit error before any download or evaluat
     assert.deepEqual(readdirSync(directory), []);
 }));
 
-test('an artifact without TRX is explicitly incomplete, and a failed API call cannot become empty input', () => workspace(directory => {
-    assert.throws(() => downloadSpecArtifacts(inputs(directory), fakeApi(fullRun, [], false)), /input incomplete: no TRX results in coverage-results-specs/);
-    assert.throws(() => downloadSpecArtifacts(inputs(directory), () => { throw new Error('API unavailable'); }), /API unavailable/);
+test('an artifact without TRX is explicitly incomplete, and a failed API call cannot become empty input', () => workspace(async directory => {
+    await assert.rejects(() => downloadSpecArtifacts(inputs(directory), fakeApi(fullRun, [], false), noWait), /input incomplete: no TRX results in coverage-results-specs/);
+    await assert.rejects(() => downloadSpecArtifacts(inputs(directory), () => { throw new Error('API unavailable'); }, noWait), /API unavailable/);
+}));
+
+// A flaky gh download: `failuresRemaining(key)` returns how many times the zip download for that
+// artifact should still fail with the given stderr before succeeding.
+function flakyDownloadApi(failuresRemaining, stderr) {
+    const remaining = new Map();
+    return (command, args) => {
+        if (args.includes('--paginate')) return JSON.stringify(pages(fullRun));
+        if (command === 'gh' && args.at(-1).endsWith('/zip')) {
+            const key = args.at(-1);
+            const left = remaining.has(key) ? remaining.get(key) : failuresRemaining(key);
+            if (left > 0) {
+                remaining.set(key, left - 1);
+                const error = new Error('Command failed: gh api ...');
+                error.stderr = stderr;
+                throw error;
+            }
+            remaining.set(key, 0);
+            return;
+        }
+        if (command === 'unzip') {
+            const destination = args.at(-1);
+            mkdirSync(join(destination, 'project'), { recursive: true });
+            writeFileSync(join(destination, 'project/results.trx'), '<TestRun/>');
+        }
+    };
+}
+
+test('a transient 5xx from gh is retried and recovers within the attempt budget', () => workspace(async directory => {
+    const waits = [];
+    const recordingWait = milliseconds => { waits.push(milliseconds); return Promise.resolve(); };
+    // Exactly two failures per artifact: both retryable attempts are spent, the third (and last) succeeds.
+    const selected = await downloadSpecArtifacts(inputs(directory), flakyDownloadApi(() => 2, 'HTTP 503: Service Unavailable'), recordingWait);
+    assert.deepEqual(selected.map(item => item.name), expected);
+    assert.deepEqual(waits, Array.from({ length: expected.length }, () => [2000, 4000]).flat());
+}));
+
+test('a 5xx that outlasts the attempt budget still fails closed, with every attempt recorded', () => workspace(async directory => {
+    const waits = [];
+    const recordingWait = milliseconds => { waits.push(milliseconds); return Promise.resolve(); };
+    await assert.rejects(() => downloadSpecArtifacts(inputs(directory), flakyDownloadApi(() => Infinity, 'HTTP 503: Service Unavailable'), recordingWait),
+        /Command failed: gh api/);
+    // Two retries (three attempts total) spent on the first artifact before giving up; no later artifact reached.
+    assert.deepEqual(waits, [2000, 4000]);
+}));
+
+test('a non-5xx download failure never retries', () => workspace(async directory => {
+    const waits = [];
+    const recordingWait = milliseconds => { waits.push(milliseconds); return Promise.resolve(); };
+    await assert.rejects(() => downloadSpecArtifacts(inputs(directory), flakyDownloadApi(() => Infinity, 'HTTP 404: Not Found'), recordingWait),
+        /Command failed: gh api/);
+    assert.deepEqual(waits, []);
 }));
 
 test('both reusable and dispatched runs use the completeness-checking downloader before evaluation', () => {

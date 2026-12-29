@@ -67,30 +67,54 @@ export function selectSpecArtifacts(pages, expected) {
     return expected.map(name => latest.get(name));
 }
 
-export function downloadSpecArtifacts({ workflow, repository, runId, directory }, run = execFileSync) {
+// gh's artifact storage occasionally answers a listing or download with a transient 5xx; the reason
+// is only in its stderr (same class of flake as #5871 in run-mixed-specs.mjs). Retry only that class,
+// so a permanent failure (404, permission, bad input) still fails on the first attempt.
+const RETRY_ATTEMPTS = 3;
+const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+async function withRetries(action, wait = pause) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return action();
+        } catch (error) {
+            const stderr = (error.stderr ?? '').toString();
+            const retryable = /HTTP 5\d\d/.test(stderr) && attempt < RETRY_ATTEMPTS;
+            if (!retryable) {
+                if (stderr) process.stderr.write(stderr);
+                throw error;
+            }
+            await wait(attempt * 2000);
+        }
+    }
+}
+
+export async function downloadSpecArtifacts({ workflow, repository, runId, directory }, run = execFileSync, wait = pause) {
     requiredMatch(repository, /^[\w.-]+\/[\w.-]+$/, 'invalid repository');
     requiredMatch(runId, /^\d+$/, 'invalid run ID');
     const expected = expectedSpecArtifacts(workflow);
     // gh follows every Link page, including the final page skipped by download-artifact v4.
-    const pages = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/artifacts?per_page=100`, '--paginate', '--slurp'], {
+    const pages = JSON.parse(await withRetries(() => run('gh', ['api', `repos/${repository}/actions/runs/${runId}/artifacts?per_page=100`, '--paginate', '--slurp'], {
         encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
-    }));
+    }), wait));
     const artifacts = selectSpecArtifacts(pages, expected);
     mkdirSync(directory, { recursive: true });
-    for (const artifact of artifacts) downloadArtifact(artifact, { repository, directory, run });
+    for (const artifact of artifacts) await downloadArtifact(artifact, { repository, directory, run, wait });
     return artifacts;
 }
 
-function downloadArtifact(artifact, { repository, directory, run }) {
+async function downloadArtifact(artifact, { repository, directory, run, wait }) {
     const destination = join(directory, artifact.name);
     const archive = join(directory, `${artifact.id}.zip`);
-    const file = openSync(archive, 'w');
-    try {
+    await withRetries(() => {
         // Download by ID directly: download-artifact's artifact-ids input still lists artifacts first.
-        run('gh', ['api', `repos/${repository}/actions/artifacts/${artifact.id}/zip`], { stdio: ['ignore', file, 'inherit'] });
-    } finally {
-        closeSync(file);
-    }
+        const file = openSync(archive, 'w');
+        try {
+            run('gh', ['api', `repos/${repository}/actions/artifacts/${artifact.id}/zip`], { stdio: ['ignore', file, 'pipe'] });
+        } finally {
+            closeSync(file);
+        }
+    }, wait);
     try {
         run('unzip', ['-q', archive, '-d', destination]);
     } finally {
@@ -108,7 +132,7 @@ export function reportInputError(error, report = console.error) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     try {
-        const artifacts = downloadSpecArtifacts({
+        const artifacts = await downloadSpecArtifacts({
             workflow: readFileSync('.github/workflows/dotnet-build.yml', 'utf8'),
             repository: process.env.REPOSITORY,
             runId: process.env.RUN_ID,
