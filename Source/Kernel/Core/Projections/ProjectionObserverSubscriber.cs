@@ -961,12 +961,13 @@ public class ProjectionObserverSubscriber(
         if (announcedReadModels is null || !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var definition)) return;
         if (announcement == _comparedAnnouncement) return;
 
-        if (!ReadModels.ReadModelDefinitions.AreEqual(_binding?.ReadModel, definition))
+        if (ReadModels.ReadModelDefinitions.AreEqual(_binding?.ReadModel, definition))
         {
-            await HandlePipeline();
+            _comparedAnnouncement = announcement;
+            return;
         }
 
-        if (ReadModels.ReadModelDefinitions.AreEqual(_binding?.ReadModel, definition)) _comparedAnnouncement = announcement;
+        await HandlePipeline();
     }
 
     async Task<ObserverSubscriberResult?> RefreshWhenEngineHasNewerDefinition()
@@ -1041,7 +1042,7 @@ public class ProjectionObserverSubscriber(
             !projectionPipelineManager.TryGetCurrent(_key.EventStore, _key.Namespace, projection.Identifier, out var binding) ||
             ReferenceEquals(binding.Pipeline, Pipeline) ||
             binding.Fingerprint != _binding?.Fingerprint ||
-            !MatchesRegistration(binding.Projection) ||
+            !MatchesRegistration(binding.Projection, _comparedAnnouncement) ||
             !MatchesExpectedReadModel(binding))
         {
             return;
@@ -1066,11 +1067,16 @@ public class ProjectionObserverSubscriber(
         try
         {
             if (_definition.UsesUnsupportedEventSequence()) throw new InvalidOperationException("Projection does not accept the system event sequence.");
+
+            // Noted before the definition is read, so only a later announcement can show that what was read is out of date. A difference
+            // from this one does not: a server of an earlier release changes a read model without announcing it.
+            var announcement = LatestAnnouncement();
             var readModel = await GrainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(_definition.ReadModel, _key.EventStore)).GetDefinition();
             var projection = await projectionFactory.Create(_key.EventStore, _key.Namespace, _definition, readModel);
-            var binding = await projectionPipelineManager.GetBindingFor(_key.EventStore, _key.Namespace, projection, () => MatchesRegistration(projection));
-            if (!MatchesRegistration(binding.Projection)) throw new ProjectionPipelineAcquisitionSuperseded();
+            var binding = await projectionPipelineManager.GetBindingFor(_key.EventStore, _key.Namespace, projection, () => MatchesRegistration(projection, announcement));
+            if (!MatchesRegistration(binding.Projection, announcement)) throw new ProjectionPipelineAcquisitionSuperseded();
             _binding = binding;
+            _comparedAnnouncement = announcement;
             _pipelineBuildFailure = null;
         }
         catch (Exception exception)
@@ -1084,17 +1090,29 @@ public class ProjectionObserverSubscriber(
 
     bool MatchesExpectedReadModel(ProjectionPipelineBinding binding)
     {
-        var expected = announcedReadModels is not null && announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced)
+        var expected = announcedReadModels is not null &&
+            announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var announced) &&
+            announcement != _comparedAnnouncement
             ? announced
             : _binding?.ReadModel;
         return expected is not null && ReadModels.ReadModelDefinitions.AreEqual(binding.ReadModel, expected);
     }
 
-    bool MatchesRegistration(EngineProjection projection) =>
+    long LatestAnnouncement() =>
+        announcedReadModels is not null && announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out _) ? announcement : 0;
+
+    /// <summary>
+    /// Checks that a projection was compiled from the registered definition, and from a read model no later announcement has replaced.
+    /// </summary>
+    /// <param name="projection">The compiled projection.</param>
+    /// <param name="followed">The announcement its read model was read after.</param>
+    /// <returns>True if the projection is current; false if it is not.</returns>
+    bool MatchesRegistration(EngineProjection projection, long followed) =>
         (!engineProjectionsManager.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out var fingerprint) ||
             fingerprint == projection.DefinitionFingerprint) &&
         (announcedReadModels is null ||
-            !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out _, out var announced) ||
+            !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var announced) ||
+            announcement == followed ||
             ReadModels.ReadModelDefinitions.AreEqual(projection.ReadModel, announced));
 
     readonly record struct PendingNotification(Key Partition, ProjectionEventContext Context, ExpandoObject State, bool IsNewInstance, AppendedEvent LastEvent);
