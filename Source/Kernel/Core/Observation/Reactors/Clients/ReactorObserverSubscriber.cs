@@ -122,7 +122,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNext(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, partition, events, tcs, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var result = await deliveryWait.For(tcs.Task, result => result, context);
-            return KeepingTheFailedEvent(RefuseImpossibleObservation(partition, result, events), events).ResumingDeferralWithin(events);
+            return KeepingTheFailedEvent(RefuseImpossibleObservation(partition, result, events, context.Origin), events).ResumingDeferralWithin(events);
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -168,7 +168,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNextPage(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, batches, completions, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var results = await deliveryWait.For(Task.WhenAll(completions.Select(async _ => (_.Key, Result: await _.Value.Task))), answers => answers.Length > 0 ? answers[0].Result : ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable), context);
-            return new(batches.ToDictionary(_ => _.Partition, _ => KeepingTheFailedEvent(RefuseImpossibleObservation(_.Partition, results.First(r => r.Key.Equals(_.Partition)).Result, _.Events), _.Events).ResumingDeferralWithin(_.Events)));
+            return new(batches.ToDictionary(_ => _.Partition, _ => KeepingTheFailedEvent(RefuseImpossibleObservation(_.Partition, results.First(r => r.Key.Equals(_.Partition)).Result, _.Events, context.Origin), _.Events).ResumingDeferralWithin(_.Events)));
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -188,7 +188,7 @@ public class ReactorObserverSubscriber(
         }
     }
 
-    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events, ObservationOrigin origin)
     {
         var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
         var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
@@ -199,6 +199,6 @@ public class ReactorObserverSubscriber(
             logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
         }
 
-        return result.WithNothingHandled();
+        return result.Refused(origin, first, last);
     }
 }
