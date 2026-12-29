@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.Primitives;
@@ -38,7 +39,7 @@ public class and_the_read_model_has_a_pii_property : given.all_dependencies
         {
             Schemas = new Dictionary<ReadModelGeneration, JsonSchema>
             {
-                { ReadModelGeneration.First, new JsonSchema { Type = JsonObjectType.Object, Properties = { ["name"] = piiProperty } } }
+                { ReadModelGeneration.First, new JsonSchema { Type = JsonObjectType.Object, Properties = { ["name"] = piiProperty, ["date"] = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" } } } }
             }
         };
         SetReadModels(_readModelDefinition);
@@ -48,6 +49,7 @@ public class and_the_read_model_has_a_pii_property : given.all_dependencies
         var projectedProperties = (IDictionary<string, object?>)projected;
         projectedProperties[WellKnownProperties.Subject] = Subject;
         projectedProperties["name"] = EncryptedValue;
+        projectedProperties["date"] = "1990-01-02T12:00:00";
         SetProjectedInstances(projected);
 
         // Simulates the compliance manager's decryption: every property comes through unchanged except the
@@ -79,6 +81,7 @@ public class and_the_read_model_has_a_pii_property : given.all_dependencies
     [Fact] void should_succeed() => _result.Value0.ShouldNotBeNull();
     [Fact] void should_return_one_entry() => _result.Value0.ReadModelEntries.Count().ShouldEqual(1);
     [Fact] void should_return_the_decrypted_value() => _result.Value0.ReadModelEntries.Single().ShouldContain(DecryptedValue);
+    [Fact] void should_return_the_date_without_a_time() => JsonSerializer.Deserialize<JsonElement>(_result.Value0.ReadModelEntries.Single()).GetProperty("date").GetString().ShouldEqual("1990-01-02");
     [Fact] void should_not_return_the_encrypted_value() => _result.Value0.ReadModelEntries.Single().Contains(EncryptedValue, StringComparison.Ordinal).ShouldBeFalse();
 
     [Fact]

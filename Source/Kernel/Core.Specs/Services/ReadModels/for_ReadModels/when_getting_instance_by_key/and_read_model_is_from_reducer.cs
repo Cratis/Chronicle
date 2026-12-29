@@ -11,6 +11,7 @@ using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager;
 using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager.given;
 using Cratis.Chronicle.Storage.EventSequences;
@@ -31,6 +32,7 @@ public class and_read_model_is_from_reducer : given.all_dependencies
             ObserverType = Concepts.ReadModels.ReadModelObserverType.Reducer,
             ObserverIdentifier = "my-reducer"
         };
+        _readModelDefinition.GetSchemaForLatestGeneration().Properties.Add("date", new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" });
         _readModel.GetDefinition().Returns(_readModelDefinition);
 
         var observer = Substitute.For<IObserver>();
@@ -55,12 +57,15 @@ public class and_read_model_is_from_reducer : given.all_dependencies
         observer.GetEventTypes().Returns([reducerEventType]);
 
         var eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
-        var cursor = Substitute.For<IEventCursor>();
-        cursor.MoveNext().Returns(true, false);
         var stored = await fixture.Store(new() { ["reference"] = Guid.NewGuid() }, "read-model-key", 42, erased: true);
-        cursor.Current.Returns([stored]);
-        eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: "read-model-key", eventTypes: Arg.Any<IEnumerable<EventType>>())
-            .Returns(cursor);
+        eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: Arg.Any<EventSourceId?>(), eventTypes: Arg.Any<IEnumerable<EventType>>())
+            .Returns(_ =>
+            {
+                var cursor = Substitute.For<IEventCursor>();
+                cursor.MoveNext().Returns(true, false);
+                cursor.Current.Returns([stored]);
+                return Task.FromResult(cursor);
+            });
         _namespaceStorage.GetEventSequence("event-log").Returns(eventSequenceStorage);
 
         var readModelDefinitionsStorage = Substitute.For<IReadModelDefinitionsStorage>();
@@ -80,7 +85,9 @@ public class and_read_model_is_from_reducer : given.all_dependencies
                 var operation = call.Arg<ReduceOperation>();
                 _deliveredContent = JsonSerializer.SerializeToElement(operation.Events.Single().Content);
                 var state = new ExpandoObject();
-                ((IDictionary<string, object?>)state)["name"] = "FromReducer";
+                var values = (IDictionary<string, object?>)state;
+                values["name"] = "FromReducer";
+                values["date"] = "1990-01-02T12:00:00";
                 var tcs = call.Arg<TaskCompletionSource<ReducerSubscriberResult>>();
                 tcs.SetResult(new(ObserverSubscriberResult.Ok(42), state));
             });
@@ -111,6 +118,28 @@ public class and_read_model_is_from_reducer : given.all_dependencies
     [Fact] void should_return_reduced_read_model_json() => JsonSerializer.Deserialize<JsonElement>(_result.ReadModel).GetProperty("name").GetString().ShouldEqual("FromReducer");
     [Fact] void should_return_processed_event_count() => _result.ProjectedEventsCount.ShouldEqual(1UL);
     [Fact] void should_return_last_handled_sequence_number() => _result.LastHandledEventSequenceNumber.ShouldEqual(42UL);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    async Task should_return_the_date_without_a_time(bool allInstances)
+    {
+        var json = _result.ReadModel;
+        if (allInstances)
+        {
+            var response = await _service.GetAllInstances(new()
+            {
+                EventStore = "test-store",
+                Namespace = "test-namespace",
+                ReadModelIdentifier = _readModelDefinition.Identifier,
+                EventSequenceId = "event-log",
+                EventCount = ulong.MaxValue
+            });
+            json = response.Instances.Single();
+        }
+
+        JsonSerializer.Deserialize<JsonElement>(json).GetProperty("date").GetString().ShouldEqual("1990-01-02");
+    }
 
     public record Registered(Guid Reference);
 }

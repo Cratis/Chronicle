@@ -25,6 +25,7 @@ public class and_a_protected_value_is_erased : given.a_projection_with_a_history
         var reference = new JsonSchemaProperty("reference", new JsonObject { ["type"] = "string", ["format"] = "guid" }, schema);
         when_releasing_values_for_the_client.Mark(reference);
         schema.Properties.Add(reference.Name, reference);
+        schema.Properties.Add("date", new JsonSchemaProperty { Type = JsonObjectType.String, Format = "date" });
         var eventType = (await _projection.GetEventTypes()).Single();
         store.EventTypes.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([
             new EventTypeSchema(eventType, EventTypeOwner.Server, EventTypeSource.Code, schema)
@@ -41,13 +42,17 @@ public class and_a_protected_value_is_erased : given.a_projection_with_a_history
             {
                 var content = call.Arg<IEnumerable<AppendedEvent>>().Single().Content;
                 _projectedReference = ((IDictionary<string, object?>)content)["reference"];
-                return content;
+                IDictionary<string, object?> state = new ExpandoObject();
+                state["reference"] = _projectedReference;
+                state["date"] = "1990-01-02T12:00:00";
+                return (ExpandoObject)state;
             });
     }
 
     async Task Because() => _snapshot = (await AllSnapshots(nameof(ReadModelSnapshotGrouping.Event))).First();
 
     [Fact] void should_return_a_readable_snapshot() => JsonSerializer.Deserialize<JsonElement>(_snapshot.Instance).GetProperty("reference").GetGuid().ShouldEqual(Guid.Empty);
+    [Fact] void should_return_the_date_without_a_time() => JsonSerializer.Deserialize<JsonElement>(_snapshot.Instance).GetProperty("date").GetString().ShouldEqual("1990-01-02");
     [Fact] void should_return_a_readable_event() => JsonSerializer.Deserialize<JsonElement>(_snapshot.Events.Single().Content).GetProperty("reference").GetGuid().ShouldEqual(Guid.Empty);
     [Fact] void should_project_the_original_release() => _projectedReference.ShouldEqual(string.Empty);
 }
