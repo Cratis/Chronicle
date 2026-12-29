@@ -619,7 +619,7 @@ public partial class Observer(
             loggerFactory.CreateLogger<Routing>(),
             ScheduleOwnerlessReplayRepair)
         {
-            HasUnconfirmedReplayStart = HasUnconfirmedReplayStart
+            ReplayStartOwnsHold = partition => HasQueuedPartitionReplayStart(partition) || HasUnconfirmedReplayStart(partition)
         },
 
         new Replay(

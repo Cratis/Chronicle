@@ -27,6 +27,11 @@ public partial class Observer
     /// </summary>
     readonly Dictionary<Key, List<PendingPartitionReplay>> _pendingPartitionReplays = [];
 
+    /// <summary>
+    /// Queued replays that already have the hold but have not submitted a start to the jobs manager.
+    /// </summary>
+    readonly Dictionary<Key, QueuedPartitionReplayStart> _queuedPartitionReplayStarts = [];
+
     readonly Dictionary<Key, JobId> _partitionReplayJobs = [];
     int _partitionReplayStartsInFlight;
     int _partitionReplayStartVersion;
@@ -153,7 +158,7 @@ public partial class Observer
         var replayedWildcard = ReaderScope.IsWildcard && replayedEventTypes.Length > 0 &&
             await GetReplayRequest(jobId) is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true } request &&
             request.Key == partition && request.FromSequenceNumber == EventSequenceNumber.First;
-        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch) || HasQueuedPartitionReplayStart(partition)) return;
         if (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob)
         {
             IgnoredPartitionReplayCompletion(logger, partition, jobId, trackedJob);
@@ -413,6 +418,7 @@ public partial class Observer
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
+        _queuedPartitionReplayStarts.Clear();
         _partitionReplayJobs.Clear();
         _countsRemovedForReplay.Clear();
         _ownerlessReplays.Clear();
@@ -482,7 +488,7 @@ public partial class Observer
     /// </remarks>
     async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false, PartitionReadStart? start = null, bool isTrackedReplay = false)
     {
-        if (IsRetired || _removed) return;
+        if (IsRetired || _removed || HasQueuedPartitionReplayStart(partition)) return;
         var subscription = _subscription;
         var run = _partitionProgressRun;
         var invalidations = _partitionProgressInvalidations;
@@ -562,12 +568,15 @@ public partial class Observer
         var heldBeforeReading = IsHeldByCatchUp(partition);
         if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
         if (IsRetired || _removed) return;
-        await WriteStateAsync();
-        if (IsRetired || _removed || (_partitionReplayJobs.TryGetValue(partition, out var currentJob) && currentJob != completedJob)) return;
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
-        if (await StartPendingPartitionReplay(partition, heldBackFrom, () => DropHandedOverCatchUpHold(partition, handedOver))) return;
+        if (hasFollowUp && !HasNewerReplay() &&
+            await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true, onHoldGranted: ReleaseSupersededCatchUp)) return;
+
+        await WriteStateAsync();
+        if (IsRetired || _removed || HasNewerReplay()) return;
+        if (await StartPendingPartitionReplay(partition, heldBackFrom, onHoldGranted: ReleaseSupersededCatchUp)) return;
         if (handedOver is not null && _shadowClaims.ClaimFor(partition)?.Epoch != handedOver)
         {
             // Newer work owns the partition. After a failure that is its retry, which waits for the hold to go.
@@ -581,6 +590,10 @@ public partial class Observer
         // Empty partial replays report the position before held-back delivery when known; otherwise preserve the legacy fallback.
         await StartCatchupJobIfNeeded(partition, replayReach, fromStartWhenNothingRead: true);
         EvaluateSuspectedSkips();
+
+        bool HasNewerReplay() => _partitionReplayJobs.TryGetValue(partition, out var currentJob) && currentJob != completedJob;
+
+        void ReleaseSupersededCatchUp() => DropHandedOverCatchUpHold(partition, handedOver);
 
         void HandOverToCatchUp()
         {
@@ -633,7 +646,7 @@ public partial class Observer
         sequenceNumber == EventSequenceNumber.Max &&
         (await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases)).IsEligible;
 
-    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null, Action? onHoldGranted = null)
+    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, QueuedPartitionReplayStart? queued = null)
     {
         var (sequenceNumber, eventTypesToReplay, retainOtherCounts) = request;
         await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
@@ -642,37 +655,22 @@ public partial class Observer
         logger.AttemptReplayPartition(partition, sequenceNumber);
         await MarkReplayStart(partition);
 
-        var eventTypeIdsToReplay = eventTypesToReplay.Select(_ => _.Id).ToHashSet();
-        var handledCountsStorage = GetObserverHandledCountsStorage();
-        var partitionCounts = await handledCountsStorage.GetFor(_observerId, partition);
-        var replayedPartitionCounts = retainOtherCounts
-            ? partitionCounts.Where(_ => eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
-            : partitionCounts.ToDictionary();
-        State = WithSubtractedPartitionHandledEventCounts(State, replayedPartitionCounts);
-        RecordedHandlingState();
-        await handledCountsStorage.RemoveFor(_observerId, partition);
-        TakePendingCountsForReplay(partition, retainOtherCounts ? eventTypeIdsToReplay : null, replayedPartitionCounts);
-        _countsRemovedForReplay[partition] = replayedPartitionCounts;
-        var retainedPartitionCounts = retainOtherCounts
-            ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
-            : new Dictionary<EventTypeId, EventCount>();
-        if (retainedPartitionCounts.Count > 0)
-        {
-            await handledCountsStorage.Increment(_observerId, partition, retainedPartitionCounts);
-        }
+        if (queued?.CountsPrepared != true) await PreparePartitionReplayCounts(partition, request, queued);
 
         // Capture and mark in the same synchronous turn, before awaiting storage or job admission. Live delivery
         // may interleave those awaits: events below this cursor were already handled or belong to existing
         // failure/catch-up work; events from here on cannot reach this partition while its replay marker is set.
         // The marker, hold and claim are persisted before the job starts, so admission finds the claim the job is stamped with.
-        var heldBackFrom = heldBackFromPreviousReplay ?? State.NextEventSequenceNumber;
+        var heldBackFrom = queued?.HeldBackFrom ?? State.NextEventSequenceNumber;
         Skips.JobStarted(partition);
         RecordedHandlingState();
         using var start = BeginPartitionJobStart(isReplay: true);
         _ownerlessReplays.Remove(partition);
         _unconfirmedReplayStarts.Remove(partition);
+        var writes = _persistedStateWrites;
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
-        onHoldGranted?.Invoke();
+        if (queued is not null && !CanContinueQueuedReplayAfterWrite(partition, writes)) return;
+        queued?.OnHoldGranted?.Invoke();
         ForgetPartitionReplayRetryStarts(partition);
 
         // An earlier replay may have ended without reporting. Its id must not make this replay's completion look replaced
@@ -682,16 +680,20 @@ public partial class Observer
             ? new Dictionary<Key, Guid?> { [partition] = failure.RetryStart?.Token }
             : null;
         var readStart = !retainOtherCounts ? ReadStart(EventSequenceNumber.First, ReaderScope) : null;
+        var jobRequest = new ReplayObserverPartitionRequest(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
+        {
+            ReplaysAllEventTypes = !retainOtherCounts,
+            ReaderScope = ReaderScope,
+            HeldBackFrom = heldBackFrom,
+            OwnershipEpoch = epochs[partition]
+        };
+
+        // Once the start is sent, an exception does not prove it failed. Only the existing job reconciliation may settle it.
+        if (queued is not null) DequeuePartitionReplay(partition);
         Result<JobId, StartJobError>? result;
         try
         {
-            result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
-            {
-                ReplaysAllEventTypes = !retainOtherCounts,
-                ReaderScope = ReaderScope,
-                HeldBackFrom = heldBackFrom,
-                OwnershipEpoch = epochs[partition]
-            });
+            result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(jobRequest);
         }
         catch
         {
@@ -711,6 +713,54 @@ public partial class Observer
         }
 
         await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
+    }
+
+    /// <summary>
+    /// Resets the counts replaced by the replay. A queued start remembers the subtraction across failed writes.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="request">The replay that will replace the counts.</param>
+    /// <param name="queued">The preparation to resume, if this replay was queued.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task PreparePartitionReplayCounts(Key partition, PendingPartitionReplay request, QueuedPartitionReplayStart? queued)
+    {
+        var eventTypeIdsToReplay = request.EventTypes.Select(_ => _.Id).ToHashSet();
+        var handledCountsStorage = GetObserverHandledCountsStorage();
+        var reset = queued?.Counts;
+        if (reset is null)
+        {
+            var partitionCounts = await handledCountsStorage.GetFor(_observerId, partition);
+            var replayed = request.RetainOtherCounts
+                ? partitionCounts.Where(_ => eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
+                : partitionCounts.ToDictionary();
+            var retained = request.RetainOtherCounts
+                ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
+                : new Dictionary<EventTypeId, EventCount>();
+            State = WithSubtractedPartitionHandledEventCounts(State, replayed);
+            RecordedHandlingState();
+            reset = new(replayed, retained);
+            if (queued is not null) queued.Counts = reset;
+        }
+
+        // Repeat the remove before replacing the retained counts: a failed increment may have been stored.
+        await handledCountsStorage.RemoveFor(_observerId, partition);
+        if (queued is null) TakeCounts(reset.Replayed);
+        if (reset.Retained.Count > 0)
+        {
+            await handledCountsStorage.Increment(_observerId, partition, reset.Retained);
+        }
+
+        if (queued is not null)
+        {
+            TakeCounts(reset.Replayed);
+            queued.CountsPrepared = true;
+        }
+
+        void TakeCounts(Dictionary<EventTypeId, EventCount> replayed)
+        {
+            TakePendingCountsForReplay(partition, request.RetainOtherCounts ? eventTypeIdsToReplay : null, replayed);
+            _countsRemovedForReplay[partition] = replayed;
+        }
     }
 
     void QueuePartitionReplay(Key partition, PendingPartitionReplay request)
@@ -755,41 +805,118 @@ public partial class Observer
             return false;
         }
 
-        // Transfer the hold before any await in replay preparation can let live delivery through.
-        State.ReplayingPartitions.Add(partition);
-        _partitionHoldsVersion++;
-        var holdGranted = false;
-        try
-        {
-            return await StartPendingPartitionReplay(partition, heldBackFrom, () => holdGranted = true);
-        }
-        catch
-        {
-            // Once granted, StartPartitionReplay settles the hold, including when no epoch could be stamped.
-            if (!holdGranted && _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
-            {
-                State.ReplayingPartitions.Remove(partition);
-                _partitionHoldsVersion++;
-            }
-
-            throw;
-        }
+        return await StartPendingPartitionReplay(partition, heldBackFrom);
     }
 
-    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, Action? onHoldGranted = null)
+    /// <summary>
+    /// Transfers the partition hold to the first queued replay, even if preparing its job needs another watchdog turn.
+    /// </summary>
+    /// <param name="partition">The partition to replay next.</param>
+    /// <param name="heldBackFrom">The first position its predecessor did not deliver.</param>
+    /// <param name="persistHandover">Whether the predecessor's completion still needs to be stored.</param>
+    /// <param name="onHoldGranted">Releases a superseded catch-up hold after the replay hold is stored.</param>
+    /// <returns>Whether a queued replay took over the hold.</returns>
+    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, bool persistHandover = false, Action? onHoldGranted = null)
     {
         if (State.RunningState == ObserverRunningState.Replaying || !_pendingPartitionReplays.TryGetValue(partition, out var pending)) return false;
+        if (_queuedPartitionReplayStarts.ContainsKey(partition)) return true;
 
-        var next = pending[0];
-        pending.RemoveAt(0);
-        if (pending.Count == 0)
-        {
-            _pendingPartitionReplays.Remove(partition);
-        }
-
-        await StartPartitionReplay(partition, next, heldBackFrom, onHoldGranted);
+        // Claim the handover before any await in preparation can let live delivery or routing through.
+        State.ReplayingPartitions.Add(partition);
+        _partitionHoldsVersion++;
+        var start = new QueuedPartitionReplayStart(pending[0], heldBackFrom, persistHandover, onHoldGranted);
+        _queuedPartitionReplayStarts.Add(partition, start);
+        await TryStartQueuedPartitionReplay(partition, start);
         return true;
     }
+
+    /// <summary>
+    /// Retries only the queued replays whose predecessors have already handed over, never a replay awaiting a start answer.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    async Task RetryQueuedPartitionReplayStarts()
+    {
+        if (IsObserverReplaying() || !CanContinueStateWrite()) return;
+        foreach (var (partition, start) in _queuedPartitionReplayStarts.ToArray())
+        {
+            if (ReferenceEquals(_queuedPartitionReplayStarts.GetValueOrDefault(partition), start))
+            {
+                await TryStartQueuedPartitionReplay(partition, start);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Prepares a queued start without taking it out of the queue until the job request is ready to submit.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The request and the preparation already confirmed for this handover.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task TryStartQueuedPartitionReplay(Key partition, QueuedPartitionReplayStart start)
+    {
+        if (start.AttemptInFlight) return;
+        start.AttemptInFlight = true;
+        try
+        {
+            if (!HasQueuedPartitionReplayStart(partition) || !CanContinueStateWrite()) return;
+            if (start.PersistHandover)
+            {
+                var writes = _persistedStateWrites;
+                await WriteStateAsync();
+                if (!CanContinueQueuedReplayAfterWrite(partition, writes)) return;
+                start.PersistHandover = false;
+            }
+
+            await StartPartitionReplay(partition, start.Request, start);
+        }
+        catch (Exception exception) when (ReferenceEquals(_queuedPartitionReplayStarts.GetValueOrDefault(partition), start))
+        {
+            QueuedPartitionReplayPreparationFailed(logger, start.FailureReported ? LogLevel.Debug : LogLevel.Warning, exception, partition);
+            start.FailureReported = true;
+        }
+        finally
+        {
+            start.AttemptInFlight = false;
+        }
+    }
+
+    /// <summary>
+    /// Tells routing and ownerless repair that the partition already has a queued replay taking over its hold.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <returns>Whether a queued start owns the hold.</returns>
+    bool HasQueuedPartitionReplayStart(Key partition) => _queuedPartitionReplayStarts.ContainsKey(partition) && HoldsReplay(partition, null);
+
+    /// <summary>
+    /// Checks that a handover write reached storage and the queued replay still owns the hold.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="writes">The number of confirmed writes before this write.</param>
+    /// <returns>Whether preparation can proceed.</returns>
+    bool CanContinueQueuedReplayAfterWrite(Key partition, ulong writes) =>
+        writes != _persistedStateWrites && CanContinueStateWrite() && HasQueuedPartitionReplayStart(partition);
+
+    /// <summary>
+    /// Hands the queued start off to the jobs manager; it must not be retried as a preparation failure from this point on.
+    /// </summary>
+    /// <param name="partition">The partition about to submit its first queued replay.</param>
+    void DequeuePartitionReplay(Key partition)
+    {
+        _queuedPartitionReplayStarts.Remove(partition);
+        var pending = _pendingPartitionReplays[partition];
+        pending.RemoveAt(0);
+        if (pending.Count == 0) _pendingPartitionReplays.Remove(partition);
+    }
+
+    /// <summary>
+    /// Reports that a queued replay is still owed after its preparation failed.
+    /// </summary>
+    /// <param name="logger">The observer's logger.</param>
+    /// <param name="level">Warning on the first failure and debug for later attempts.</param>
+    /// <param name="exception">The failure during preparation.</param>
+    /// <param name="partition">The held partition.</param>
+    [LoggerMessage("Could not prepare the queued replay of partition {Partition}; the request and hold are kept for retry")]
+    static partial void QueuedPartitionReplayPreparationFailed(ILogger logger, LogLevel level, Exception exception, Key partition);
 
     /// <summary>
     /// Reports the job-boundary refusal only after the transition and its release have finished.
@@ -876,4 +1003,46 @@ public partial class Observer
     }
 
     sealed record PendingPartitionReplay(EventSequenceNumber Through, EventType[] EventTypes, bool RetainOtherCounts);
+
+    /// <summary>
+    /// The queue head's handover position and preparation progress, kept until it reaches the jobs manager.
+    /// </summary>
+    /// <param name="Request">The replay asked for.</param>
+    /// <param name="HeldBackFrom">The first event its predecessor did not deliver.</param>
+    /// <param name="PersistHandover">Whether the predecessor's completion still needs to be stored.</param>
+    /// <param name="OnHoldGranted">The action that releases a superseded catch-up hold.</param>
+    sealed record QueuedPartitionReplayStart(PendingPartitionReplay Request, EventSequenceNumber HeldBackFrom, bool PersistHandover, Action? OnHoldGranted)
+    {
+        /// <summary>
+        /// Gets or sets whether the handover write is still owed.
+        /// </summary>
+        public bool PersistHandover { get; set; } = PersistHandover;
+
+        /// <summary>
+        /// Gets or sets the count reset once its snapshot has been read and subtracted from the totals.
+        /// </summary>
+        public PartitionReplayCountReset? Counts { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the count reset is finished and should not run again if granting the hold fails.
+        /// </summary>
+        public bool CountsPrepared { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a preparation failure was already reported for this request.
+        /// </summary>
+        public bool FailureReported { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether another turn is already preparing this request.
+        /// </summary>
+        public bool AttemptInFlight { get; set; }
+    }
+
+    /// <summary>
+    /// The stored counts before a queued replay started changing them.
+    /// </summary>
+    /// <param name="Replayed">Counts to replace, also including pending counts after preparation.</param>
+    /// <param name="Retained">Counts the replay must not replace.</param>
+    sealed record PartitionReplayCountReset(Dictionary<EventTypeId, EventCount> Replayed, Dictionary<EventTypeId, EventCount> Retained);
 }

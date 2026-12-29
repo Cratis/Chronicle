@@ -130,7 +130,7 @@ public partial class Observer
     /// </remarks>
     async Task RepairOwnerlessReplay(Key partition, ReplayHold hold)
     {
-        if (!HoldsReplay(partition, hold.Epoch)) return;
+        if (!HoldsReplay(partition, hold.Epoch) || HasQueuedPartitionReplayStart(partition)) return;
         var unconfirmed = _unconfirmedReplayStarts.GetValueOrDefault(partition);
         if (unconfirmed is not null && !ReferenceEquals(unconfirmed, hold)) return;
 
@@ -145,7 +145,8 @@ public partial class Observer
                 return;
             }
 
-            if (!HoldsReplay(partition, hold.Epoch) || !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition))) return;
+            if (!HoldsReplay(partition, hold.Epoch) || HasQueuedPartitionReplayStart(partition) ||
+                !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition))) return;
 
             var settled = await SettleReplayFromJobListing(jobs, partition, hold, all, unconfirmed is not null);
 
