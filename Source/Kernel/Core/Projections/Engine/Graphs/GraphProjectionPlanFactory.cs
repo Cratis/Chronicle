@@ -127,7 +127,7 @@ public class GraphProjectionPlanFactory(
         var propertySchema = schema.Properties.TryGetValue(property, out var found) ? found : new JsonSchemaProperty { Type = JsonObjectType.String };
         var value = expression.IsSet() ? expression.Value : WellKnownExpressions.EventSourceId;
         TemplateExpression.RefuseAsKey(value);
-        return eventValueProviderExpressionResolvers.Resolve(propertySchema, value);
+        return eventValueProviderExpressionResolvers.ResolveKey(propertySchema, value);
     }
 
     (IReadOnlyList<string> Names, IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers) Properties(

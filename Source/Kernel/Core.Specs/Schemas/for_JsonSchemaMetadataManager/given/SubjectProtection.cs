@@ -77,7 +77,11 @@ internal class SubjectProtection
     JsonSchemaMetadataManager CreateManager(IEncryptionKeyStorage keys)
     {
         var encryption = new Encryption();
-        var handler = new PIICompliancePropertyValueHandler(new ManagedEncryptionKeyProvisioner(_keys, encryption), keys, encryption);
-        return new(new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(handler), NullLogger<JsonSchemaMetadataManager>.Instance);
+        var provisioner = new ManagedEncryptionKeyProvisioner(_keys, encryption);
+        return new(
+            new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(
+                new PIICompliancePropertyValueHandler(provisioner, keys, encryption),
+                new EncryptedSubjectValueHandler(provisioner, keys, encryption)),
+            NullLogger<JsonSchemaMetadataManager>.Instance);
     }
 }

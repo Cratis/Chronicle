@@ -26,6 +26,9 @@ public class a_child_collection_projection : Specification
     protected static readonly EventStoreName _eventStore = "event-store";
     protected static readonly EventStoreNamespaceName _namespace = "namespace";
     protected readonly CapturingLogger<ProjectionFactory> _factoryLogger = new();
+    protected readonly CapturingLogger<KeyResolvers> _keyLogger = new();
+    protected readonly CapturingLogger<KeyExpressionResolvers> _keyExpressionLogger = new();
+    protected readonly CapturingLogger<EventValueProviderExpressionResolvers> _eventValueLogger = new();
     protected ProjectionFactory _factory;
     protected IEventSequenceStorage _eventSequenceStorage;
     protected ProjectionDefinition _definition;
@@ -43,12 +46,12 @@ public class a_child_collection_projection : Specification
         namespaceStorage.Sinks.SupportsFlatCompositeKeys(Arg.Any<ReadModelDefinition>()).Returns(true);
 
         var typeFormats = new TypeFormats();
-        var keyResolvers = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
-        var eventResolvers = new EventValueProviderExpressionResolvers(typeFormats, NullLogger<EventValueProviderExpressionResolvers>.Instance);
+        var keyResolvers = new KeyResolvers(_keyLogger);
+        var eventResolvers = new EventValueProviderExpressionResolvers(typeFormats, _eventValueLogger);
         _factory = new(
             new ReadModelPropertyExpressionResolvers(eventResolvers, typeFormats, NullLogger<ReadModelPropertyExpressionResolvers>.Instance),
             eventResolvers,
-            new KeyExpressionResolvers(eventResolvers, keyResolvers, NullLogger<KeyExpressionResolvers>.Instance),
+            new KeyExpressionResolvers(eventResolvers, keyResolvers, _keyExpressionLogger),
             new ExpandoObjectConverter(typeFormats),
             keyResolvers,
             storage,

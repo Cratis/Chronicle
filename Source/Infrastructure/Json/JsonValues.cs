@@ -2,12 +2,13 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Cratis.Chronicle.Json;
 
 /// <summary>
-/// Helpers for comparing individual JSON values.
+/// Helpers for reading and comparing individual JSON values.
 /// </summary>
 public static class JsonValues
 {
@@ -30,5 +31,18 @@ public static class JsonValues
 
         var text = number.ToString(CultureInfo.InvariantCulture);
         return text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
+    }
+
+    /// <summary>
+    /// Reads the text of a string-shaped JSON value, including one backed by a CLR type such as a GUID or timestamp.
+    /// </summary>
+    /// <param name="value">A JSON value with <see cref="JsonValueKind.String"/> kind.</param>
+    /// <returns>The text as it appears in JSON, with escaping decoded.</returns>
+    internal static string GetString(JsonValue value)
+    {
+        if (value.TryGetValue<string>(out var text)) return text;
+
+        using var document = JsonDocument.Parse(value.ToJsonString());
+        return document.RootElement.GetString()!;
     }
 }

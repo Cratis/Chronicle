@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Json;
 
 namespace Cratis.Chronicle.Sinks;
 
@@ -17,6 +18,8 @@ namespace Cratis.Chronicle.Sinks;
 /// </remarks>
 public static class ExternalServiceState
 {
+    static readonly string[] _clockFormats = ["HH:mm", "HH:mm:ss.FFFFFFF"];
+
     /// <summary>
     /// Check whether the state an external service holds is the computed state.
     /// </summary>
@@ -64,33 +67,46 @@ public static class ExternalServiceState
 
     static bool ValuesMatch(JsonValue first, JsonValue second)
     {
-        var firstKind = first.GetValueKind();
-        var secondKind = second.GetValueKind();
-        if (firstKind == JsonValueKind.Number && secondKind == JsonValueKind.Number)
+        var kind = first.GetValueKind();
+        var otherKind = second.GetValueKind();
+        if (kind != otherKind)
         {
-            if (decimal.TryParse(first.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) &&
-                decimal.TryParse(second.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
-            {
-                return a == b;
-            }
-
-            return Convert.ToDouble(first.ToJsonString(), CultureInfo.InvariantCulture) == Convert.ToDouble(second.ToJsonString(), CultureInfo.InvariantCulture);
+            // The same value spelled as another kind, such as the number 1 and the text "1".
+            return string.Equals(first.ToJsonString().Trim('"'), second.ToJsonString().Trim('"'), StringComparison.Ordinal);
         }
 
-        if (firstKind == secondKind && firstKind is JsonValueKind.True or JsonValueKind.False) return true;
-        if (firstKind == JsonValueKind.String && secondKind == JsonValueKind.String)
+        return kind switch
         {
-            var left = first.GetValue<string>();
-            var right = second.GetValue<string>();
-            if (string.Equals(left, right, StringComparison.Ordinal)) return true;
-
-            // The same moment written with another offset or precision is the same value.
-            return DateTimeOffset.TryParse(left, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var leftMoment) &&
-                DateTimeOffset.TryParse(right, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var rightMoment) &&
-                leftMoment == rightMoment;
-        }
-
-        // The same value spelled as another kind, such as the number 1 and the text "1".
-        return firstKind != secondKind && string.Equals(first.ToJsonString().Trim('"'), second.ToJsonString().Trim('"'), StringComparison.Ordinal);
+            JsonValueKind.Number => NumbersMatch(first.ToJsonString(), second.ToJsonString()),
+            JsonValueKind.String => TextsMatch(JsonValues.GetString(first), JsonValues.GetString(second)),
+            JsonValueKind.True or JsonValueKind.False => true,
+            _ => false
+        };
     }
+
+    static bool NumbersMatch(string left, string right) =>
+        decimal.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) &&
+        decimal.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out var b)
+            ? a == b
+            : Convert.ToDouble(left, CultureInfo.InvariantCulture) == Convert.ToDouble(right, CultureInfo.InvariantCulture);
+
+    static bool TextsMatch(string left, string right)
+    {
+        if (string.Equals(left, right, StringComparison.Ordinal)) return true;
+
+        // A time without a date can vary in fractional precision, but must not match a timestamp.
+        var leftTime = ParseClock(left);
+        var rightTime = ParseClock(right);
+        if (leftTime.HasValue || rightTime.HasValue) return leftTime == rightTime;
+
+        // The same moment written with another offset or precision is the same value. So is a date the service returns as midnight.
+        // A text without an offset is read as UTC, so the answer does not depend on the time zone of the server.
+        return ParseMoment(left) is { } leftMoment && leftMoment == ParseMoment(right);
+    }
+
+    static TimeOnly? ParseClock(string value) =>
+        TimeOnly.TryParseExact(value, _clockFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock) ? clock : null;
+
+    static DateTimeOffset? ParseMoment(string value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment) ? moment : null;
 }

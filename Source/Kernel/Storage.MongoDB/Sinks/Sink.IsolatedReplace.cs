@@ -93,7 +93,10 @@ public partial class Sink
 
     BsonDocument ToReplacement(Key key, ExpandoObject state, SinkTimeMode timeMode)
     {
-        var replacement = timeMode.ExpandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
+        var schema = readModel.GetSchemaForLatestGeneration();
+        var replacement = timeMode.ExpandoObjectConverter is ExpandoObjectConverter typed
+            ? typed.ToBsonDocumentForWrite(state, schema)
+            : timeMode.ExpandoObjectConverter.ToBsonDocument(state, schema);
         if (replacement.Contains(WellKnownProperties.Claims) && ReservesClaimField)
         {
             replacement.Remove(WellKnownProperties.Claims);

@@ -83,7 +83,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         {
             var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
             var node = ConvertToJsonNodeOrDefault(sourceValue, property, found);
-            if (node is not null || ShouldKeepNull(property, found, sourceValue is null))
+            if (node is not null || ShouldKeepNull(property, found, sourceValue))
             {
                 jsonObject[property.Name] = node;
             }
@@ -125,7 +125,17 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
     }
 
     /// <inheritdoc/>
-    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema) => WriteObject(writer, expandoObject, schema);
+    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema) => WriteJson(writer, expandoObject, schema, shortReadModelDates: false);
+
+    /// <summary>
+    /// Writes the same JSON as <see cref="ToJsonObject"/>, with optional short date and time text for client read models.
+    /// </summary>
+    /// <param name="writer">The writer to use.</param>
+    /// <param name="expandoObject">The object to write.</param>
+    /// <param name="schema">The schema describing the object.</param>
+    /// <param name="shortReadModelDates">Whether to shorten the released date and time text without changing other formats.</param>
+    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema, bool shortReadModelDates) =>
+        WriteObject(writer, expandoObject, schema, shortReadModelDates);
 
     /// <inheritdoc/>
     public ExpandoObject ToExpandoObject(ReadOnlyMemory<byte> utf8Json, JsonSchema schema)
@@ -200,8 +210,6 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         return found;
     }
 
-    static bool ShouldKeepNull(JsonSchemaProperty property, bool found, bool isNull) => found && isNull && property.IsNullable();
-
     static PropertyPresence GetPresence(bool found, bool isNull)
     {
         if (!found)
@@ -211,6 +219,12 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         return isNull ? PropertyPresence.Null : PropertyPresence.Value;
     }
+
+    bool ShouldKeepNull(JsonSchemaProperty property, bool found, object? value) =>
+        found && (IsTextForTypedScalar(property, value) || (value is null && property.IsNullable()));
+
+    bool IsTextForTypedScalar(JsonSchemaProperty property, object? value) =>
+        value is string && property.GetTargetTypeForJsonSchemaProperty(typeFormats) is { } type && type != typeof(string);
 
     void SetReadProperty(IDictionary<string, object?> target, JsonSchemaProperty property, PropertyPresence presence, object? converted)
     {
@@ -244,7 +258,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
     JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property, bool found)
     {
         var node = ConvertToJsonNode(sourceValue, property);
-        if (node is not null || property.HasSchemaMetadata() || (!found && property.DeclaresDefault()))
+        if (node is not null || (found && IsTextForTypedScalar(property, sourceValue)) || property.HasSchemaMetadata() || (!found && property.DeclaresDefault()))
         {
             return node;
         }

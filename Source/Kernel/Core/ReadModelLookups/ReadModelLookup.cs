@@ -65,6 +65,6 @@ public record ReadModelLookup(ReadModelLookupOutcome Outcome, string ReadModel, 
         if (result.Outcome != CompositeKeyLookupOutcome.Found) return ReadModelLookupResults.From(result.Outcome);
         var instance = result.Instance!;
         var json = expandoObjectConverter.ToJsonObject(instance.WithoutInitializationState(schema), schema);
-        return new(ReadModelLookupOutcome.Found, ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions), instance.GetLastHandledEventSequenceNumber().Value, string.Empty);
+        return new(ReadModelLookupOutcome.Found, ReleasedClientValues.NormalizeReadModel(json, schema).ToJsonString(jsonSerializerOptions), instance.GetLastHandledEventSequenceNumber().Value, string.Empty);
     }
 }

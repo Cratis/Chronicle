@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Dynamic;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.InMemory.Sinks;
@@ -32,7 +33,7 @@ public partial class InMemorySink
             }
             else
             {
-                var replacement = state.Clone();
+                var replacement = ((ExpandoObject)PropertyValueConversion.PrepareForWrite(_writeSchema, _writeTypeFormats, state)!).Clone();
                 ((IDictionary<string, object?>)replacement)["id"] = key.Value;
                 _collection[keyValue] = replacement;
                 _lastHandledEventSequenceNumbers[keyValue] = watermark.Value;

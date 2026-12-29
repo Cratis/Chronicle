@@ -311,7 +311,7 @@ internal static class ReadModelSnapshotReader
     {
         var schema = readModelDefinition.GetSchemaForLatestGeneration();
         var json = expandoObjectConverter.ToJsonObject(state, schema);
-        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+        return ReleasedClientValues.NormalizeReadModel(json, schema).ToJsonString(jsonSerializerOptions);
     }
 
     /// <summary>

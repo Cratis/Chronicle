@@ -46,15 +46,33 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
     /// <inheritdoc/>
     public ValueProvider<AppendedEvent> Resolve(JsonSchemaProperty targetSchemaProperty, string expression)
     {
-        if (TemplateExpression.IsTemplate(expression))
-        {
-            return ResolveTemplate(targetSchemaProperty, expression);
-        }
-
-        var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
-        ThrowIfUnsupportedEventValueExpression(targetSchemaProperty, expression, resolver);
-        return e => Convert(targetSchemaProperty, resolver!.Resolve(expression)(e));
+        return Resolve(targetSchemaProperty, expression, isKey: false);
     }
+
+    /// <summary>
+    /// Resolves an expression for a key property.
+    /// </summary>
+    /// <param name="targetSchemaProperty">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The value provider.</returns>
+    internal ValueProvider<AppendedEvent> ResolveKey(JsonSchemaProperty targetSchemaProperty, string expression) =>
+        Resolve(targetSchemaProperty, expression, isKey: true);
+
+    /// <summary>
+    /// Resolves an expression for a mapped identity, falling back to the conversion used for other properties.
+    /// </summary>
+    /// <param name="targetSchemaProperty">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The value provider.</returns>
+    internal ValueProvider<AppendedEvent> ResolveMappedIdentity(JsonSchemaProperty targetSchemaProperty, string expression) =>
+        Resolve(targetSchemaProperty, expression, isKey: true, fallBackToPropertyConversion: true);
+
+    /// <summary>
+    /// Gets the type a property is converted to.
+    /// </summary>
+    /// <param name="property">The schema of the property.</param>
+    /// <returns>The type, or null when the schema does not declare one.</returns>
+    internal Type? TargetTypeFor(JsonSchemaProperty property) => property.GetTargetTypeForJsonSchemaProperty(typeFormats);
 
     static bool TryGetWrappedScalarValue(IDictionary<string, object> input, JsonSchemaProperty schemaProperty, ITypeFormats typeFormats, out object? value)
     {
@@ -74,6 +92,17 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         input is IDictionary ||
         inputType.IsDictionary() ||
         inputType.GetInterfaces().Any(_ => _.IsGenericType && _.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+
+    static IDictionary<string, object> CopyOf(IDictionary<string, object> source)
+    {
+        var copy = (IDictionary<string, object?>)new ExpandoObject();
+        foreach (var (name, value) in source)
+        {
+            copy.Add(name, value);
+        }
+
+        return copy!;
+    }
 
     static JsonSchemaProperty GetItemSchemaProperty(JsonSchemaProperty schemaProperty)
     {
@@ -102,6 +131,25 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         return itemSchemaProperty;
     }
 
+    ValueProvider<AppendedEvent> Resolve(JsonSchemaProperty targetSchemaProperty, string expression, bool isKey, bool fallBackToPropertyConversion = false)
+    {
+        if (TemplateExpression.IsTemplate(expression))
+        {
+            return ResolveTemplate(targetSchemaProperty, expression);
+        }
+
+        var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
+        ThrowIfUnsupportedEventValueExpression(targetSchemaProperty, expression, resolver);
+        return e =>
+        {
+            var value = resolver!.Resolve(expression)(e);
+            var converted = Convert(targetSchemaProperty, value, isKey, resolver is EventContentExpressionResolver ? expression : null);
+            return fallBackToPropertyConversion && converted is UnresolvableKey
+                ? Convert(targetSchemaProperty, value)
+                : converted;
+        };
+    }
+
     void ThrowIfUnsupportedEventValueExpression(JsonSchemaProperty targetSchemaProperty, string expression, IEventValueProviderExpressionResolver? resolver)
     {
         if (resolver == default)
@@ -121,91 +169,124 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         return _templateResolver.Resolve(expression);
     }
 
-    object Convert(JsonSchemaProperty schemaProperty, object input)
+    object Convert(JsonSchemaProperty schemaProperty, object input, bool isKey = false, string? sourceProperty = null)
     {
         if (input is null)
         {
             return null!;
         }
 
-        if (ConvertTimestamp(schemaProperty, input) is { } convertedTimestamp)
+        var targetType = TargetTypeFor(schemaProperty);
+        if (input is DateTimeOffset timestamp && schemaProperty.Type.HasFlag(JsonObjectType.String) && targetType == typeof(string))
         {
-            return convertedTimestamp;
-        }
-
-        if (input is string text && schemaProperty.Type == JsonObjectType.String)
-        {
-            return ConvertText(schemaProperty, text);
+            return timestamp.ToString("O", CultureInfo.InvariantCulture);
         }
 
         if (input is ExpandoObject)
         {
-            return ConvertObject(schemaProperty, (input as IDictionary<string, object>)!);
+            return ConvertObject(schemaProperty, (input as IDictionary<string, object>)!, targetType, isKey, sourceProperty);
         }
 
-        var targetType = schemaProperty.GetTargetTypeForJsonSchemaProperty(typeFormats);
-        if (targetType is not null)
+        if (targetType is null)
         {
-            return DecimalValues.ConvertTo(targetType, input);
+            return input is string && schemaProperty.Type == JsonObjectType.String ? input : ConvertCollection(schemaProperty, input, isKey);
         }
 
-        return ConvertCollection(schemaProperty, input);
+        if (isKey && KeyValueProviders.IsTemporalKeyType(targetType))
+        {
+            return KeyValueProviders.CheckTemporalKey(targetType, input, sourceProperty ?? schemaProperty.Name)!;
+        }
+
+        if (!isKey)
+        {
+            return ConvertPropertyValue(schemaProperty, targetType, input);
+        }
+
+        if (input is string text)
+        {
+            if (targetType == typeof(string))
+            {
+                return text;
+            }
+
+            return schemaProperty.Type == JsonObjectType.String
+                ? ConvertLegacyKeyText(schemaProperty, targetType, text)
+                : DecimalValues.ConvertTo(targetType, text);
+        }
+
+        if (input is DateTimeOffset && (KeyValueProviders.IsTemporalKeyType(targetType) || targetType == typeof(DateTime)) &&
+            PropertyValueConversion.TryConvert(targetType, input, out var temporal))
+        {
+            return temporal!;
+        }
+
+        return DecimalValues.ConvertTo(targetType, input);
     }
 
-    object? ConvertTimestamp(JsonSchemaProperty schemaProperty, object input)
+    object ConvertPropertyValue(JsonSchemaProperty schemaProperty, Type targetType, object input)
     {
-        if (input is not DateTimeOffset timestamp || !schemaProperty.Type.HasFlag(JsonObjectType.String))
+        var isProtected = ConverterSchemas.HasProtectedValueMetadata(schemaProperty);
+        if (isProtected && input is not string)
         {
-            return null;
+            return (KeyValueProviders.IsTemporalKeyType(targetType) || targetType == typeof(DateTime)) &&
+                PropertyValueConversion.TryConvert(targetType, input, out var temporal)
+                    ? temporal!
+                    : DecimalValues.ConvertTo(targetType, input);
         }
 
-        var timestampTargetType = schemaProperty.GetTargetTypeForJsonSchemaProperty(typeFormats);
-
-        // Date and time parts follow the same UTC instant as DateTime, not the source offset's local clock.
-        return timestampTargetType switch
+        if (PropertyValueConversion.TryConvert(targetType, input, out var converted))
         {
-            _ when timestampTargetType == typeof(DateTime) => timestamp.UtcDateTime,
-            _ when timestampTargetType == typeof(DateTimeOffset) => timestamp,
-            _ when timestampTargetType == typeof(DateOnly) => DateOnly.FromDateTime(timestamp.UtcDateTime),
-            _ when timestampTargetType == typeof(TimeOnly) => TimeOnly.FromDateTime(timestamp.UtcDateTime),
-            _ when timestampTargetType == typeof(string) => timestamp.ToString("O", CultureInfo.InvariantCulture),
-            _ => null
-        };
+            return converted!;
+        }
+
+        var preservesText = isProtected || ConverterSchemas.EnumerationOf(ConverterSchemas.ResolveNullable(schemaProperty)) is not null;
+        if (preservesText && input is string { Length: 0 })
+        {
+            return null!;
+        }
+
+        logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, input.GetType().Name);
+        return preservesText && input is string ? input : null!;
     }
 
-    object ConvertText(JsonSchemaProperty schemaProperty, string text)
+    object ConvertLegacyKeyText(JsonSchemaProperty schemaProperty, Type targetType, string text)
     {
-        // A value that cannot be converted is left as-is rather than thrown over: historical
-        // events can legitimately carry values no current type reads (renamed identifiers,
-        // deleted lookups), and a read-side key resolver must survive them. Conversions that
-        // already succeed keep working; only the hard TypeConversion.Convert failure - a
-        // FormatException, InvalidCast or NotSupported shape - degrades to the raw value.
-        // The value itself is never logged: event content can carry personal or otherwise protected
-        // data, and exception messages from conversions can echo the input, so only the property
-        // name, the target type and the kind of failure are recorded.
-        var targetType = schemaProperty.GetTargetTypeForJsonSchemaProperty(typeFormats) ?? typeof(string);
         try
         {
-            return TypeConversion.Convert(targetType, text);
+            if ((targetType != typeof(DateTime) && targetType != typeof(Guid)) ||
+                (text.Length != 0 && TypeConversion.TryConvert(targetType, text, out _)))
+            {
+                return TypeConversion.Convert(targetType, text);
+            }
         }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or NotSupportedException)
+        catch (Exception exception) when (exception is FormatException or InvalidCastException or NotSupportedException)
         {
-            logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, ex.GetType().Name);
+            logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, exception.GetType().Name);
             return text;
         }
+
+        logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, nameof(FormatException));
+        return text;
     }
 
-    object ConvertObject(JsonSchemaProperty schemaProperty, IDictionary<string, object> expandoObject)
+    object ConvertObject(JsonSchemaProperty schemaProperty, IDictionary<string, object> expandoObject, Type? targetType, bool isKey, string? sourceProperty)
     {
         if (TryGetWrappedScalarValue(expandoObject, schemaProperty, typeFormats, out var conceptValue))
         {
-            return Convert(schemaProperty, conceptValue!);
+            return Convert(schemaProperty, conceptValue!, isKey, sourceProperty);
+        }
+
+        if (!isKey && targetType is not null && targetType != typeof(string) && !typeFormats.IsComplexFormat(schemaProperty.Format) && !ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+        {
+            return ConvertPropertyValue(schemaProperty, targetType, expandoObject);
         }
 
         var properties = schemaProperty.IsArray
             ? schemaProperty.Item!.GetFlattenedProperties()
             : schemaProperty.GetFlattenedProperties();
 
+        // The input belongs to the event. Copy it on the first change and never write to it.
+        var fields = expandoObject;
         foreach (var property in properties)
         {
             // A value does not necessarily carry every property declared by the schema. Only convert
@@ -213,14 +294,30 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
             // this concrete shape and must not be accessed by indexer (which would throw).
             if (expandoObject.TryGetValue(property.Name, out var propertyValue))
             {
-                expandoObject[property.Name] = Convert(property, propertyValue);
+                var converted = Convert(property, propertyValue, isKey);
+                if (converted is UnresolvableKey)
+                {
+                    return converted;
+                }
+
+                if (ReferenceEquals(converted, propertyValue))
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(fields, expandoObject))
+                {
+                    fields = CopyOf(expandoObject);
+                }
+
+                fields[property.Name] = converted;
             }
         }
 
-        return expandoObject;
+        return fields;
     }
 
-    object ConvertCollection(JsonSchemaProperty schemaProperty, object input)
+    object ConvertCollection(JsonSchemaProperty schemaProperty, object input, bool isKey)
     {
         var inputType = input.GetType();
         if (IsDictionary(input, inputType) || !inputType.IsEnumerable())
@@ -232,7 +329,13 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         var children = new List<object>();
         foreach (var child in (input as IEnumerable)!)
         {
-            children.Add(Convert(itemSchemaProperty, child));
+            var converted = Convert(itemSchemaProperty, child, isKey);
+            if (converted is UnresolvableKey)
+            {
+                return converted;
+            }
+
+            children.Add(converted);
         }
 
         return children;

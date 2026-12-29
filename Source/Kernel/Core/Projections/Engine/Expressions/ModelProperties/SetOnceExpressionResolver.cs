@@ -45,9 +45,25 @@ public class SetOnceExpressionResolver(IEventValueProviderExpressionResolvers ev
         TryGetInnerExpression(expression, out var innerExpression) && eventValueProviderExpressionResolvers.CanResolve(innerExpression);
 
     /// <inheritdoc/>
-    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
+    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
+        Resolve(targetProperty, targetPropertySchema, expression, isIdentity: false);
+
+    /// <summary>
+    /// Resolves an expression mapped to the identity property.
+    /// </summary>
+    /// <param name="targetProperty">The property to map to.</param>
+    /// <param name="targetPropertySchema">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The property mapper.</returns>
+    internal PropertyMapper<AppendedEvent, ExpandoObject> ResolveIdentity(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
+        Resolve(targetProperty, targetPropertySchema, expression, isIdentity: true);
+
+    PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression, bool isIdentity)
     {
         TryGetInnerExpression(expression, out var innerExpression);
-        return PropertyMappers.SetOnceFromEventValueProvider(targetProperty, eventValueProviderExpressionResolvers.Resolve(targetPropertySchema, innerExpression));
+        var valueProvider = isIdentity
+            ? eventValueProviderExpressionResolvers.ResolveMappedIdentity(targetPropertySchema, innerExpression)
+            : eventValueProviderExpressionResolvers.Resolve(targetPropertySchema, innerExpression);
+        return PropertyMappers.SetOnceFromEventValueProvider(targetProperty, valueProvider);
     }
 }

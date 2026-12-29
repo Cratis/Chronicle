@@ -325,7 +325,7 @@ internal sealed class Projections(
                 var releasedResult = await ReleaseComplianceForPreview(request.EventStore, request.Namespace, schema, result);
 
                 var readModels = releasedResult
-                    .Select(r => WithReadModelKey(r, expandoObjectConverter.ToJsonObject(r, schema)).ToString())
+                    .Select(r => ReleasedClientValues.NormalizeReadModel(WithReadModelKey(r, expandoObjectConverter.ToJsonObject(r, schema)), schema).ToString())
                     .ToArray();
 
                 return new OneOf<ContractProjectionPreview, ContractProjectionDefinitionParsingErrors>(new ContractProjectionPreview

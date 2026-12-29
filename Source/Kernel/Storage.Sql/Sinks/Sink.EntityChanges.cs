@@ -5,6 +5,7 @@ using System.Dynamic;
 using System.Globalization;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
@@ -109,6 +110,9 @@ public partial class Sink
     static bool IsNonBooleanInitializedMarker(string firstSegment, PropertyDifference difference) =>
         firstSegment == WellKnownProperties.ReadModelInstanceInitialized && difference.Changed is not bool;
 
+    object? PrepareJsonValue(PropertyPath path, object? value) => PropertyValueConversion.PrepareForWrite(
+        _schema.GetSchemaPropertyForPropertyPath(path), _writeTypeFormats, value);
+
     void ApplyJsonColumnDifference(EntityEntry<DynamicReadModelEntity> entry, ProjectedColumn column, PropertyDifference difference)
     {
         var current = LoadJsonColumnState(entry, column);
@@ -133,11 +137,11 @@ public partial class Sink
                 return;
             }
 
-            entry.Entity[column.Name] = SerializeJsonColumnReplacement(UnwrapForJson(difference.Changed), column);
+            entry.Entity[column.Name] = SerializeJsonColumnReplacement(UnwrapForJson(PrepareJsonValue(difference.PropertyPath, difference.Changed)), column);
         }
         else
         {
-            var rebuilt = ApplyDifferenceToJsonRoot(current, column, new JsonDifference(subPath, indexers, difference.Changed, difference.IsRemoval));
+            var rebuilt = ApplyDifferenceToJsonRoot(current, column, new JsonDifference(subPath, indexers, PrepareJsonValue(difference.PropertyPath, difference.Changed), difference.IsRemoval));
             entry.Entity[column.Name] = SerializeJsonColumn(rebuilt, column);
         }
 
@@ -174,7 +178,9 @@ public partial class Sink
             return;
         }
 
-        var rebuilt = ApplyDifferenceToJsonRoot(current, jsonColumn, new JsonDifference(difference.PropertyPath, indexers, difference.Changed, difference.IsRemoval));
+        var schemaPath = indexers.All.Last().ArrayProperty + difference.PropertyPath;
+        var changed = PrepareJsonValue(schemaPath, difference.Changed);
+        var rebuilt = ApplyDifferenceToJsonRoot(current, jsonColumn, new JsonDifference(difference.PropertyPath, indexers, changed, difference.IsRemoval));
         entry.Entity[jsonColumn.Name] = SerializeJsonColumn(rebuilt, jsonColumn);
         entry.Property(jsonColumn.Name).IsModified = true;
     }
@@ -194,12 +200,12 @@ public partial class Sink
         }
 
         var current = LoadJsonColumnState(entry, column);
-        var unwrappedState = UnwrapForJson(childAdded.State);
+        var childSchema = _schema.GetSchemaForPropertyPath(childAdded.ChildrenProperty);
+        var unwrappedState = UnwrapForJson(PropertyValueConversion.PrepareForWrite(childSchema, _writeTypeFormats, childAdded.State));
 
         var identifierName = childAdded.IdentifiedByProperty;
         var identifierValue = UnwrapConceptValue(childAdded.Key);
         var list = current as IList<object?> ?? new List<object?>();
-        var childSchema = _schema.GetSchemaForPropertyPath(childAdded.ChildrenProperty);
         if (pathSegments.Length == 1)
         {
             // Top-level children collection on the column: upsert by identifier so repeated
@@ -331,9 +337,9 @@ public partial class Sink
         return true;
     }
 
-    static void SetTypedColumn(EntityEntry<DynamicReadModelEntity> entry, ProjectedColumn column, object? value)
+    void SetTypedColumn(EntityEntry<DynamicReadModelEntity> entry, ProjectedColumn column, object? value)
     {
-        entry.Entity[column.Name] = CoerceForColumn(column, value);
+        entry.Entity[column.Name] = CoerceForWrite(column, _schema.GetSchemaPropertyForPropertyPath(column.Name), value);
         entry.Property(column.Name).IsModified = true;
     }
 

@@ -13,6 +13,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
@@ -77,7 +78,11 @@ public class ExternalServiceSink(
     public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
         var state = await ReadBack(key);
-        return state is null ? null : expandoObjectConverter.ToExpandoObject(state, definition.GetTargetSchema());
+        if (state is null) return null;
+
+        var schema = definition.GetTargetSchema();
+        ExternalServiceDates.RemoveTimeZones(state, schema);
+        return expandoObjectConverter.ToExpandoObject(state, schema);
     }
 
     /// <inheritdoc/>
@@ -104,7 +109,8 @@ public class ExternalServiceSink(
             if (!changeset.HasChanges) return [];
 
             var schema = definition.GetTargetSchema();
-            var content = expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema);
+            var content = ReleasedClientValues.FormatReadModelDates(
+                expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema), schema);
 
             // The services are written in the order they are declared, so a resource is there before what depends on it.
             foreach (var (target, index) in configuration.Targets.Select((target, index) => (target, index)))
@@ -114,7 +120,11 @@ public class ExternalServiceSink(
 
                 // Nothing is written when the service already holds this state; that is also what ends an echo.
                 var current = await transport.Read(target.Read!, instance, call, CancellationToken.None);
-                if (current is not null && ExternalServiceState.AreEquivalent(content, current)) continue;
+                if (current is not null)
+                {
+                    ExternalServiceDates.RemoveTimeZones(current, schema);
+                    if (ExternalServiceState.AreEquivalent(content, current)) continue;
+                }
 
                 if (!breaker.TryRecordWrite(target.Service.Value, keyText, source.Context.Causation, $"{eventStore}/{@namespace}"))
                 {

@@ -627,11 +627,19 @@ internal sealed class Reducers(
         var normalized = ReleasedClientValues.Normalize(state, schema);
         if (ReferenceEquals(normalized, state))
         {
-            return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
+            if (!ReleasedClientValues.HasReadModelDates(schema))
+            {
+                return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
+            }
+
+            if (expandoObjectConverter is ExpandoObjectConverter streamingConverter)
+            {
+                return LargeJson.Serialize(writer => streamingConverter.WriteJson(writer, state, schema, shortReadModelDates: true), jsonSerializerOptions, sizeHint);
+            }
         }
 
         // Preserve the exact placeholder, including explicit nulls for formatted reference types.
-        var json = expandoObjectConverter.ToJsonObject(state, schema);
-        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+        var json = ReleasedClientValues.NormalizeReadModel(expandoObjectConverter.ToJsonObject(state, schema), schema);
+        return LargeJson.Serialize(json, jsonSerializerOptions, sizeHint);
     }
 }

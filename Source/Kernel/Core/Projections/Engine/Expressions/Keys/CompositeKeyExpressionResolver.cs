@@ -55,7 +55,7 @@ public class CompositeKeyExpressionResolver(IEventValueProviderExpressionResolve
             return new
             {
                 Property = new PropertyPath(mapping.Property),
-                KeyResolver = resolvers.Resolve(schemaProperty, mapping.Expression)
+                KeyResolver = resolvers.ResolveKey(schemaProperty, mapping.Expression)
             };
         }).ToDictionary(_ => _.Property, _ => _.KeyResolver);
 

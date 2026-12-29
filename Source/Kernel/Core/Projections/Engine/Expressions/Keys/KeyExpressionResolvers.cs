@@ -50,7 +50,7 @@ public partial class KeyExpressionResolvers(IEventValueProviderExpressionResolve
         // Then use the fallback key resolver
         var schemaProperty = projection.TargetReadModelSchema.GetSchemaPropertyForPropertyPath(identifiedByProperty);
         schemaProperty ??= new JsonSchemaProperty { Type = JsonObjectType.String };
-        var valueProvider = eventValueProviderExpressionResolvers.Resolve(schemaProperty, expression);
+        var valueProvider = eventValueProviderExpressionResolvers.ResolveKey(schemaProperty, expression);
 
         return keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(valueProvider);
     }
