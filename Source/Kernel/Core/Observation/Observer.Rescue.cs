@@ -8,8 +8,6 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    bool HasPartitionRecoveryPending => Failures.Partitions.Any(partition => !partition.IsQuarantined);
-
     /// <summary>
     /// Recovers an observer that believes it is observing but is no longer on its appended-events queue. The queue
     /// drops subscriptions behind the observer's back when it spills to catch-up under back-pressure; if the spill's
@@ -24,19 +22,15 @@ public partial class Observer
     /// own is normal — a live delivery in flight looks exactly the same — so the queue is asked whether it still
     /// holds the subscription, and only its answer distinguishes a stranded observer from a busy one. That question
     /// comes first because it is the one that rules out the common healthy case, leaving the job scan off the path a
-    /// busy observer takes. Replaying, catching-up, retrying-partition and preparing-catch-up observers are already
-    /// being driven forward and are left alone, and a catch-up job that is preparing or running is never started a
-    /// second time.
+    /// busy observer takes. A partition retry owns only that partition: routing leaves it to its retry, checks the gap
+    /// for healthy partitions and restores live delivery without waiting for the retry to finish.
     /// </remarks>
     async Task CheckStrandedSubscription()
     {
-        if (HasPartitionRecoveryPending || !await QueueLostSubscription())
+        if (!await QueueLostSubscription())
         {
             return;
         }
-
-        // A deferral interleaves with the lookups above and its retry then owns the partition's recovery.
-        if (HasPartitionRecoveryPending) return;
 
         logger.WatchdogRescuingStrandedObserver(State.NextEventSequenceNumber, _observerId, _observerKey.EventStore, _observerKey.Namespace);
         await TransitionTo<Routing>();
@@ -48,28 +42,27 @@ public partial class Observer
     /// </summary>
     /// <returns>True when the observer must be re-routed to get its subscription back; otherwise false.</returns>
     /// <remarks>
-    /// Replaying, catching-up, retrying-partition, preparing-catch-up and quarantined observers are already being driven
-    /// forward or deliberately stopped, and an observer with a catch-up job preparing or running is re-subscribed when
-    /// the job concludes, so none of them counts. The queue is asked first because it rules out the common healthy
-    /// case, leaving the job scan off the path a healthy observer takes.
+    /// An observer with a catch-up job preparing or running is re-subscribed when the job concludes. An observer that
+    /// is replaying or quarantined is also left alone. These conditions can change while checking the queue or jobs.
+    /// The queue is asked first because it rules out the common healthy case without a job scan.
     /// </remarks>
     async Task<bool> QueueLostSubscription()
     {
-        if (IsQuarantined ||
-            State.IsReplaying ||
-            State.CatchingUpPartitions.Count > 0 ||
-            _isPreparingCatchup)
+        if (QueueRepairMustWait())
         {
             return false;
         }
 
-        if (await _appendedEventsQueues.IsSubscribed(_observerKey) || IsQuarantined)
+        if (await _appendedEventsQueues.IsSubscribed(_observerKey) || QueueRepairMustWait())
         {
             return false;
         }
 
-        return !await HasRunningCatchupJob() && !IsQuarantined;
+        return !await HasRunningCatchupJob() && !QueueRepairMustWait();
     }
+
+    bool QueueRepairMustWait() =>
+        IsQuarantined || State.IsReplaying || State.CatchingUpPartitions.Count > 0 || _isPreparingCatchup;
 
     /// <summary>
     /// Recovers an observer left believing it is preparing catch-up when nothing is going to finish that preparation.
