@@ -58,6 +58,12 @@ public partial class ProjectionFutures
         return await CompleteReadmission(readmission);
     }
 
+    /// <summary>Checks whether the content of a parked future was removed. A waiting child always has a parent key until then.</summary>
+    /// <param name="future">The parked future to check.</param>
+    /// <returns>True when the content was removed; otherwise false.</returns>
+    static bool IsStripped(ProjectionFuture future) =>
+        !future.Event.Context.EventSourceId.IsSpecified && future.CanonicalParentKey is null && future.ParentKey.Value is null;
+
     async Task<Readmission> StartReadmission(int max, EventSequenceId current)
     {
         EnsureIndexes();
@@ -140,7 +146,8 @@ public partial class ProjectionFutures
             return ReadmissionCheck.Removed;
         }
 
-        if (!future.IsReference && parked.Reason != ParkReason.SubjectErased)
+        // Without content there is nothing to examine, and it must not use up the examinations of the others.
+        if (!future.IsReference && parked.Reason != ParkReason.SubjectErased && !IsStripped(future))
         {
             if (!readmission.TryTakeExamination())
             {

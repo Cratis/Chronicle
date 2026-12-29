@@ -40,7 +40,7 @@ internal sealed class ProjectionFutureCopies(IEventSequenceStorage eventSequence
     /// <returns>The type, or null when the redaction does not tell it.</returns>
     internal static EventTypeId? GetRedactedEventType(AppendedEvent redaction) =>
         ((IDictionary<string, object?>)redaction.Content).TryGetValue(RedactionEventContent.OriginalEventTypeField, out var original) &&
-        original is string { Length: > 0 } id
+        original is string id && !string.IsNullOrWhiteSpace(id)
             ? new EventTypeId(id)
             : null;
 
