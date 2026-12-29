@@ -30,6 +30,7 @@ public class and_telemetry_distinguishes_an_application_from_a_repeat : Specific
         silo.AddService(Substitute.For<Storage.IStorage>());
         silo.AddService(Substitute.For<ILogger<Constraints>>());
         silo.AddService(_telemetry);
+        silo.AddService(TimeProvider.System);
         _grain = await silo.CreateGrainAsync<Constraints>(new ConstraintsKey("store"));
     }
 
