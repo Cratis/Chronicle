@@ -197,7 +197,7 @@ public sealed class FederationKeyProtection(
                 else
                 {
                     // A configured previous key that is not mounted is not "no previous key": the stored identity may still be wrapped with it.
-                    throw new FederationKeyEncryptionKeyUnavailable("the previous key-encryption key file does not exist. Mount it, or clear Federation:Hosted:PreviousKeyEncryptionKeyPath");
+                    throw new FederationKeyEncryptionKeyUnavailable("the previous key-encryption key file does not exist. Mount it. Clear Federation:Hosted:PreviousKeyEncryptionKeyPath only when no stored key is still wrapped with it");
                 }
 
                 _previousLoaded = true;
