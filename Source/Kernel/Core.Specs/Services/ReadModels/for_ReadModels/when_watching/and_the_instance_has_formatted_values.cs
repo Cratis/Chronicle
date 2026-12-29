@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Schemas;
+using ReadModelChangeType = Cratis.Chronicle.Concepts.ReadModels.ReadModelChangeType;
 
 namespace Cratis.Chronicle.Services.ReadModels.for_ReadModels.when_watching;
 
@@ -72,7 +73,12 @@ public class and_the_instance_has_formatted_values : given.an_instance_with_init
     void should_only_shorten_released_wire_forms(string property, string? member, string expected)
     {
         var node = _change[property]!;
-        var value = member is null ? node : node is JsonArray ? node[0] : node[member];
+        var value = node switch
+        {
+            JsonArray array => array[0],
+            JsonObject obj when member is not null => obj[member],
+            _ => node
+        };
         value!.GetValue<string>().ShouldEqual(expected);
     }
 

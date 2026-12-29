@@ -39,9 +39,16 @@ public class when_round_tripping_a_date_and_time : given.an_observation_stream
     {
         var schema = CreateSchema();
         var definition = new ReadModelDefinition(
-            "model", "models", "Model", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Reducer,
-            ReadModelObserverIdentifier.Unspecified, new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []);
+            "model",
+            "models",
+            "Model",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Reducer,
+            ReadModelObserverIdentifier.Unspecified,
+            new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
+            []);
         _sink = new InMemorySink(definition, _formats);
         var converter = CreateExpandoObjectConverter();
         _sink.Collection[_sink.GetKeyValue(_key)] = converter.ToExpandoObject(JsonNode.Parse("""{"date":"1990-01-02","time":"03:04:05"}""")!.AsObject(), schema);

@@ -17,7 +17,7 @@ public class and_a_client_reads_a_released_date : Specification
 
     async Task Establish()
     {
-        var schema = Schemas.JsonSchema.FromJson("""
+        var schema = await Schemas.JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{"date":{"type":"string","format":"date"},"name":{"type":"string"}}}
             """);
         when_releasing_values_for_the_client.Mark(schema.Properties["name"]);
