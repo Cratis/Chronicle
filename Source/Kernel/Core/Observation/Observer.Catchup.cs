@@ -585,7 +585,7 @@ public partial class Observer
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
-        var retainClaimDuringSettlement = HasSavedCatchUpExclusions(job) || lastScannedEventSequenceNumber.IsActualValue && skipRound?.HasExclusions == true;
+        var retainClaimDuringSettlement = HasSavedCatchUpExclusions(job) || (lastScannedEventSequenceNumber.IsActualValue && skipRound?.HasExclusions == true);
         if (retainClaimDuringSettlement) _terminalCatchUpFence = claim;
         else if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
         if (needsStoredConclusion && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
