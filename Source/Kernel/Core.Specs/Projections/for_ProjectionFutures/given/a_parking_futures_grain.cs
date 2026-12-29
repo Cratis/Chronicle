@@ -88,12 +88,21 @@ public class a_parking_futures_grain : Specification
     protected void Append(ProjectionFuture future, EventSequenceId? eventSequenceId = null) =>
         _events[(eventSequenceId ?? _currentSequence, future.Event.Context.SequenceNumber)] = future.Event;
 
-    protected void Redact(ProjectionFuture future, EventSourceId? eventSourceId = null) =>
-        Append(WithContext(future, context => context with
+    protected void Redact(
+        ProjectionFuture future,
+        EventSourceId? eventSourceId = null,
+        EventTypeId? originalEventType = null,
+        EventSequenceId? eventSequenceId = null)
+    {
+        var content = new ExpandoObject();
+        ((IDictionary<string, object?>)content)[RedactionEventContent.OriginalEventTypeField] = (originalEventType ?? future.Event.Context.EventType.Id).Value;
+        var redaction = WithContext(future, context => context with
         {
             EventType = new(GlobalEventTypes.Redaction, 1),
             EventSourceId = eventSourceId ?? context.EventSourceId
-        }));
+        });
+        Append(redaction with { Event = redaction.Event with { Content = content } }, eventSequenceId);
+    }
 
     protected void Erase(EncryptionKeyIdentifier identifier, bool newKeyAllowed = false) =>
         _keys.GetErasureForRelease(FuturesTelemetry.Key.EventStore, FuturesTelemetry.Key.Namespace, identifier)
