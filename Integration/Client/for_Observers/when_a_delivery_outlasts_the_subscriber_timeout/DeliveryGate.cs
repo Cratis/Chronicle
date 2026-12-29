@@ -21,7 +21,14 @@ public class DeliveryGate
 
     public async Task<bool> IsEnteredWithin(TimeSpan duration)
     {
-        await Task.WhenAny(_entered.Task, Task.Delay(duration));
-        return _entered.Task.IsCompleted;
+        try
+        {
+            await _entered.Task.WaitAsync(duration);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 }

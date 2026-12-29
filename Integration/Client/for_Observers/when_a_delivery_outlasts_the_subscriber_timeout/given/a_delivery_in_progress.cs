@@ -61,7 +61,10 @@ public abstract class a_delivery_in_progress(ChronicleFixture fixture, string ev
         _isDeliveredAgain = await _redelivered.IsEnteredWithin(TimeSpan.FromSeconds(60));
     }
 
-    // Well below the default subscriber timeout of 30 seconds, so only the configured timeout can record the failure.
+    /// <summary>
+    /// Waits well below the default subscriber timeout of 30 seconds, so only the configured timeout can record the failure.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
     protected async Task WaitForAFailedPartition() =>
         _failedPartitions = await ReadinessWait.Until(_successor!.GetFailedPartitions, partitions => partitions.Length > 0, TimeSpan.FromSeconds(15));
 }
