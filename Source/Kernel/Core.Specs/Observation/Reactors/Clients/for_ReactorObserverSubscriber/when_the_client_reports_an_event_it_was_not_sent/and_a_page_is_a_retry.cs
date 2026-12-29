@@ -25,7 +25,8 @@ public class and_a_page_is_a_retry : given.a_subscriber
             Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(),
             Arg.Any<IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>>>(),
             Arg.Any<TimeSpan?>(),
-            Arg.Any<ObservationOrigin>(), Arg.Any<string?>()))
+            Arg.Any<ObservationOrigin>(),
+            Arg.Any<string?>()))
             .Do(call =>
             {
                 var completions = call.Arg<IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>>>();
