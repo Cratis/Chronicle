@@ -1,0 +1,1 @@
+../../.cratis/ai/harnesses/opencode/plugins/cratis-ai.js

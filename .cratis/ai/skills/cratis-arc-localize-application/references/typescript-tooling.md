@@ -113,7 +113,7 @@ A pack is optional and never downloaded, so a missing one is not an error: the l
    - The only accepted Arc pack range is one minor line, written `>=x.y.0 <x.(y+1).0`. A wider or differently written range is refused exactly like a wrong one, so never edit or widen `coreRange` to make a pack load.
    - After an upgrade that leaves the pack behind: install the pack released for the new minor line, or stay on the previous minor until it exists. Until then put the platform IDs you need (`arc.*`, `components.*`) in `locales/<tag>/overrides.json`; an application file beats a pack for the same ID and needs no range.
    - There is no option that loads an incompatible pack and no per-pack fallback callback; `onDiagnostic` only reports.
-6. The tag must be in `localization.json`. A pack for an unlisted language is never loaded.
+6. The pack tag must match a language in `localization.json` or one of its parent tags. For example, an `nb` pack can serve configured `nb-NO`; an unrelated pack is not loaded.
 7. If the pack cannot be installed, put the texts you need in `locales/<tag>/overrides.json`.
 
 ## Upgrades

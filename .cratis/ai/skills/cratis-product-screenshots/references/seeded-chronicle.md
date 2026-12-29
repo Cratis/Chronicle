@@ -37,7 +37,7 @@ done
 - **No proxy.** `--noproxy '*'` makes `curl` connect directly, so a configured proxy cannot answer for the container. Keep checking that this container is still running while waiting for health.
 - **Clean up by ID.** The `trap` removes this container when the script exits, including on failure. Never remove a container by name or pattern.
 - `docker inspect` prints the image ID the floating tag resolved to. Keep it with the shot definition; the tag alone does not identify what was photographed.
-- `--ulimit nofile` raises the open-file limit the bundled MongoDB needs. Without it MongoDB can abort during index creation, and the reason appears only in `docker logs`.
+- `--ulimit nofile` raises the open-file limit to the minimum the bundled MongoDB needs (64000). Below it the entrypoint only prints a warning to `docker logs` and starts anyway, so a later MongoDB failure does not point back here.
 - The image generates a self-signed certificate, which is why `curl` needs `-k` here. Skip certificate checks only for this endpoint.
 
 ## Seed a tiny domain

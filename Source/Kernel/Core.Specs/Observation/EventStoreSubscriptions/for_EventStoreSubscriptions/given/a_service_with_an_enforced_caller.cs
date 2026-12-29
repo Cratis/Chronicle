@@ -45,7 +45,7 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
             .Returns(_ => CommitLatestSignedRegistration());
 
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
-        _service = new(_grainFactory, _storage, options, _serializer, accessor, _proof);
+        _service = new(_grainFactory, _storage, options, _serializer, _eventTypes, accessor, _proof);
 
         _request = new AddEventStoreSubscriptions
         {

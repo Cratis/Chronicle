@@ -40,6 +40,7 @@ public partial class Observer
         }
 
         return IsCurrentRecovery(partition, episodeId, deferralId) && !failure.IsQuarantined &&
+            (failure.Deferral?.Reason != PartitionDeferralReason.WaitingForClient || !IsWithoutClient) &&
             !await ParkExpiredWebhookRetry(failure, await GetRetryConfiguration()) && await IsDeferralDue(failure);
     }
 
@@ -51,7 +52,7 @@ public partial class Observer
 
     async Task<bool> IsDeferralDue(FailedPartition failure)
     {
-        if (failure.Deferral is not { } deferral) return true;
+        if (failure.Deferral is not { } deferral || deferral.Reason == PartitionDeferralReason.WaitingForClient) return true;
         if (deferral.Until <= DateTimeOffset.UtcNow) return true;
         await RegisterDeferralReminder(failure, deferral);
         return false;
@@ -60,6 +61,13 @@ public partial class Observer
     Task<IGrainReminder> RegisterDeferralReminderUnderLock(FailedPartition failure, PartitionDeferral deferral)
     {
         var delay = deferral.Until - DateTimeOffset.UtcNow;
+        if (deferral.Reason == PartitionDeferralReason.WaitingForClient && delay < _minimumRetryReminderPeriod)
+        {
+            // Reconciliation must not turn a client wait into a one-minute polling loop when its deadline passed.
+            var backoff = deferral.Until - deferral.Since;
+            delay = backoff > _minimumRetryReminderPeriod ? backoff : _minimumRetryReminderPeriod;
+        }
+
         if (delay <= TimeSpan.Zero) delay = TimeSpan.FromMilliseconds(1);
         return RegisterPartitionRetryWakeup(failure.Id, delay);
     }
@@ -100,12 +108,27 @@ public partial class Observer
         }
     }
 
-    async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context, bool boundSupplied)
+    async Task RecordPartitionDeferral(
+        Key partition,
+        PartitionDeferral deferral,
+        FailedPartitionId? episodeId,
+        Guid? expectedDeferralId,
+        PartitionFailureContext context,
+        bool boundSupplied,
+        PageSettlement? page = null,
+        Func<EventSequenceNumber>? pendingCatchUpSkip = null)
     {
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (IsRetired || _removed || IsQuarantined || !IsCurrentRecovery(partition, episodeId, expectedDeferralId)) return;
+            if (IsRetired || _removed || (IsQuarantined && pendingCatchUpSkip is null) ||
+                !IsCurrentRecovery(partition, episodeId, expectedDeferralId))
+            {
+                return;
+            }
+
+            if (pendingCatchUpSkip is not null && !pendingCatchUpSkip().IsActualValue) return;
+
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
 
@@ -122,6 +145,14 @@ public partial class Observer
 
             // A crash here leaves at worst a harmless wake-up. Never commit a deadline without its wake-up.
             await RegisterRetryWakeupWithFallback(failure.Id, () => RegisterDeferralReminderUnderLock(failure, deferral), ArmFailedPartitionWakeup);
+            if (pendingCatchUpSkip is not null)
+            {
+                // A partition can take or finish delivery while the wakeup is being registered. Do not recreate its work.
+                var pending = pendingCatchUpSkip();
+                if (!pending.IsActualValue) return;
+                deferral = deferral with { ResumeFrom = pending };
+            }
+
             if (!exists)
             {
                 Failures.Partitions = Failures.Partitions.Append(failure).ToArray();
@@ -130,7 +161,9 @@ public partial class Observer
 
             _pendingRetryReminders.Remove(failure.Id);
             var deferred = Failures.Defer(partition, deferral);
+            RememberCatchUpSkipOwner(partition);
             deferred.RetryStart = new(deferral.ResumeFrom, Guid.NewGuid());
+            if (pendingCatchUpSkip is not null) ShadowHandOverFailedPartition(partition);
             if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
                 // The legacy overload does not carry a bound. Within the same replay it must not erase the bound an earlier
@@ -140,8 +173,30 @@ public partial class Observer
                 deferred.ReplayEpoch = replayEpoch;
             }
             ChangeAlertState();
-            await WriteFailedPartitions();
+            try
+            {
+                var stored = await WriteFailedPartitions();
+                if (pendingCatchUpSkip is not null) ThrowIfSkippedPartitionRecoveryWasNotStored(partition, stored);
+                if (stored) SettlePagePartition(page, partition);
+            }
+            catch when (pendingCatchUpSkip is not null && !exists)
+            {
+                // A failed save must not leave an in-memory owner that a retried conclusion can mistake for durable.
+                Failures.Remove(partition);
+                State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
+                throw;
+            }
+
             await WriteStateAsync();
+            if (pendingCatchUpSkip is not null)
+            {
+                logger.PartitionCatchUpWaitingForClient(partition, deferral.ResumeFrom);
+                if (!IsWithoutClient && CanRecoverFailedPartitions())
+                {
+                    QueueReleasedRecovery(deferred.Id, requestedByOperator: false);
+                    SchedulePartitionRecoveryTurn();
+                }
+            }
         }
         finally
         {

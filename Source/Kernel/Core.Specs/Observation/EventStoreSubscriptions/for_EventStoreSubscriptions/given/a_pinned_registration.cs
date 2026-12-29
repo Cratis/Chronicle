@@ -31,7 +31,7 @@ public class a_pinned_registration : an_event_store_subscriptions_service
     {
         var target = _storage.GetEventStore("target");
         _history = new(target, "target");
-        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 0 } }), serializer: _history.Serializer);
+        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 0 } }), serializer: _history.Serializer, eventTypes: _eventTypes);
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([EventStoreNamespaceName.Default]);
         _grainFactory.GetGrain<INamespaces>(Arg.Any<string>()).Returns(namespaces);

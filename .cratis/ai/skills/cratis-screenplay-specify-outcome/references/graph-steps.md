@@ -115,3 +115,34 @@ specification NotSeeingSomeoneElsesFeed
 ```
 
 `then denied` checks that the policy refuses the query, not that it returns no rows. Graph query parts take request arguments: a graph query cannot declare a caller-sourced `by` part (`PLAY1240`).
+
+### Policies that read recorded state
+
+The runner also decides a policy that `reads` a view. The state comes only from the events in the specification's `given` and `when append` steps, projected into the view. `given graph` seeds the graph and nothing else, so a query that returns rows often needs both. With this policy on `query RelatedArticles` and its `by slug String`:
+
+```play excerpt
+policy OwnsTheArticle
+  reads ArticleSummary as article by slug
+  require authenticated and article.author == $identity.id
+```
+
+```play excerpt
+specification TheAuthorSeesRelatedArticles
+  given caller
+    authenticated
+    id "alice"
+  given ArticlePublished
+    slug = "intro"
+    author = "alice"
+  given graph Topics
+    has node Article "intro"
+  then query RelatedArticles
+    arguments
+      slug = "intro"
+    result
+      slug = "intro"
+```
+
+- Pair it with the same specification for another caller and `then denied`. Keep the event in that denial: without an instance the policy denies everyone, so the specification would pass without testing the comparison.
+- `given readmodel` in a graph specification is `PLAY0268`. An older runner ignores the block without a diagnostic and always denies a state-reading policy, so its `then denied` proves nothing. If the caller who should be allowed is denied there too, update the tool.
+- A failure that says "authorization was not evaluated" means the state could not be built, for example because a reducer body did not run. It is neither an allow nor a denial.

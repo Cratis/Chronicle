@@ -31,4 +31,15 @@ public interface IEventGenerationRelease
     /// <param name="events">The events to deliver.</param>
     /// <returns>The selected and released events.</returns>
     Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events);
+
+    /// <summary>
+    /// Releases events for an observer outside the kernel, with readable placeholders for erased values.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="pins">The observer's generation pins.</param>
+    /// <param name="schemas">The subscribed schemas.</param>
+    /// <param name="events">The events to deliver.</param>
+    /// <returns>The selected and released events.</returns>
+    internal Task<AppendedEvent[]> ReleaseForExternalObserver(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, pins, schemas, events);
 }

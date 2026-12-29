@@ -25,7 +25,7 @@ public partial record RehearsalName(string Value) : ConceptAs<string>(Value)
     /// <summary>
     /// The pattern every rehearsal name must match.
     /// </summary>
-    public const string Pattern = "^[A-Za-z][A-Za-z0-9-]{0,31}$";
+    public const string Pattern = "^[A-Za-z][A-Za-z0-9-]{0,31}\\z";
 
     /// <summary>
     /// The names no rehearsal can have.

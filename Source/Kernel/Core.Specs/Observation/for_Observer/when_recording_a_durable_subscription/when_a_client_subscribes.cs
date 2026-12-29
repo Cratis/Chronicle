@@ -13,4 +13,5 @@ public class when_a_client_subscribes : given.a_client_observer
     [Fact] void should_record_the_connection_it_delivers_to() => Recorded.Targets.Single().ConnectionId.ShouldEqual(_client.ConnectionId.Value);
     [Fact] void should_record_the_silo_that_terminates_the_connection() => Recorded.Targets.Single().Silo.ShouldEqual(SiloAddress.Zero.ToParsableString());
     [Fact] void should_not_record_page_delivery_for_a_reactor_that_takes_single_batches() => Recorded.DeliversPages.ShouldBeFalse();
+    [Fact] void should_record_the_lifecycle_of_the_subscription() => Recorded.AlertLifecycleId.ShouldEqual(_stateStorage.State.AlertLifecycleId);
 }

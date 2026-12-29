@@ -23,6 +23,7 @@ message AddExternalServiceRequest {
    string Password = 18;
    map<string,string> Options = 19;
    string OAuthScope = 20;
+   ExternalServiceWrites Writes = 21;
 }
 message AddExternalServicesRequest {
    string EventStore = 1;
@@ -68,12 +69,39 @@ message ExternalServiceEndpoint {
    HttpEndpointConfiguration Http = 2;
    DatabaseEndpointConfiguration Database = 3;
    GrpcSchema Schema = 4;
+   ExternalServiceWrites Writes = 5;
 }
 enum ExternalServiceEndpointType {
    Http = 0;
    MsSql = 1;
    PostgreSql = 2;
    Grpc = 3;
+}
+message ExternalServiceOperation {
+   ExternalServiceOperationRole Role = 1;
+   string Method = 2;
+   string Route = 3;
+   map<string,string> Headers = 4;
+   ExternalServiceOperationBody Body = 5;
+   string KeyField = 6;
+   string BodyField = 7;
+   map<string,bool> HeaderValuesSet = 8;
+   map<string,string> BodyMap = 9;
+   repeated string BodyOmit = 10;
+   map<string,string> BodyValues = 11;
+   string ResponsePath = 12;
+   map<string,string> ResponseMatch = 13;
+}
+enum ExternalServiceOperationBody {
+   ReadModel = 0;
+   Empty = 1;
+   Patch = 2;
+   MergePatch = 3;
+}
+enum ExternalServiceOperationRole {
+   Upsert = 0;
+   Remove = 1;
+   Read = 2;
 }
 message ExternalServiceResponse {
    string Id = 1;
@@ -88,6 +116,10 @@ message ExternalServiceResponse {
    string Username = 10;
    map<string,string> Options = 11;
    map<string,bool> HeaderValuesSet = 12;
+}
+message ExternalServiceWrites {
+   bool AllowWrites = 1;
+   map<string,ExternalServiceOperation> Operations = 2;
 }
 message GetExternalServicesRequest {
    string EventStore = 1;

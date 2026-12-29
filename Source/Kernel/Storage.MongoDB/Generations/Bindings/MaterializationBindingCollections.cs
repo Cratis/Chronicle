@@ -28,7 +28,7 @@ internal static class MaterializationBindingCollections
     static readonly ListCollectionNamesOptions _catalogNames = new()
     {
         AuthorizedCollections = true,
-        Filter = new BsonDocument("name", new BsonDocument("$in", new BsonArray(_catalog)))
+        Filter = CollectionNameFilter.MatchingAny(_catalog)
     };
     static readonly ConditionalWeakTable<IMongoClient, ConcurrentDictionary<string, Lazy<Task>>> _ensured = new();
     static readonly Func<string, IMongoDatabase, Lazy<Task>> _newInitialization = static (_, database) => new(() => Create(database));

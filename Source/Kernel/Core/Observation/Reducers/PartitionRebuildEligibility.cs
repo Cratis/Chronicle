@@ -53,7 +53,7 @@ public record PartitionRebuildEligibility(ReducerDefinition Reducer, ISink? Sink
         // Replacing the whole read model would remove what the other observer wrote.
         if (await OtherBuilderOf(reducer.ReadModel, observerKey, eventStore) is { } other)
         {
-            return new(reducer, null, $"'{other}' builds the same read model");
+            return new(reducer, null, $"'{other}' builds the same read model. If '{other}' no longer exists in your code, remove that observer explicitly");
         }
 
         var readModel = await eventStore.ReadModels.Get(reducer.ReadModel);

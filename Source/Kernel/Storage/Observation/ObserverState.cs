@@ -2,6 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
@@ -116,6 +119,10 @@ public record ObserverState(
     /// <summary>
     /// Gets the source-owned lifecycle token, replaced on subscription but not activation.
     /// </summary>
+    /// <remarks>
+    /// Every accepted subscription has to replace it before it is installed. <see cref="DurableSubscription"/> is only resumed
+    /// from while it carries the same token, which is how a record that an older silo left behind is recognized.
+    /// </remarks>
     [Id(16)]
     public Guid AlertLifecycleId { get; init; }
 
@@ -160,6 +167,12 @@ public record ObserverState(
     /// </summary>
     [Id(30)]
     public WebhookRetirement? WebhookRetirement { get; init; }
+
+    /// <summary>
+    /// Gets the last identified full replay job whose completion was stored, or null if none was recorded.
+    /// </summary>
+    [Id(31)]
+    public JobId? LastConcludedReplayJob { get; init; }
 
     /// <summary>
     /// Gets the durable subscription (decision 0034), or null when the observer is not subscribed or has not recorded one.
@@ -227,4 +240,12 @@ public record ObserverState(
         get => HandledEventCountPerEventType;
         set => HandledEventCountPerEventType = value;
     }
+
+    /// <summary>
+    /// Gets the first event a live page has not settled yet, or null for none. It limits the next position that is stored and is never stored itself.
+    /// </summary>
+    [field: NonSerialized]
+    [IgnoreDataMember]
+    [JsonIgnore]
+    internal EventSequenceNumber? PageWriteLimit { get; init; }
 }

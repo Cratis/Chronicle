@@ -91,10 +91,10 @@ public async Task<Option<Order>> Find(OrderId orderId)
 }
 ```
 
-Read it with `TryGetValue`, or fold both cases with `Match`:
+Read it with `TryGetValue`, or fold both cases with `MatchCase`:
 
 ```csharp
-var label = (await orders.Find(orderId)).Match(_ => _.Number.ToString(), _ => "none");
+var label = (await orders.Find(orderId)).MatchCase(_ => _.Number.ToString(), _ => "none");
 ```
 
 ## Logging

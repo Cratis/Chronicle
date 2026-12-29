@@ -27,7 +27,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="changesetStorage"><see cref="IChangesetStorage"/> for storing changesets as they occur.</param>
 /// <param name="objectComparer"><see cref="IObjectComparer"/> for comparing objects.</param>
 /// <param name="steps">Collection of <see cref="ICanPerformProjectionPipelineStep"/> to perform.</param>
-/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle"/> calls across all pipeline instances that share the same projection identifier.</param>
+/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle(AppendedEvent)"/> calls across all pipeline instances that share the same projection identifier.</param>
 /// <param name="replayScopedCache">The <see cref="IReplayScopedCache"/> whose key-resolution caching is active only for the duration of a replay.</param>
 /// <param name="logger"><see cref="ILogger{T}"/> for logging.</param>
 /// <param name="ensureProvenance">Rechecks database eligibility before accessing the sink.</param>
@@ -53,7 +53,7 @@ public partial class ProjectionPipeline(
     const int MaxFencedAttempts = 8;
 
     /// <summary>
-    /// Serializes the read-modify-write cycle in <see cref="Handle"/>.
+    /// Serializes the read-modify-write cycle in <see cref="Handle(AppendedEvent)"/>.
     /// </summary>
     /// <remarks>
     /// The pipeline performs a read-modify-write cycle against the sink for each event:
@@ -221,36 +221,7 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
-    {
-        await EnsureProvenance();
-        Interlocked.Increment(ref _activity);
-
-        // A purely event-source-keyed projection resolves every event's key to its own event source id, so striping
-        // on the event source id is striping on the resolved key: same-key handling serializes, different-key
-        // handling runs in parallel. Any projection that can collapse partitions keeps the coarse lock.
-        using var handleScope = projection.IsEventSourceKeyed
-            ? await _handleLock.AcquireFor(@event.Context.EventSourceId)
-            : await _handleLock.AcquireCoarse();
-
-        logger.StartingPipeline(@event.Context.SequenceNumber);
-
-        // A write made with a revision check that finds the instance changed has written nothing: read it again and recompute.
-        var attempts = projection.SupportsFencedGlobalWrites ? MaxFencedAttempts : 1;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                var context = await PerformSteps(@event);
-                logger.CompletedAllSteps(@event.Context.SequenceNumber);
-                return context;
-            }
-            catch (SinkWriteConflictException) when (attempt < attempts)
-            {
-                await Task.Delay(Random.Shared.Next(1, 10 * attempt));
-            }
-        }
-    }
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, null, isReplayRetry: false);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
@@ -271,12 +242,75 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
+    /// <summary>Handles an event retried for a failed partition.</summary>
+    /// <param name="event">The event to handle.</param>
+    /// <param name="position">The position captured before the retry first delivered.</param>
+    /// <returns>The outcome of handling the event.</returns>
+    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event, EventSequenceNumber position) => Handle(@event, IsReplaying() || generation is not null ? null : position, isReplayRetry: false);
+
+    /// <summary>Handles a replay retry without changing the event seen by projection steps and sinks.</summary>
+    /// <param name="event">The event being retried.</param>
+    /// <returns>The handled event context.</returns>
+    /// <remarks>A replay retry rebuilds the read model like a replay, so it does not compare with a stored position.</remarks>
+    internal Task<ProjectionEventContext> HandleReplayRetry(AppendedEvent @event) => Handle(@event, null, isReplayRetry: true);
+
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry)
+    {
+        await EnsureProvenance();
+        Interlocked.Increment(ref _activity);
+
+        // A purely event-source-keyed projection resolves every event's key to its own event source id, so striping
+        // on the event source id is striping on the resolved key: same-key handling serializes, different-key
+        // handling runs in parallel. Any projection that can collapse partitions keeps the coarse lock.
+        using var handleScope = projection.IsEventSourceKeyed
+            ? await _handleLock.AcquireFor(@event.Context.EventSourceId)
+            : await _handleLock.AcquireCoarse();
+
+        logger.StartingPipeline(@event.Context.SequenceNumber);
+
+        // A write made with a revision check that finds the instance changed has written nothing: read it again and recompute.
+        var attempts = projection.SupportsFencedGlobalWrites ? MaxFencedAttempts : 1;
+        List<FailedPartition> earlierFailures = [];
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var context = await PerformSteps(@event, retryPosition, isReplayRetry);
+                foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
+
+                logger.CompletedAllSteps(@event.Context.SequenceNumber);
+                return context;
+            }
+            catch (Exception ex) when (attempt < attempts && ex is SinkWriteConflictException or ProjectionHandlingException { Cause: SinkWriteConflictException })
+            {
+                if (ex is ProjectionHandlingException handlingFailure)
+                {
+                    earlierFailures.AddRange(handlingFailure.FailedPartitions);
+                }
+
+                await Task.Delay(Random.Shared.Next(1, 10 * attempt));
+            }
+            catch (Exception ex) when (earlierFailures.Count > 0)
+            {
+                if (ex is ProjectionHandlingException handlingFailure)
+                {
+                    earlierFailures.AddRange(handlingFailure.FailedPartitions);
+                    throw new ProjectionHandlingException(handlingFailure.Cause, earlierFailures);
+                }
+
+                throw new ProjectionHandlingException(ex, earlierFailures);
+            }
+        }
+    }
+
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
+            RetryPosition = retryPosition,
+            IsReplayRetry = isReplayRetry,
         };
 
         foreach (var step in steps)
@@ -288,6 +322,14 @@ public partial class ProjectionPipeline(
             catch (Exception ex)
             {
                 logger.ErrorPerformingStep(ex, step.GetType(), @event.Context.SequenceNumber);
+
+                // The failing step shares this context's failure list even when it made a record copy.
+                var failedPartitions = context.FailedPartitions.ToArray();
+                if (failedPartitions.Length > 0)
+                {
+                    throw new ProjectionHandlingException(ex, failedPartitions);
+                }
+
                 throw;
             }
         }
