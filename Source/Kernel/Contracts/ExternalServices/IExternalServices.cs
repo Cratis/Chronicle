@@ -194,6 +194,12 @@ public class AddExternalServiceRequest
     /// </summary>
     [ProtoMember(20)]
     public string OAuthScope { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Writes.
+    /// </summary>
+    [ProtoMember(21)]
+    public global::Cratis.Chronicle.Contracts.ExternalServices.ExternalServiceWrites? Writes { get; set; }
 }
 
 /// <summary>

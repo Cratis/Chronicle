@@ -78,6 +78,16 @@ public record ExternalService(
     }
 
     /// <summary>
+    /// Gets a value indicating whether sinks may write to the service.
+    /// </summary>
+    public bool AllowWrites { get; init; }
+
+    /// <summary>
+    /// Gets the named write operations of the service.
+    /// </summary>
+    public IDictionary<string, Contracts.ExternalServices.ExternalServiceOperation> Operations { get; init; } = new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>();
+
+    /// <summary>
     /// Gets every external service registered with an event store.
     /// </summary>
     /// <param name="eventStore">The event store to get external services for.</param>

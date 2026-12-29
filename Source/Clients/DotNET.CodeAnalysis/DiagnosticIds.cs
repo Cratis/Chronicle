@@ -423,4 +423,9 @@ public static class DiagnosticIds
     /// An event type at generation 2 or higher is missing a migrator for one or more of its generation steps.
     /// </summary>
     public const string EventTypeGenerationMustHaveMigrator = "CHR0084";
+
+    /// <summary>
+    /// An external service sink is combined with the passive or the named sink attribute, which each decide where the read model is stored.
+    /// </summary>
+    public const string ExternalServiceSinkConflicts = "CHR0085";
 }

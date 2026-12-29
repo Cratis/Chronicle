@@ -41,6 +41,7 @@ public class a_service_that_can_add : an_event_store_subscriptions_service
             _storage,
             Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 0 } }),
             serializer: _committed.Serializer,
+            eventTypes: _eventTypes,
             logger: Logger,
             clusterReleases: ClusterReleases);
 

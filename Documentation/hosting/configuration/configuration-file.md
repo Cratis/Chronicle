@@ -20,7 +20,7 @@ HTTP capture sources. Both accept `validation`, `allowInsecureHttp`, `allowedHos
 
 For private-network approvals, additional modes, metadata protection, and migration guidance, see
 [Webhook target validation](../../webhooks/index.mdx#target-validation) and
-[HTTP capture destination policy](../../external-services/index.md#http-capture-destination-policy).
+[HTTP capture destination policy](../../external-services/index.mdx#http-capture-destination-policy).
 
 ## Example Configuration
 

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.Commands.ModelBound;
+using Cratis.Arc.Validation;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Contracts.ExternalServices;
 using Cratis.Chronicle.Contracts.Security;
@@ -66,22 +67,30 @@ public record AddExternalService(
     public string OAuthScope { get; init; } = string.Empty;
 
     /// <summary>
+    /// Gets how state is written to the service. Null means the service is read only.
+    /// </summary>
+    public Contracts.ExternalServices.ExternalServiceWrites? Writes { get; init; }
+
+    /// <summary>
     /// Handles the command by saving the assembled definition into the event store's external service storage.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
-    /// <returns>Awaitable task.</returns>
-    public Task Handle(IStorage storage) =>
-        storage.GetEventStore(EventStore).ExternalServices.SavePreservingOptions(
-            new Contracts.ExternalServices.ExternalServiceDefinition
-            {
-                Id = Id == Concepts.ExternalServices.ExternalServiceId.Unspecified ? Name : Id,
-                Name = Name,
-                Endpoint = Endpoint()
-            }.ToKernel());
+    /// <returns>A validation error if an operation header value must be supplied again; otherwise null.</returns>
+    public Task<ValidationResult?> Handle(IStorage storage)
+    {
+        var definition = new Contracts.ExternalServices.ExternalServiceDefinition
+        {
+            Id = Id == Concepts.ExternalServices.ExternalServiceId.Unspecified ? Name : Id,
+            Name = Name,
+            Endpoint = Endpoint()
+        };
+
+        return storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues([definition.ToKernel()], nameof(Writes));
+    }
 
     ExternalServiceEndpoint Endpoint() =>
         EndpointType is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc
-            ? new() { Type = EndpointType, Http = Http() }
+            ? new() { Type = EndpointType, Http = Http(), Writes = Writes }
             : new() { Type = EndpointType, Database = DatabaseEndpoint() };
 
     HttpEndpointConfiguration Http() =>

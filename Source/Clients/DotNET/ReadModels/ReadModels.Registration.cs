@@ -47,12 +47,7 @@ public partial class ReadModels
                 },
                 ContainerName = GetContainerNameFor(readModel.ReadModelType),
                 DisplayName = readModel.ReadModelType.Name,
-                Sink = new()
-                {
-                    ConfigurationId = Guid.Empty,
-                    TypeId = GetSinkTypeIdFor(readModel.ReadModelType),
-                    Name = GetSinkNameFor(readModel.ReadModelType)
-                },
+                Sink = CreateSinkFor(readModel.ReadModelType),
                 Schema = schemaGenerator.GenerateForReadModel(readModel.ReadModelType).ToJson(),
                 Indexes = GetIndexesForType(readModel.ReadModelType),
                 ObserverType = observerType,

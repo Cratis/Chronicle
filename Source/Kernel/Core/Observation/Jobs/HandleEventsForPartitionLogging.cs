@@ -82,4 +82,7 @@ internal static partial class HandleEventsForPartitionLogging
 
     [LoggerMessage(LogLevel.Warning, "The observer did not answer with its current subscription. Partition {Partition} is still delivered to the address the step already has")]
     internal static partial void KeepingAddressOfCollapsingProjection(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not build a projection to read the retry position; delivering without a known position ({ExceptionType})")]
+    internal static partial void RetryPositionProjectionUnavailable(this ILogger<HandleEventsForPartition> logger, string exceptionType);
 }

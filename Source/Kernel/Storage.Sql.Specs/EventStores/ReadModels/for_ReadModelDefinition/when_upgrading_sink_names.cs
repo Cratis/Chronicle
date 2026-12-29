@@ -21,6 +21,7 @@ public class when_upgrading_sink_names : Specification
     KernelDefinition _definition;
     KernelDefinition _roundTripped;
     KernelDefinition _legacy;
+    KernelDefinition _externalService;
 
     async Task Establish()
     {
@@ -46,11 +47,22 @@ public class when_upgrading_sink_names : Specification
     async Task Because()
     {
         await Apply(new v19_144_0());
+        await Apply(new v20_1_8());
         _context.ReadModels.Add(_definition.ToSql());
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
         _roundTripped = (await _context.ReadModels.SingleAsync(model => model.Id == _definition.Identifier)).ToKernel();
         _legacy = (await _context.ReadModels.SingleAsync(model => model.Id == "legacy")).ToKernel();
+
+        var external = _definition with
+        {
+            Identifier = "customers-model",
+            Sink = new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.ExternalService, ExternalService: new("CustomersApi", "Put", "Delete", "Get", ExternalServiceReplay.None))
+        };
+        _context.ReadModels.Add(external.ToSql());
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        _externalService = (await _context.ReadModels.SingleAsync(model => model.Id == "customers-model")).ToKernel();
     }
 
     async Task Apply(Migration migration)
@@ -73,5 +85,12 @@ public class when_upgrading_sink_names : Specification
 
     [Fact] void should_round_trip_the_sink_name() => _roundTripped.Sink.Name.ShouldEqual(new SinkName("reporting"));
     [Fact] void should_round_trip_the_sink_type() => _roundTripped.Sink.Type.ShouldEqual(WellKnownSinkTypes.SQL);
+    [Fact] void should_round_trip_the_external_service_sink_type() => _externalService.Sink.Type.ShouldEqual(WellKnownSinkTypes.ExternalService);
+    [Fact] void should_round_trip_the_external_service() => _externalService.Sink.ExternalService.Service.Value.ShouldEqual("CustomersApi");
+    [Fact] void should_round_trip_the_upsert_operation() => _externalService.Sink.ExternalService.Upsert.ShouldEqual("Put");
+    [Fact] void should_round_trip_the_remove_operation() => _externalService.Sink.ExternalService.Remove.ShouldEqual("Delete");
+    [Fact] void should_round_trip_the_read_operation() => _externalService.Sink.ExternalService.Read.ShouldEqual("Get");
+    [Fact] void should_round_trip_the_replay_setting() => _externalService.Sink.ExternalService.Replay.ShouldEqual(ExternalServiceReplay.None);
+    [Fact] void should_not_give_existing_rows_an_external_service() => _legacy.Sink.ExternalService.ShouldBeNull();
     [Fact] void should_give_existing_rows_the_default_sink() => _legacy.Sink.Name.IsDefault.ShouldBeTrue();
 }
