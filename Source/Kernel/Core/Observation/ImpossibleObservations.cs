@@ -39,15 +39,23 @@ internal static class ImpossibleObservations
     }
 
     /// <summary>
+    /// Checks whether this delivery retries a failed partition, even if its origin is catch-up or replay.
+    /// </summary>
+    /// <param name="context">The context of the delivery.</param>
+    /// <returns>Whether this is a failed partition retry.</returns>
+    internal static bool IsFailedPartitionRetry(this ObserverSubscriberContext context) =>
+        context.RetriesFailedPartition == true || context.Origin == ObservationOrigin.Retry;
+
+    /// <summary>
     /// Refuses an impossible observation, keeping a retry from clearing the failure on a false success.
     /// </summary>
     /// <param name="result">The impossible result the client reported.</param>
-    /// <param name="origin">The origin of the delivery.</param>
+    /// <param name="context">The context of the delivery.</param>
     /// <param name="first">The first event sent.</param>
     /// <param name="last">The last event sent.</param>
     /// <returns>The refused result, with no events handled.</returns>
-    internal static ObserverSubscriberResult Refused(this ObserverSubscriberResult result, ObservationOrigin origin, EventSequenceNumber first, EventSequenceNumber last) =>
-        origin == ObservationOrigin.Retry && result.State == ObserverSubscriberState.Ok
+    internal static ObserverSubscriberResult Refused(this ObserverSubscriberResult result, ObserverSubscriberContext context, EventSequenceNumber first, EventSequenceNumber last) =>
+        context.IsFailedPartitionRetry() && result.State == ObserverSubscriberState.Ok
             ? ObserverSubscriberResult.Failed(
                 EventSequenceNumber.Unavailable,
                 $"The subscriber reported an impossible position {result.LastSuccessfulObservation.Value}; the first event sent was {first.Value} and the last was {last.Value}.")

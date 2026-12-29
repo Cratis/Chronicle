@@ -134,7 +134,7 @@ public partial class ReducerObserverSubscriber(
         return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
     }
 
-    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events, ObservationOrigin origin)
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
         var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
         var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
@@ -145,7 +145,7 @@ public partial class ReducerObserverSubscriber(
             logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
         }
 
-        return result.Refused(origin, first, last);
+        return result.Refused(context, first, last);
     }
 
     /// <summary>
@@ -356,9 +356,9 @@ public partial class ReducerObserverSubscriber(
                     reducerSubscriberResultTCS);
 
                 var result = await deliveryWait.For(reducerSubscriberResultTCS.Task, result => result.ObserverResult, context);
-                var refused = RefuseImpossibleObservation(reduction.Key, result.ObserverResult, events, context.Origin);
+                var refused = RefuseImpossibleObservation(reduction.Key, result.ObserverResult, events, context);
                 completion.SetResult(AsHandledByThePipeline(refused, events));
-                return context.Origin == ObservationOrigin.Retry ? result with { ObserverResult = refused } : result;
+                return context.IsFailedPartitionRetry() ? result with { ObserverResult = refused } : result;
             }
             finally
             {
