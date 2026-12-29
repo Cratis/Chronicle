@@ -24,7 +24,7 @@ namespace Cratis.Chronicle.Observation;
 /// subscription. The observer re-routes through <see cref="Routing"/> when it does not, the same recovery the watchdog
 /// uses. An intact subscription is left alone, and an observer that is not settled in <see cref="Observing"/> -
 /// replaying, catching up, quarantined or between states - is not re-subscribed by this check. A failed partition
-/// is left to its own recovery, not allowed to stop live delivery for the healthy partitions.
+/// does not prevent repair unless a retry job still owns delivery.
 /// </para>
 /// </remarks>
 public partial class Observer

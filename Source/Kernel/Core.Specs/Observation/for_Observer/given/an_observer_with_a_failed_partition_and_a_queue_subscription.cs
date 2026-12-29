@@ -17,10 +17,10 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 public class an_observer_with_a_failed_partition_and_a_queue_subscription : an_observer_that_runs_its_catch_ups
 {
     protected static readonly EventSequenceNumber failed_at = 0UL;
-    protected static readonly EventSequenceNumber missed_healthy_event = 2UL;
-    protected static readonly EventSequenceNumber next_healthy_event = 4UL;
+    protected static readonly EventSequenceNumber next_healthy_event = 6UL;
 
     protected bool _queueHoldsSubscription = true;
+    protected virtual EventSequenceNumber MissedHealthyEvent => 1UL;
     protected FailedPartition Failure => _failedPartitionsStorage.State.Partitions.Single(_ => _.Partition == partition);
 
     async Task Establish()
@@ -44,11 +44,12 @@ public class an_observer_with_a_failed_partition_and_a_queue_subscription : an_o
 
         _events.Append(failed_at.Value, partition.ToString());
         await PartitionHasFailedAt(failed_at.Value);
-        _events.Append(1, partition.ToString());
-        _events.Append(missed_healthy_event.Value, other_partition.ToString());
+        _events.Append(2, partition.ToString());
+        _events.Append(3, partition.ToString());
+        _events.Append(MissedHealthyEvent.Value, other_partition.ToString());
     }
 
-    protected async Task StartAndLeaveRetryRunning()
+    protected void ListRetryAsRunningWhenStarted()
     {
         var job = JobId.New();
         _jobsManager.Configure().Start<IRetryFailedPartition, RetryFailedPartitionRequest>(Arg.Any<RetryFailedPartitionRequest>()).Returns(call =>
@@ -56,7 +57,6 @@ public class an_observer_with_a_failed_partition_and_a_queue_subscription : an_o
             HasOutstandingJobs(new JobState { Id = job, Status = JobStatus.Running, Request = call.Arg<RetryFailedPartitionRequest>() });
             return Result<JobId, StartJobError>.Success(job);
         });
-        await _observer.TryStartRecoverJobForFailedPartition(partition);
     }
 
     protected async Task RecoverAndDeliver(Func<Task> recover)
@@ -66,14 +66,14 @@ public class an_observer_with_a_failed_partition_and_a_queue_subscription : an_o
         await LetTheObserverSettle();
         if (!_queueHoldsSubscription) return;
 
-        var failed = _events.Append(3, partition.ToString());
+        var failed = _events.Append(5, partition.ToString());
         var healthy = _events.Append(next_healthy_event.Value, other_partition.ToString());
         await _observer.Handle(partition, [failed]);
         await _observer.Handle(other_partition, [healthy]);
     }
 
     protected void ShouldHaveDeliveredOnlyHealthyEvents() =>
-        _receivedByHealthyClient.SequenceEqual([missed_healthy_event, next_healthy_event]).ShouldBeTrue();
+        _receivedByHealthyClient.SequenceEqual([MissedHealthyEvent, next_healthy_event]).ShouldBeTrue();
 
     protected void ShouldHaveStartedOnlyTheOriginalRetry()
     {

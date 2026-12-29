@@ -137,10 +137,10 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     protected Task Resubscribe() =>
         _observer.Subscribe<IObserverSubscriber>(_definitionStorage.State.Type, [EventType.Unknown], SiloAddress.Zero);
 
-    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null, Func<Task>? afterLastLookup = null, JobStepResult? reportedResult = null)
+    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null, Func<Task>? afterLastLookup = null, JobStepResult? reportedResult = null, Key? key = null, Func<Task>? beforeReporting = null)
     {
         _jobsManager.ClearReceivedCalls();
-        await _observer.TryStartRecoverJobForFailedPartition(partition);
+        await _observer.TryStartRecoverJobForFailedPartition(key ?? partition);
         var request = StartedRequests<RetryFailedPartitionRequest>().Single();
         _retryStarts.Add(request.FromSequenceNumber);
         beforeReading?.Invoke();
@@ -155,6 +155,7 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
             },
             failureAfterReading,
             attempts);
+        if (beforeReporting is not null) await beforeReporting();
         var job = new a_retry_job_run();
         await job.InitializeAsync();
         await job.Complete(_observer, _events, request, step, afterLastLookup);
