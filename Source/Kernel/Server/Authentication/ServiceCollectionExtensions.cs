@@ -119,6 +119,10 @@ public static class ServiceCollectionExtensions
         var bearerScheme = chronicleOptions.Authentication.UseInternalAuthority ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme : JwtBearerDefaults.AuthenticationScheme;
         var authentication = chronicleOptions.Authentication;
 
+        // The internal authority registers its bearer handler only when the OAuth Authority feature is on. Without that
+        // handler no bearer credential is validated, so an Identity ticket is not considered either.
+        var hasBearerHandler = !authentication.UseInternalAuthority || chronicleOptions.Features.OAuthAuthority;
+
         // With a trusted proxy authenticating HTTP callers, the Workbench's own password sign-in is not offered.
         // The token endpoint stays: gRPC clients still exchange their client credentials there.
         if (authentication.Http.IsTrustedProxy)
@@ -142,7 +146,7 @@ public static class ServiceCollectionExtensions
                 var authorization = context.Request.Headers.Authorization.ToString();
                 if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                 {
-                    return IdentityBearerTicket.Applies(context, authorization, MultiScheme)
+                    return hasBearerHandler && IdentityBearerTicket.Applies(context, authorization, MultiScheme)
                         ? IdentityConstants.BearerScheme
                         : bearerScheme;
                 }
