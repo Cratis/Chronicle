@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Json;
 
 public partial class ExpandoObjectConverter
 {
-    void WriteObject(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema)
+    void WriteObject(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema, bool shortReadModelDates)
     {
         var expandoObjectAsDictionary = (IDictionary<string, object?>)expandoObject;
         var schemaProperties = schema.FlattenedProperties;
@@ -23,7 +23,7 @@ public partial class ExpandoObjectConverter
         {
             foreach (var (key, value) in expandoObjectAsDictionary)
             {
-                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value), writeNull: false);
+                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value), writeNull: false, shortReadModelDates ? schema.AdditionalPropertiesSchema : null);
             }
         }
         else
@@ -31,14 +31,14 @@ public partial class ExpandoObjectConverter
             foreach (var property in schemaProperties)
             {
                 var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
-                WriteSchemaProperty(writer, sourceValue, property, found);
+                WriteSchemaProperty(writer, sourceValue, property, found, shortReadModelDates);
             }
         }
 
         writer.WriteEndObject();
     }
 
-    void WriteSchemaProperty(Utf8JsonWriter writer, object? sourceValue, JsonSchemaProperty property, bool found)
+    void WriteSchemaProperty(Utf8JsonWriter writer, object? sourceValue, JsonSchemaProperty property, bool found, bool shortReadModelDates)
     {
         var name = property.Name;
 
@@ -46,24 +46,29 @@ public partial class ExpandoObjectConverter
         if (sourceValue is not null && IsStructured(sourceValue, property))
         {
             writer.WritePropertyName(name);
-            WriteStructured(writer, sourceValue, property);
+            WriteStructured(writer, sourceValue, property, shortReadModelDates);
         }
         else if (sourceValue is string text && _stringKinds.WritesStringsAsTheyAre(property))
         {
-            writer.WriteString(name, text);
+            writer.WriteString(name, shortReadModelDates ? ReadModelDateText.Shorten(text, property) ?? text : text);
         }
         else
         {
-            WriteProperty(writer, name, ConvertToJsonNodeOrDefault(sourceValue, property, found), ShouldKeepNull(property, found, sourceValue is null));
+            WriteProperty(
+                writer,
+                name,
+                ConvertToJsonNodeOrDefault(sourceValue, property, found),
+                ShouldKeepNull(property, found, sourceValue is null),
+                shortReadModelDates ? property : null);
         }
     }
 
-    void WriteProperty(Utf8JsonWriter writer, string name, JsonNode? node, bool writeNull)
+    void WriteProperty(Utf8JsonWriter writer, string name, JsonNode? node, bool writeNull, JsonSchema? readModelSchema)
     {
         if (node is not null)
         {
             writer.WritePropertyName(name);
-            node.WriteTo(writer, SerializerOptions);
+            WriteNode(writer, node, readModelSchema);
         }
         else if (writeNull)
         {
@@ -76,45 +81,91 @@ public partial class ExpandoObjectConverter
         !schema.IsDictionary &&
         (value is ExpandoObject || (schema.Type.HasFlag(JsonObjectType.Array) && value is IEnumerable));
 
-    void WriteStructured(Utf8JsonWriter writer, object value, JsonSchema schema)
+    void WriteStructured(Utf8JsonWriter writer, object value, JsonSchema schema, bool shortReadModelDates)
     {
         if (value is ExpandoObject expando)
         {
-            WriteObject(writer, expando, ConverterSchemas.ObjectSchemaOf(schema));
+            WriteObject(writer, expando, ConverterSchemas.ObjectSchemaOf(schema), shortReadModelDates);
             return;
         }
 
         writer.WriteStartArray();
         var itemSchema = schema.Item?.Reference ?? schema.Item;
+        var readModelItemSchema = shortReadModelDates ? ConverterSchemas.ResolveNullable(schema).ActualTypeSchema.Item : null;
         foreach (var item in (IEnumerable)value)
         {
-            WriteArrayItem(writer, item, itemSchema);
+            WriteArrayItem(writer, item, itemSchema, readModelItemSchema);
         }
 
         writer.WriteEndArray();
     }
 
-    void WriteArrayItem(Utf8JsonWriter writer, object? item, JsonSchema? itemSchema)
+    void WriteArrayItem(Utf8JsonWriter writer, object? item, JsonSchema? itemSchema, JsonSchema? readModelItemSchema)
     {
         if (item is not null && itemSchema is not null && IsStructured(item, itemSchema))
         {
-            WriteStructured(writer, item, itemSchema);
+            WriteStructured(writer, item, itemSchema, readModelItemSchema is not null);
         }
         else if (item is string text && itemSchema is not null && _stringKinds.WritesStringsAsTheyAre(itemSchema))
         {
-            writer.WriteStringValue(text);
+            writer.WriteStringValue(readModelItemSchema is not null ? ReadModelDateText.Shorten(text, readModelItemSchema) ?? text : text);
         }
         else
         {
             var node = itemSchema is not null ? ConvertToJsonNode(item, itemSchema) : UnknownValueConverter.ToJsonNode(item);
-            if (node is null)
-            {
-                writer.WriteNullValue();
-            }
-            else
-            {
+            WriteNode(writer, node, readModelItemSchema);
+        }
+    }
+
+    // Dictionaries and other values converted without walking the schema already have nodes. Write them
+    // directly, applying schema formats as we go rather than copying the tree to change a scalar.
+    void WriteNode(Utf8JsonWriter writer, JsonNode? node, JsonSchema? readModelSchema)
+    {
+        if (node is null)
+        {
+            writer.WriteNullValue();
+        }
+        else if (readModelSchema is null)
+        {
+            node.WriteTo(writer, SerializerOptions);
+        }
+        else
+        {
+            WriteReadModelNode(writer, node, readModelSchema);
+        }
+    }
+
+    void WriteReadModelNode(Utf8JsonWriter writer, JsonNode node, JsonSchema schema)
+    {
+        var actual = ConverterSchemas.ResolveNullable(schema).ActualTypeSchema;
+        switch (node)
+        {
+            case JsonValue value when ReadModelDateText.Shorten(value, schema) is { } text:
+                writer.WriteStringValue(text);
+                return;
+            case JsonObject document:
+                writer.WriteStartObject();
+                var properties = actual.GetFlattenedPropertiesByExactName();
+                foreach (var (name, value) in document)
+                {
+                    writer.WritePropertyName(name);
+                    WriteNode(writer, value, properties.TryGetValue(name, out var property) ? property : actual.AdditionalPropertiesSchema);
+                }
+
+                writer.WriteEndObject();
+                return;
+            case JsonArray array when actual.Item is { } item:
+                writer.WriteStartArray();
+                foreach (var value in array)
+                {
+                    WriteNode(writer, value, item);
+                }
+
+                writer.WriteEndArray();
+                return;
+            default:
                 node.WriteTo(writer, SerializerOptions);
-            }
+                return;
         }
     }
 }

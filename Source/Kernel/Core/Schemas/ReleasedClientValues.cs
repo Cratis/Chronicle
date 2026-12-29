@@ -3,7 +3,6 @@
 
 using System.Collections;
 using System.Dynamic;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -130,21 +129,13 @@ internal static class ReleasedClientValues
 
     static bool HasReadModelDates(JsonSchema schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> visited)
     {
-        if (ReadModelDateType(schema) is not null) return true;
+        if (ReadModelDateText.TargetType(schema) is not null) return true;
         var actual = ConverterSchemas.ResolveNullable(schema).ActualTypeSchema;
         return visited.Add(actual.DeclarationIdentity) &&
             ((actual.Item is { } item && HasReadModelDates(item, visited)) ||
              (actual.AdditionalPropertiesSchema is { } additional && HasReadModelDates(additional, visited)) ||
              actual.GetFlattenedProperties().Any(property => HasReadModelDates(property, visited)));
     }
-
-    static Type? ReadModelDateType(JsonSchema schema) =>
-        (schema.Format ?? ConverterSchemas.FormatOf(ConverterSchemas.ResolveNullable(schema)))?.TrimEnd('?') switch
-        {
-            "date" => typeof(DateOnly),
-            "time" => typeof(TimeOnly),
-            _ => null
-        };
 
     static JsonNode? FormatReadModelValue(JsonNode? value, JsonSchema schema)
     {
@@ -153,22 +144,9 @@ internal static class ReleasedClientValues
         {
             JsonObject json => NormalizeObject(json, actual, false, readModelDates: true),
             JsonArray array when actual.Item is { } item => NormalizeArray(array, item, false, readModelDates: true),
-            JsonValue scalar when ReadModelDateType(schema) is { } target => FormatReadModelDate(scalar, target),
+            JsonValue scalar when ReadModelDateText.Shorten(scalar, schema) is { } text => JsonValue.Create(text),
             _ => value
         };
-    }
-
-    static JsonValue FormatReadModelDate(JsonValue value, Type target)
-    {
-        var text = value.TryGetValue<string>(out var released) ? released : null;
-        if (text is null && value.TryGetValue<DateTime>(out var dateTime))
-        {
-            text = dateTime.ToString("O", CultureInfo.InvariantCulture);
-        }
-
-        return text is not null && SchemaScalarConverter.FromReleasedDateText(text, target) is { } typed
-            ? JsonValue.Create(JsonSerializer.SerializeToElement(typed))!
-            : value;
     }
 
     static object? NormalizeValue(object? value, JsonSchema schema, bool inherited, bool readModelDates = false)

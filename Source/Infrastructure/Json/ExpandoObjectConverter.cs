@@ -125,7 +125,17 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
     }
 
     /// <inheritdoc/>
-    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema) => WriteObject(writer, expandoObject, schema);
+    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema) => WriteJson(writer, expandoObject, schema, shortReadModelDates: false);
+
+    /// <summary>
+    /// Writes the same JSON as <see cref="ToJsonObject"/>, with optional short date and time text for client read models.
+    /// </summary>
+    /// <param name="writer">The writer to use.</param>
+    /// <param name="expandoObject">The object to write.</param>
+    /// <param name="schema">The schema describing the object.</param>
+    /// <param name="shortReadModelDates">Whether to shorten the released date and time text without changing other formats.</param>
+    public void WriteJson(Utf8JsonWriter writer, ExpandoObject expandoObject, JsonSchema schema, bool shortReadModelDates) =>
+        WriteObject(writer, expandoObject, schema, shortReadModelDates);
 
     /// <inheritdoc/>
     public ExpandoObject ToExpandoObject(ReadOnlyMemory<byte> utf8Json, JsonSchema schema)
