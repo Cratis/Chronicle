@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
@@ -77,6 +78,9 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
 
         if (SinkProvenanceExemptions.IsNonDatabase(definition.Sink.Type))
         {
+            // The external service is the storage, which the pipelines that write it, and registration, have to be admitted for.
+            // Public reads of it are refused where they are served (ReadModelPublicReadGuard), never here.
+            if (definition.Sink.Type == WellKnownSinkTypes.ExternalService) return;
             if (!SinkProvenanceExemptions.AllowsPublicReads(definition.Sink.Type)) throw Unavailable();
             return;
         }
