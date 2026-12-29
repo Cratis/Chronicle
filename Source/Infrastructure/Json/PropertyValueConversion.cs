@@ -43,8 +43,9 @@ internal static class PropertyValueConversion
         {
             if (type == typeof(decimal) && value is double or float)
             {
-                result = roundDecimal ? DecimalValues.ToDecimal(value) : value switch
+                result = value switch
                 {
+                    _ when roundDecimal => DecimalValues.ToDecimal(value),
                     double number => DecimalValues.FromDouble(number),
                     float number => DecimalValues.FromSingle(number),
                     _ => null
@@ -60,18 +61,32 @@ internal static class PropertyValueConversion
         }
     }
 
+    /// <summary>
+    /// Prepares a value for being written to a property with the given schema.
+    /// </summary>
+    /// <param name="schema">The schema of the property, if known.</param>
+    /// <param name="formats">The known type formats.</param>
+    /// <param name="value">The value to prepare.</param>
+    /// <returns>The value to write.</returns>
     internal static object? PrepareForWrite(JsonSchema? schema, ITypeFormats formats, object? value) =>
         PrepareForWrite(schema, formats, value, isDocumentMember: false);
 
+    /// <summary>
+    /// Prepares a value for being written to a property of the given type.
+    /// </summary>
+    /// <param name="targetType">The type of the property, if known.</param>
+    /// <param name="value">The value to prepare.</param>
+    /// <returns>The value to write, or null when text or a temporal value cannot be converted.</returns>
     internal static object? PrepareForWrite(Type? targetType, object? value)
     {
         if (targetType is null || value is null) return value;
 
         var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return (value is string && type != typeof(string)) ||
-            type == typeof(DateTime) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-                ? TryConvert(targetType, value, out var converted) ? converted : null
-                : value;
+        var mustConvert = (value is string && type != typeof(string)) ||
+            type == typeof(DateTime) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan);
+        if (!mustConvert) return value;
+
+        return TryConvert(targetType, value, out var converted) ? converted : null;
     }
 
     static object? PrepareForWrite(JsonSchema? schema, ITypeFormats formats, object? value, bool isDocumentMember)
@@ -101,8 +116,9 @@ internal static class PropertyValueConversion
         }
 
         var format = ConverterSchemas.FormatOf(schema);
-        var target = formats.IsKnown(format) ? formats.GetTypeForFormat(format) : ConverterSchemas.EffectiveType(schema) switch
+        var target = ConverterSchemas.EffectiveType(schema) switch
         {
+            _ when formats.IsKnown(format) => formats.GetTypeForFormat(format),
             JsonObjectType.Boolean => typeof(bool),
             JsonObjectType.Integer when ConverterSchemas.EnumerationOf(schema) is null => typeof(int),
             JsonObjectType.Number => typeof(double),
@@ -123,9 +139,12 @@ internal static class PropertyValueConversion
             return value;
         }
 
-        return target == typeof(Guid) || target == typeof(DateTime) || (value is string && PreservesLegacyScalarText(schema, target))
-            ? TryConvert(target, value, out var converted) ? converted : value
-            : PrepareForWrite(target, value);
+        if (target == typeof(Guid) || target == typeof(DateTime) || (value is string && PreservesLegacyScalarText(schema, target)))
+        {
+            return TryConvert(target, value, out var converted) ? converted : value;
+        }
+
+        return PrepareForWrite(target, value);
     }
 
     /// <summary>
@@ -143,13 +162,13 @@ internal static class PropertyValueConversion
         if (target == typeof(DateTime) && value is DateOnly day) return MidnightUtc(day);
         if (target != typeof(DateTime) && target != typeof(DateOnly) && target != typeof(TimeOnly)) return null;
 
-        var dateTime = value switch
+        DateTime? dateTime = value switch
         {
             DateTimeOffset timestamp => timestamp.UtcDateTime,
             DateTime timestamp when timestamp.Kind == DateTimeKind.Local => timestamp.ToUniversalTime(),
             DateTime timestamp => timestamp,
             string text => ReadTimestamp(text, target),
-            _ => (DateTime?)null
+            _ => null
         };
         if (dateTime is not { } instant) return null;
         if (target == typeof(DateOnly)) return DateOnly.FromDateTime(instant);
