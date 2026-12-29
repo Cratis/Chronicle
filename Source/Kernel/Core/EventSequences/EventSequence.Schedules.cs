@@ -111,6 +111,24 @@ public partial class EventSequence
     }
 
     /// <summary>
+    /// Logs without letting a failing logger escape, for work that follows a durable commit and must not throw.
+    /// </summary>
+    /// <param name="log">Writes the log message.</param>
+    static void LogWithoutThrowing(Action log)
+    {
+        try
+        {
+            log();
+        }
+#pragma warning disable RCS1075 // The events and schedules are durable, so a failing logger must not fault what follows the commit.
+        catch (Exception)
+        {
+            // There is nowhere left to report it.
+        }
+#pragma warning restore RCS1075
+    }
+
+    /// <summary>
     /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
     /// durable already; a failure here is retried briefly, then logged rather than failing an append that committed. It never throws,
     /// because nothing awaits it. The grain is resolved before the first await, so a retry still reaches it after this activation
@@ -141,24 +159,6 @@ public partial class EventSequence
         {
             LogWithoutThrowing(() => logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error));
         }
-    }
-
-    /// <summary>
-    /// Logs without letting a failing logger escape, for work that follows a durable commit and must not throw.
-    /// </summary>
-    /// <param name="log">Writes the log message.</param>
-    static void LogWithoutThrowing(Action log)
-    {
-        try
-        {
-            log();
-        }
-#pragma warning disable RCS1075 // The events and schedules are durable, so a failing logger must not fault what follows the commit.
-        catch (Exception)
-        {
-            // There is nowhere left to report it.
-        }
-#pragma warning restore RCS1075
     }
 
     /// <summary>
