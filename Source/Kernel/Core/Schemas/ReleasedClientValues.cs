@@ -33,10 +33,9 @@ internal static class ReleasedClientValues
     /// </summary>
     /// <param name="value">The read model JSON.</param>
     /// <param name="schema">The read model schema.</param>
-    /// <param name="nameComparison">How to match property names to the schema.</param>
     /// <returns>The formatted JSON, or the original instance when no values changed.</returns>
-    internal static JsonObject FormatReadModelDates(JsonObject value, JsonSchema schema, StringComparison nameComparison = StringComparison.Ordinal) =>
-        HasReadModelDates(schema) ? (JsonObject)FormatReadModelValue(value, schema, nameComparison)! : value;
+    internal static JsonObject FormatReadModelDates(JsonObject value, JsonSchema schema) =>
+        HasReadModelDates(schema) ? (JsonObject)FormatReadModelValue(value, schema)! : value;
 
     /// <summary>
     /// Checks whether a read model schema declares a date or time anywhere in its JSON structure.
@@ -144,21 +143,21 @@ internal static class ReleasedClientValues
              actual.GetFlattenedProperties().Any(property => HasReadModelDates(property, visited)));
     }
 
-    static JsonNode? FormatReadModelValue(JsonNode? value, JsonSchema schema, StringComparison nameComparison)
+    static JsonNode? FormatReadModelValue(JsonNode? value, JsonSchema schema)
     {
         var actual = ConverterSchemas.ResolveNullable(schema).ActualTypeSchema;
         return value switch
         {
-            JsonObject json => NormalizeObject(json, actual, false, dateNameComparison: nameComparison),
-            JsonArray array when actual.Item is { } item => NormalizeArray(array, item, false, dateNameComparison: nameComparison),
+            JsonObject json => NormalizeObject(json, actual, false, readModelDates: true),
+            JsonArray array when actual.Item is { } item => NormalizeArray(array, item, false, readModelDates: true),
             JsonValue scalar when ReadModelDateText.Shorten(scalar, schema) is { } text => JsonValue.Create(text),
             _ => value
         };
     }
 
-    static object? NormalizeValue(object? value, JsonSchema schema, bool inherited, StringComparison? dateNameComparison = null)
+    static object? NormalizeValue(object? value, JsonSchema schema, bool inherited, bool readModelDates = false)
     {
-        if (dateNameComparison is { } nameComparison) return FormatReadModelValue((JsonNode?)value, schema, nameComparison);
+        if (readModelDates) return FormatReadModelValue((JsonNode?)value, schema);
         if (value is null) return null;
         var actual = schema.ActualTypeSchema;
         var protectedValue = inherited || IsProtected(schema) || (!ReferenceEquals(schema, actual) && IsProtected(actual));
@@ -204,22 +203,16 @@ internal static class ReleasedClientValues
         return true;
     }
 
-    static JsonSchema? Member(JsonSchema schema, string name, StringComparison comparison = StringComparison.Ordinal)
-    {
-        if (schema.GetFlattenedPropertiesByExactName().TryGetValue(name, out var property)) return property;
-        if (comparison == StringComparison.Ordinal) return schema.AdditionalPropertiesSchema;
+    static JsonSchema? Member(JsonSchema schema, string name) =>
+        schema.GetFlattenedPropertiesByExactName().TryGetValue(name, out var property) ? property : schema.AdditionalPropertiesSchema;
 
-        return schema.GetFlattenedProperties().FirstOrDefault(member => string.Equals(member.Name, name, comparison))
-            ?? schema.AdditionalPropertiesSchema;
-    }
-
-    static JsonObject NormalizeObject(JsonObject value, JsonSchema schema, bool inherited, StringComparison? dateNameComparison = null)
+    static JsonObject NormalizeObject(JsonObject value, JsonSchema schema, bool inherited, bool readModelDates = false)
     {
         JsonObject? copy = null;
         foreach (var (name, child) in value)
         {
-            if (Member(schema, name, dateNameComparison ?? StringComparison.Ordinal) is not { } member) continue;
-            var updated = NormalizeValue(child, member, inherited, dateNameComparison);
+            if (Member(schema, name) is not { } member) continue;
+            var updated = NormalizeValue(child, member, inherited, readModelDates);
             if (ReferenceEquals(updated, child)) continue;
             copy ??= (JsonObject)value.DeepClone();
             copy[name] = AsNode(updated);
@@ -248,12 +241,12 @@ internal static class ReleasedClientValues
         return copy ?? value;
     }
 
-    static JsonArray NormalizeArray(JsonArray value, JsonSchema item, bool inherited, StringComparison? dateNameComparison = null)
+    static JsonArray NormalizeArray(JsonArray value, JsonSchema item, bool inherited, bool readModelDates = false)
     {
         JsonArray? copy = null;
         for (var index = 0; index < value.Count; index++)
         {
-            var updated = NormalizeValue(value[index], item, inherited, dateNameComparison);
+            var updated = NormalizeValue(value[index], item, inherited, readModelDates);
             if (ReferenceEquals(updated, value[index])) continue;
             copy ??= (JsonArray)value.DeepClone();
             copy[index] = AsNode(updated);

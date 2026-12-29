@@ -78,11 +78,7 @@ public class ExternalServiceSink(
     public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
         var state = await ReadBack(key);
-        if (state is null) return null;
-
-        var schema = definition.GetTargetSchema();
-        return expandoObjectConverter.ToExpandoObject(
-            ReleasedClientValues.FormatReadModelDates(state, schema, StringComparison.OrdinalIgnoreCase), schema);
+        return state is null ? null : expandoObjectConverter.ToExpandoObject(state, definition.GetTargetSchema());
     }
 
     /// <inheritdoc/>
