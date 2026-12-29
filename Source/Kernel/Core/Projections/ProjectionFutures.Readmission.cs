@@ -204,8 +204,8 @@ public partial class ProjectionFutures
                     _logger.RemovedRedactedFuture(future.Id, sequenceNumber);
                     return (null, true);
 
-                case InlineFutureOutcome.Erased:
-                    readmission.IsUncertain |= await persisted.StripAndPark(projectionId, future.Id, ParkReason.SubjectErased, _clock.GetUtcNow()) == 0;
+                case InlineFutureOutcome.Erased or InlineFutureOutcome.PossiblyRedacted:
+                    readmission.IsUncertain |= await persisted.StripAndPark(projectionId, future.Id, examination.Reason!, _clock.GetUtcNow()) == 0;
                     return (null, false);
 
                 case InlineFutureOutcome.Verified when ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>()):

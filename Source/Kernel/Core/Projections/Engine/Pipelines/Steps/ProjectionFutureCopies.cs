@@ -33,10 +33,16 @@ internal sealed class ProjectionFutureCopies(IEventSequenceStorage eventSequence
     /// <param name="redaction">The redaction to check.</param>
     /// <param name="eventType">The type the redacted event must have had.</param>
     /// <returns>True when the redacted event was of the type; otherwise false.</returns>
-    internal static bool IsRedactionOf(AppendedEvent redaction, EventTypeId eventType) =>
+    internal static bool IsRedactionOf(AppendedEvent redaction, EventTypeId eventType) => GetRedactedEventType(redaction) == eventType;
+
+    /// <summary>Gets the type of the event a redaction replaced.</summary>
+    /// <param name="redaction">The redaction to read.</param>
+    /// <returns>The type, or null when the redaction does not tell it.</returns>
+    internal static EventTypeId? GetRedactedEventType(AppendedEvent redaction) =>
         ((IDictionary<string, object?>)redaction.Content).TryGetValue(RedactionEventContent.OriginalEventTypeField, out var original) &&
-        original is string id &&
-        id == eventType.Value;
+        original is string { Length: > 0 } id
+            ? new EventTypeId(id)
+            : null;
 
     /// <summary>Checks whether the event of a copy was read, alone or together with others, or an attempt was made to read it, in this pass.</summary>
     /// <param name="future">The copy to check.</param>
