@@ -65,7 +65,11 @@ internal sealed class ProjectionFutureCopies(IEventSequenceStorage eventSequence
         return context.EventType.Id == copy.EventType.Id ? ProjectionFutureCopyOrigin.SameEvent : ProjectionFutureCopyOrigin.AnotherEvent;
     }
 
-    static bool IsRedactionOf(AppendedEvent redaction, EventTypeId eventType) =>
+    /// <summary>Checks whether a redaction replaced an event of a given type.</summary>
+    /// <param name="redaction">The redaction to check.</param>
+    /// <param name="eventType">The type the redacted event must have had.</param>
+    /// <returns>True when the redacted event was of the type; otherwise false.</returns>
+    internal static bool IsRedactionOf(AppendedEvent redaction, EventTypeId eventType) =>
         ((IDictionary<string, object?>)redaction.Content).TryGetValue(RedactionEventContent.OriginalEventTypeField, out var original) &&
         original is string id &&
         id == eventType.Value;
