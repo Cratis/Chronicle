@@ -35,9 +35,7 @@ public class and_a_date_is_replaced_with_unreadable_text(MongoDBFixture fixture)
             ReadModelObserverType.Projection,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
-            new Dictionary<ReadModelGeneration,
-            JsonSchema> { [ReadModelGeneration.First] 
-= schema },
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
         var sink = harness.CreateSink(model);
         var collection = new SinkCollections(model, harness.Database).GetCollection();

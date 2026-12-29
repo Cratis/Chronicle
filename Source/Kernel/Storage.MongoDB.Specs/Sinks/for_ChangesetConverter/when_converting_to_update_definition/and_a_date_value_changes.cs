@@ -35,9 +35,7 @@ public class and_a_date_value_changes : Specification
             ReadModelObserverType.Projection,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
-            new Dictionary<ReadModelGeneration,
-            JsonSchema> { [ReadModelGeneration.First] 
-= schema },
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
         var formats = new TypeFormats();
         var expandoConverter = new ExpandoObjectConverter(formats);

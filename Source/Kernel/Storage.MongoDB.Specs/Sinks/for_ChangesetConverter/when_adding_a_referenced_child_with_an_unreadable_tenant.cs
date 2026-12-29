@@ -45,9 +45,7 @@ public class when_adding_a_referenced_child_with_an_unreadable_tenant : Specific
             ReadModelObserverType.Projection,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
-            new Dictionary<ReadModelGeneration,
-            JsonSchema> { [ReadModelGeneration.First] 
-= schema },
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
         var formats = new TypeFormats();
         var expando = new ExpandoObjectConverter(formats);
