@@ -16,6 +16,9 @@ internal static partial class FederationPeerEnrollmentLogging
     [LoggerMessage(LogLevel.Information, "Renewed the certificate of {Identity} as {Serial}, expiring {NotAfter}")]
     internal static partial void Renewed(this ILogger<FederationPeerEnrollment> logger, string identity, string serial, DateTimeOffset notAfter);
 
+    [LoggerMessage(LogLevel.Warning, "Replaced the installed certificate {Serial} of enrollment {PreviousEnrollmentId}, which could not be unwrapped with the key-encryption key, by enrolling with enrollment {EnrollmentId}. Every server needs the same key-encryption key")]
+    internal static partial void ReplacedUnreadableIdentity(this ILogger<FederationPeerEnrollment> logger, string serial, string? previousEnrollmentId, string enrollmentId);
+
     [LoggerMessage(LogLevel.Warning, "The authority refused enrollment {EnrollmentId}")]
     internal static partial void EnrollmentWasRefused(this ILogger<FederationPeerEnrollment> logger, string enrollmentId);
 

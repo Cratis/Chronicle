@@ -72,9 +72,9 @@ internal sealed class FederationEnrollmentWorker(
             await RedeemConfiguredCode(cancellationToken);
             await enrollment.RenewIfDue(cancellationToken);
         }
-        catch (InvalidFederationEnrollment ex)
+        catch (Exception ex) when (ex is InvalidFederationEnrollment or FederationIdentityUnreadable)
         {
-            // The authority refused or the code is bad: retrying every few seconds would only hammer it, so wait a full interval.
+            // The authority refused, the code is bad or the installed identity cannot be unwrapped: retrying every few seconds helps none of them, so wait a full interval.
             logger.EnrollmentNotReady(ex.GetType().Name, ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -89,7 +89,7 @@ internal sealed class FederationEnrollmentWorker(
     async Task RedeemConfiguredCode(CancellationToken cancellationToken)
     {
         var path = options.Value.Federation.Enrollment.CodePath;
-        if (string.IsNullOrEmpty(path) || !File.Exists(path) || await identities.Get() is not null)
+        if (string.IsNullOrEmpty(path) || !File.Exists(path) || await HoldsReadableIdentity())
         {
             return;
         }
@@ -99,6 +99,19 @@ internal sealed class FederationEnrollmentWorker(
         {
             await enrollment.Redeem(code, cancellationToken);
             RemoveRedeemedCode(path);
+        }
+    }
+
+    async Task<bool> HoldsReadableIdentity()
+    {
+        try
+        {
+            return await identities.Get() is not null;
+        }
+        catch (FederationIdentityUnreadable)
+        {
+            // Redeeming decides whether the configured code may replace it: the code it was enrolled with, left behind in the file, never does.
+            return false;
         }
     }
 

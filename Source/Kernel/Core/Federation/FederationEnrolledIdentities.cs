@@ -51,12 +51,18 @@ public sealed partial class FederationEnrolledIdentities(
                 return _cached;
             }
 
-            var pkcs8 = await protection.Unprotect(Convert.FromBase64String(installed.ProtectedPrivateKey), Purpose, installed.Identity, installed.Serial);
+            ECDsa key;
+            try
+            {
 #pragma warning disable CA2000 // The key is owned by the certificate it is attached to, which outlives this call.
-            var key = ECDsa.Create();
+                key = await Unwrap(installed.ProtectedPrivateKey, Purpose, installed.Identity, installed.Serial);
 #pragma warning restore CA2000
-            key.ImportPkcs8PrivateKey(pkcs8, out _);
-            CryptographicOperations.ZeroMemory(pkcs8);
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                // A key-encryption key that is unavailable is let through as it is: that can pass, and never means the identity is lost.
+                throw new FederationIdentityUnreadable(installed.Serial, installed.EnrollmentId);
+            }
 
             using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(installed.Certificate));
             _cached = new(
@@ -121,6 +127,31 @@ public sealed partial class FederationEnrolledIdentities(
     }
 
     /// <inheritdoc/>
+    public async Task DiscardUnusablePendingKey(string reason, string? identitySerial)
+    {
+        var pending = await registry.GetPendingKey();
+        if (pending is null || pending.IdentitySerial != identitySerial)
+        {
+            return;
+        }
+
+        if (pending.Reason == reason)
+        {
+            try
+            {
+                using var key = await UnwrapPending(pending);
+                return;
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                PendingKeyDiscarded(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
+            }
+        }
+
+        await ClearPendingKey(pending.StagingId);
+    }
+
+    /// <inheritdoc/>
     public Task ClearPendingKey(string stagingId) => registry.Append(PendingSlot, new FederationPendingKeyCleared(stagingId));
 
     /// <inheritdoc/>
@@ -157,6 +188,9 @@ public sealed partial class FederationEnrolledIdentities(
     [LoggerMessage(LogLevel.Warning, "Deferring the federation attempt because the pending key is for a different operation")]
     static partial void PendingKeyForDifferentOperation(ILogger logger);
 
+    [LoggerMessage(LogLevel.Warning, "Discarding a pending federation key that cannot be unwrapped, because the identity it was staged for cannot be unwrapped either")]
+    static partial void PendingKeyDiscarded(ILogger logger);
+
     async Task<(ECDsa Key, string StagingId)> ReadPendingKey(FederationPendingKeyStaged pending, string reason)
     {
         if (pending.Reason != reason)
@@ -167,31 +201,38 @@ public sealed partial class FederationEnrolledIdentities(
 
         try
         {
-            var pkcs8 = await protection.Unprotect(
-                Convert.FromBase64String(pending.ProtectedPrivateKey), $"{PendingPurpose}:{pending.Reason}", pending.StagingId, pending.IdentitySerial ?? string.Empty);
-            try
-            {
-                var key = ECDsa.Create();
-                try
-                {
-                    key.ImportPkcs8PrivateKey(pkcs8, out _);
-                    return (key, pending.StagingId);
-                }
-                catch
-                {
-                    key.Dispose();
-                    throw;
-                }
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(pkcs8);
-            }
+            return (await UnwrapPending(pending), pending.StagingId);
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or FederationKeyEncryptionKeyUnavailable)
         {
             PendingKeyUnwrapFailed(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
             throw new InvalidFederationEnrollment(PendingKeyUnavailable);
+        }
+    }
+
+    Task<ECDsa> UnwrapPending(FederationPendingKeyStaged pending) =>
+        Unwrap(pending.ProtectedPrivateKey, $"{PendingPurpose}:{pending.Reason}", pending.StagingId, pending.IdentitySerial ?? string.Empty);
+
+    async Task<ECDsa> Unwrap(string protectedPrivateKey, string purpose, string identity, string serial)
+    {
+        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(protectedPrivateKey), purpose, identity, serial);
+        try
+        {
+            var key = ECDsa.Create();
+            try
+            {
+                key.ImportPkcs8PrivateKey(pkcs8, out _);
+                return key;
+            }
+            catch
+            {
+                key.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs8);
         }
     }
 }

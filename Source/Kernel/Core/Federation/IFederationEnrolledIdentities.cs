@@ -16,6 +16,8 @@ public interface IFederationEnrolledIdentities
     /// Get the identity this kernel holds.
     /// </summary>
     /// <returns>The identity, or null when this kernel is not enrolled.</returns>
+    /// <exception cref="FederationIdentityUnreadable">An identity is installed, but its private key cannot be unwrapped with the key-encryption key.</exception>
+    /// <exception cref="FederationKeyEncryptionKeyUnavailable">There is no key-encryption key to unwrap the private key with.</exception>
     Task<FederationEnrolledIdentity?> Get();
 
     /// <summary>
@@ -38,6 +40,16 @@ public interface IFederationEnrolledIdentities
     /// <returns>The winning key and staging id, or null if there is no winner. The caller owns the key.</returns>
     /// <exception cref="InvalidFederationEnrollment">The winning staging cannot be read or is for another operation.</exception>
     Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial);
+
+    /// <summary>
+    /// Clear the pending key pair of an installed identity that cannot be unwrapped, unless it can still be used for the operation. Without this, a key staged
+    /// before the key-encryption key was lost would hold back a new enrollment until it is outdated.
+    /// </summary>
+    /// <param name="reason">What the key is needed for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
+    /// <param name="identitySerial">The installed identity revision that cannot be unwrapped.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="FederationKeyEncryptionKeyUnavailable">There is no key-encryption key to unwrap the pending key with.</exception>
+    Task DiscardUnusablePendingKey(string reason, string? identitySerial);
 
     /// <summary>
     /// Stop reusing the pending key pair if its staging id still matches.
