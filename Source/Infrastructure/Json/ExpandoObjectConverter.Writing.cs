@@ -117,8 +117,12 @@ public partial class ExpandoObjectConverter
         }
     }
 
-    // Dictionaries and other values converted without walking the schema already have nodes. Write them
-    // directly, applying schema formats as we go rather than copying the tree to change a scalar.
+    /// <summary>
+    /// Writes an already converted node, applying any read model formats without copying the tree.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="node">The converted node.</param>
+    /// <param name="readModelSchema">The schema for formatting, or null to write the node unchanged.</param>
     void WriteNode(Utf8JsonWriter writer, JsonNode? node, JsonSchema? readModelSchema)
     {
         if (node is null)
