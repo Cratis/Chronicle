@@ -37,10 +37,11 @@ public class and_a_partition_is_deferred_while_the_queue_is_asked_for_the_subscr
     async Task Because()
     {
         await RecoverAndDeliver(_observer.RunWatchdogAsync);
-        _startedRetryDuringRepair = StartedRequests<RetryFailedPartitionRequest>().Any();
+        _startedRetryDuringRepair = StartedRequests<RetryFailedPartitionRequest>().Length > 0;
         _deliveredDuringRepair = [.. _receivedByHealthyClient];
         var deferred = _failedPartitionsStorage.State.Partitions.Single(_ => _.Partition == _deferredPartition);
         _deferralAfterRepair = deferred.Deferral;
+
         // Move the saved deadline into the past rather than waiting for the circuit to reopen.
         deferred.Deferral = _deferral with { Until = DateTimeOffset.UtcNow.AddMinutes(-1) };
         await Retry(key: _deferredPartition);

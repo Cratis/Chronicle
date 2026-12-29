@@ -21,7 +21,7 @@ public class and_the_queue_is_lost_during_backoff_with_a_failed_partition : an_o
     {
         await _observer.VerifyLiveSubscriptionAfterDeparture();
         _subscribedDuringBackoff = _queueHoldsSubscription;
-        _catchUpsDuringBackoff = StartedRequests<CatchUpObserverRequest>().Count();
+        _catchUpsDuringBackoff = StartedRequests<CatchUpObserverRequest>().Length;
 
         _observer.CatchUpBackoffUntil = DateTimeOffset.UtcNow.AddSeconds(-1);
         await RecoverAndDeliver(_observer.RunWatchdogAsync);
