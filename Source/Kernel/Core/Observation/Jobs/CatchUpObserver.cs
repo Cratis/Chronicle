@@ -31,7 +31,14 @@ public class CatchUpObserver(
     ILogger<CatchUpObserver> logger,
     IObserverJobGauges? jobGauges = null) : Job<CatchUpObserverRequest, JobStateWithLastHandledEvent>, ICatchUpObserver
 {
+    const int MaxIncompletePartitions = 10_000;
     readonly ObserverJobGaugeReporter _gauge = new(jobGauges, ObserverJobGaugeType.CatchUp);
+    readonly Dictionary<JobStepId, EventSequenceNumber> _incompleteStepProgress = [];
+
+    /// <inheritdoc/>
+    // Retention can still remove a job created more than seven days ago. If that happens before the observer has read the list, the
+    // observer keeps its cursor, and events of the listed partitions that lie before it are not read again.
+    protected override bool KeepAfterCompleted => State.IncompletePartitions is { Count: > 0 } || State.IncompletePartitionsOverflowed;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -64,6 +71,7 @@ public class CatchUpObserver(
     /// </remarks>
     protected override async Task OnBeforeResumingJobSteps()
     {
+        _incompleteStepProgress.Clear();
         var jobSteps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
         await RegisterScope(await CatchUpDeliveryScope.Read(jobSteps, JobId));
         await catchupServiceClient.ResumeCatchupFor(State.ObserverDetails);
@@ -88,6 +96,16 @@ public class CatchUpObserver(
         // observer is not moved past events whose writes may have been lost. It stays catching up, and the
         // observer's watchdog starts a new catch-up once it sees no live catch-up job.
         await catchupServiceClient.EndCatchupFor(State.ObserverDetails);
+        if (!AllStepsCompletedSuccessfully)
+        {
+            await StoreIncompletePartitions();
+        }
+        else if (!State.LastScannedEventSequenceNumber.IsActualValue)
+        {
+            State.IncompletePartitions = [];
+            State.IncompletePartitionsOverflowed = false;
+            await WriteIncompletePartitions();
+        }
 
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
 
@@ -99,7 +117,7 @@ public class CatchUpObserver(
         // handle; a step that stopped early can leave events behind the furthest point another step reached.
         _ = observer.CaughtUp(
             JobId,
-            State.LastHandledEventSequenceNumber,
+            State.IncompletePartitionsOverflowed ? EventSequenceNumber.Unavailable : State.LastHandledEventSequenceNumber,
             AllStepsCompletedSuccessfully ? State.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable);
 
         if (!AllStepsCompletedSuccessfully)
@@ -128,6 +146,14 @@ public class CatchUpObserver(
     {
         await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger);
         State.HandleResult(result, jsonSerializerOptions);
+        if (result.TryGetError(out _) && HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions) is { } progress)
+        {
+            _incompleteStepProgress[jobStepId] = progress.LastHandledEventSequenceNumber;
+        }
+        else
+        {
+            _incompleteStepProgress.Remove(jobStepId);
+        }
         _gauge.Update(State.Progress);
     }
 
@@ -171,11 +197,17 @@ public class CatchUpObserver(
         if (walkingEveryPartition)
         {
             await RegisterScope(new([], true), preparingSteps: true);
-            return CreateStepsFor(request, [], true);
+            return CreateStepsFor(request, [], true, EventSequenceNumber.Max);
         }
 
+        // The steps finish at different times, and the furthest position any of them reached moves the observer. They all end at the
+        // same event, read before the event sources are listed, so that position never passes an event no step read (#7339).
+        var end = await storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
         var (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope) = await KeysToCatchUp(observer, request);
-        var steps = CreateStepsFor(request, keysToCatchUp, false);
+
+        // A step may not end before it starts. Events appended after the end are left to the next catch-up.
+        if (!end.IsActualValue || end < request.FromEventSequenceNumber) keysToCatchUp = [];
+        var steps = CreateStepsFor(request, keysToCatchUp, false, end);
         if (steps.Count == 0)
         {
             // The job logs its own "no job steps to start" with no observer in its scope, so say which observer it was.
@@ -195,6 +227,35 @@ public class CatchUpObserver(
 
         await RegisterScope(new(keysToCatchUp, false), preparingSteps: true);
         return steps;
+    }
+
+    async Task StoreIncompletePartitions()
+    {
+        var steps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
+        var partitions = await IncompletePartitionSteps.List(steps, JobId);
+
+        State.IncompletePartitionsOverflowed = partitions.Count > MaxIncompletePartitions;
+        if (State.IncompletePartitionsOverflowed)
+        {
+            logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Count);
+            State.IncompletePartitions = null;
+        }
+        else
+        {
+            var incomplete = new List<IncompletePartition>(partitions.Count);
+            foreach (var step in partitions)
+            {
+                incomplete.Add(await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress));
+            }
+            State.IncompletePartitions = incomplete;
+        }
+
+        await WriteIncompletePartitions();
+    }
+
+    async Task WriteIncompletePartitions()
+    {
+        if ((await WriteState()).TryGetException(out var exception)) throw exception;
     }
 
     async Task RegisterScope(CatchUpDeliveryScope scope, bool preparingSteps = false)
@@ -249,7 +310,7 @@ public class CatchUpObserver(
         return (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope);
     }
 
-    ImmutableList<JobStepDetails> CreateStepsFor(CatchUpObserverRequest request, IEnumerable<Key> keys, bool catchesUpInOneSweep)
+    ImmutableList<JobStepDetails> CreateStepsFor(CatchUpObserverRequest request, IEnumerable<Key> keys, bool catchesUpInOneSweep, EventSequenceNumber partitionEnd)
     {
         // An observer that takes pages spanning partitions is caught up in one walk, like a projection, so its pages are filled.
         // So is one served by a single activation for the whole observer: a step for each of its event sources would do the same work
@@ -280,7 +341,7 @@ public class CatchUpObserver(
                     request.ObserverType,
                     key,
                     request.FromEventSequenceNumber,
-                    EventSequenceNumber.Max,
+                    partitionEnd,
                     EventObservationState.None,
                     request.EventTypes)
                 {

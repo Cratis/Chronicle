@@ -1,5 +1,5 @@
 <!-- cratis-ai-managed: skills/cratis-platform-start-application/references/csharp-topology.md -->
-# Local topology of an application in C#
+# Local topology of a C# application
 
 
 ## Aspire
@@ -64,10 +64,9 @@ others under the repository root, and move the shared settings to that root. The
 compiles every `.cs` file below its own folder, so a project placed inside it is compiled twice; if it
 must stay nested, exclude its folder with `DefaultItemExcludes` in the outer `.csproj`.
 
-- **One place for package versions.** Add a `Directory.Packages.props` at the root with
-  `ManagePackageVersionsCentrally` and `CentralPackageTransitivePinningEnabled` set to `true`, move
-  the versions `cratis new` wrote into the `.csproj` to `PackageVersion` items there, and leave the
-  `PackageReference` items without a version. Every project then builds against the same version of
+- **One place for package versions.** Move the scaffold's `Directory.Packages.props` from the
+  project folder to the root, replace its major ranges (`25.*`) with concrete versions, and remove
+  `CentralPackageFloatingVersionsEnabled`. Every project then builds against the same version of
   each listed package. Transitive pinning applies only to packages that have a `PackageVersion`
   entry, so add one for every Cratis package that arrives transitively and must stay aligned
   (`Cratis.Arc`, `Cratis.Chronicle`, `Cratis.Fundamentals`), not only for the ones referenced directly.

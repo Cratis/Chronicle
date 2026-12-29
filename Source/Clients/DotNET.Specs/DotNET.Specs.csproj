@@ -5,6 +5,8 @@
         <IsTestProject>true</IsTestProject>
         <IsPackable>false</IsPackable>
         <NoWarn>$(NoWarn);MA0182;CHRX0001</NoWarn>
+        <!-- Read by the local quality gates, which leave container-based specs to CI. Only the specs on DnsServerFixture need Docker. -->
+        <CratisContainerSpecs>false</CratisContainerSpecs>
     </PropertyGroup>
 
     <ItemGroup>

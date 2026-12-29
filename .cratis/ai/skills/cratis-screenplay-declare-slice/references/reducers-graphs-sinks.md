@@ -62,6 +62,7 @@ projection AssignmentsProjection => graph Assignments
 ```
 
 - A node handler needs `key`; an edge handler needs `source` and `target`. Add `identified by <expr>` when two nodes may have several edges of the same type.
+- A node key, edge source, target or identity, or property mapping of the wrong type is refused (`PLAY0273`), although older compilers accept it. Map a property of the right type or change the declared type. The rule includes a property filled only because the event has one with the same name: a read model skips such a mismatch, a graph refuses it.
 - `every` applies common mappings on each `from` in the same node block.
 - `remove with` removes a node by `key` or an edge by `source`, `target` and `identified by` if declared. Add `detach` to node removal to delete incident edges; without it they can dangle (`PLAY0870`). Do not use `detach` on edge removal.
 - Put `foreach <collection>` after the event on `from` or `remove with` to run once for each item of a top-level list of composites. `<collection>.<property>` reads the current item; other expressions read the event. An absent or empty list does nothing.

@@ -24,5 +24,5 @@ public class and_webhook_system_events_have_default_visibility : given.a_pull_se
 
     [Fact] void should_withhold_system_events_from_the_public_outbox() => _batch.Events.ShouldBeEmpty();
     [Fact] void should_not_emit_any_content_variants() => header_events.ContainsSentinel(JsonSerializer.Serialize(_batch)).ShouldBeFalse();
-    [Fact] void should_not_serialize_event_content() => _converter.DidNotReceive().ToJsonObject(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<Schemas.JsonSchema>());
+    [Fact] void should_not_serialize_event_content() => _converter.DidNotReceive().ToJsonObjectWithEnumerationValues(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<Schemas.JsonSchema>());
 }

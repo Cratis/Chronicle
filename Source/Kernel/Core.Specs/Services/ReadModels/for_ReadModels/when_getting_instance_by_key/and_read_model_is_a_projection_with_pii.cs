@@ -23,13 +23,9 @@ public class and_read_model_is_a_projection_with_pii : given.all_dependencies
 
     void Establish()
     {
-        _schema = new JsonSchema
-        {
-            ExtensionData = new Dictionary<string, object?>
-            {
-                { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
-            }
-        };
+        _schema = JsonSchema.FromJson("""
+            {"type":"object","properties":{"id":{"type":"string","format":"guid","compliance":[{"metadataType":"PII","details":""}]}}}
+            """);
 
         _readModelDefinition = _readModelDefinition with
         {
@@ -49,6 +45,7 @@ public class and_read_model_is_a_projection_with_pii : given.all_dependencies
         // The compliance helper decrypts the stored read model.
         var decrypted = new ExpandoObject();
         ((IDictionary<string, object?>)decrypted)["name"] = "decrypted-value";
+        ((IDictionary<string, object?>)decrypted)["id"] = string.Empty;
         _complianceHelper.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(decrypted);
 
@@ -74,6 +71,7 @@ public class and_read_model_is_a_projection_with_pii : given.all_dependencies
         ReadModelKey = Subject
     });
 
+    [Fact] void should_return_a_readable_erased_id() => JsonSerializer.Deserialize<JsonElement>(_result.ReadModel).GetProperty("id").GetGuid().ShouldEqual(Guid.Empty);
     [Fact] void should_read_the_primary() => _sink.Received(1).FindInPrimaryOrDefault(Arg.Any<Key>());
     [Fact] void should_not_read_projection_state() => _sink.DidNotReceive().FindOrDefault(Arg.Any<Key>());
     [Fact] void should_release_compliance_metadata() => _complianceHelper.Received(1).Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>());

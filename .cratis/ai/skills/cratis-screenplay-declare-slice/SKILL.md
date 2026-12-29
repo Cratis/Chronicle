@@ -127,7 +127,7 @@ Run `screenplay format <folder>` instead of aligning columns by hand; it only ch
 
 See [concepts and generated values](references/concepts-and-generated-values.md) for value rules, generators and compliance.
 
-- `concept <Name> : <Bool|Date|DateTime|Decimal|Int|String|Uuid>`: a named value; default for every identity and meaningful value.
+- `concept <Name> : <Bool|Date|DateTime|Decimal|Int|String|Time|Uuid>`: the default for every identity and meaningful value.
 - `concept <Name> : Enum` with `<member> = <number>` lines: a closed set.
 - `validate` on a concept: rules wherever the value appears, query parameters included.
 - `validate checksum luhn|mod11|mod97`: a check digit.
@@ -151,7 +151,7 @@ See [commands](references/commands.md) for details on inputs, reads, validation,
 - Rule operators: `not empty`, `min`, `max`, comparisons (`==`, `!=`, `>`, `>=`, `<`, `<=`), `length ==`, `decimals <=`, `all >`/`all >=`, text tests (`[not] contains`, `starts with`, `ends with`), `matches email|"<regex>"`; `rule <Name>` with a body for what only code can state (a bare one is authoring-only), or a `file`/fenced block under `validate`. `require` may add and subtract `Int`/`Decimal` terms on the left. Types, clock operands and operator precedence: see commands.
 - `authorize <policy expression>`: who may call; enclosing module and feature gates also apply.
 - `produces <Event>` with `for <property>`, `tag <value>` and `<property> = <source>` lines: records a fact. Default.
-- `produces when <condition>` with the event name and its block beneath: only when the condition holds; each evaluated independently. The condition uses command properties, literals, enum members and clock operands, never read paths.
+- `produces when <condition>` with the event name and its block beneath: only when it holds; evaluated independently. Operands: command properties (optional: only `== null`/`!= null`), literals, enum members, clock operands; no read paths.
 - `produces event <Name>` with `<name> <Type> = <source>`: single-producer inline event. Allows a rename-only `id`; extract for `generation` or `public`.
 - `produces operation <Name>`: declared external work (automation).
 - `returns <property>` or a `returns` block of `<name> = <source>`: the response.
@@ -187,10 +187,10 @@ Read [projections](references/projections.md) for mapping rules (`every`/`all`, 
 - `passive`: replayed for command decisions only; never stored or queried.
 - `projection <Name> => <ReadModel>`: the default view builder.
 - `from <Event>[, <Event>]` with mapping lines: creates or updates the selected instance.
-- `update only` on a root `from <Event> key <property>` (ESM v82) never creates a row; Stage refuses it ([projections](references/projections.md)).
+- `update only` on a root `from <Event> key <property>` (ESM v82) never creates a row ([projections, with Stage's limits](references/projections.md)).
 - `key <expr>` on a `from`, or a `key` block of `<part> = <expr>`: select by payload value or composite key. `key literal "<text>"`: one summary instance for every event.
 - `every` [`exclude children`]: mappings for every subscribed event.
-- `all`: every event type in the sequence, one instance per event source (rare; projection level).
+- `all` [`include unmatched joins`]: every event type, one instance per event source (rare; projection level).
 - `join <label> on <property>` with `with <Event>` blocks: keeps another entity's values current.
 - `children <property> identified by <expr>` with `parent <expr>`, `insert first|last`, `sort by <path> [ascending|descending]`: a collection.
 - `nested <property>` with `clear with <Event>`: an optional sub-object.
@@ -228,9 +228,9 @@ See [queries](references/queries.md) for result shapes, parameters and scope.
 
 ### Context, identity and provided values
 
-Read [context and identity](references/context-and-identity.md) when a mapping, condition or gate reads the call, caller or configuration.
+Read [context and identity](references/context-and-identity.md) when an expression reads the call, caller or configuration.
 
-- `$context.command|arguments|tenant|occurred|causedBy|causation|identity` (call), `$identity.id|name|userName|isAuthenticated|roles|claims.<name>` (caller). In `produces` only `$identity.id|name|userName`, `$context.occurred`, `$context.causedBy.*` execute; audit specs need `given identity`.
+- `$context.command|arguments|tenant|occurred|causedBy|causation|identity` (call), `$identity.id|name|userName|isAuthenticated|roles|claims.<name>` (caller). In `produces` only `$identity.id|name|userName|<claim detail>`, `$context.occurred`, `$context.causedBy.*` execute; audit specs need `given identity`.
 - `$env.<NAME>`: deployment configuration; authoring-only in conditions and mappings.
 - `identity` block of `<name> <Type> from claim "<claim>"` or `from query <Query> by <expr>`: caller details (ESM v81; never authorization).
 - `context` block of `<name> time zone`: per-call zones for `calendar from`.

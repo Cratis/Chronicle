@@ -96,6 +96,11 @@ interface [GrainInterfaceType("Cratis.Chronicle.Clients.IConnectionReservation")
   70566633: IsHeldBy(Cratis.Chronicle.Clients.ConnectionOwner) -> Task<bool>
   38462836: Release(Cratis.Chronicle.Clients.ConnectionOwner, System.Guid) -> Task
 
+interface [GrainInterfaceType("Cratis.Chronicle.Clients.IObserverStreams")] Cratis.Chronicle.Clients.IObserverStreams [Version(0)]
+  1EE9FCF1: HasStoppedObserving(Cratis.Chronicle.Concepts.Clients.ConnectionId, Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task<bool>
+
+class [GrainType("observerstreams")] Cratis.Chronicle.Clients.ObserverStreams
+
 class [GrainType("encryptionkeycachegrainservice")] Cratis.Chronicle.Compliance.EncryptionKeyCacheGrainService
 
 interface [GrainInterfaceType("Cratis.Chronicle.Compliance.GDPR.IPIIManager")] Cratis.Chronicle.Compliance.GDPR.IPIIManager [Version(2)]
@@ -129,7 +134,7 @@ class [GrainType("eventsequence")] Cratis.Chronicle.EventSequences.EventSequence
 
 class [GrainType("eventsequences")] Cratis.Chronicle.EventSequences.EventSequences
 
-interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IAppendedEventsQueue")] Cratis.Chronicle.EventSequences.IAppendedEventsQueue [Version(2)]
+interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IAppendedEventsQueue")] Cratis.Chronicle.EventSequences.IAppendedEventsQueue [Version(3)]
   A21C2489: Enqueue(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.AppendedEvent>) -> Task
   D17FC975: GetSubscriptions() -> Task<System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.EventSequences.AppendedEventsQueueObserverSubscription>>
   72BDD190: IsDormant(Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task<bool>
@@ -140,6 +145,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IAppendedEventsQu
   A5B87E35: SubscribeToAllEventTypes(Cratis.Chronicle.Concepts.Observation.ObserverKey, Cratis.Chronicle.Concepts.Observation.ObserverFilters) -> Task
   A698E2BA: TryMarkDormant(Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task<bool>
   CC8BAF71: Unsubscribe(Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task
+  F15C4BEF: VerifyLiveDeliveryThrough(Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IAppendedEventsQueues")] Cratis.Chronicle.EventSequences.IAppendedEventsQueues [Version(2)]
   67AB967A: Enqueue(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.AppendedEvent>) -> Task
@@ -292,7 +298,7 @@ class [GrainType("generationinitializer")] Cratis.Chronicle.Generations.Enableme
 interface [GrainInterfaceType("Cratis.Chronicle.Generations.Enablement.IGenerationInitializer")] Cratis.Chronicle.Generations.Enablement.IGenerationInitializer [Version(0)]
   821C1699: Initialize(Cratis.Chronicle.Concepts.EventStoreName) -> Task<GenerationInitializationResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(2)]
+interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(4)]
   66C19E1C: Abandon(string) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   CA401AC6: AbandonIfExpired() -> Task<bool>
   D92C09C3: Begin(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId, Cratis.Chronicle.Concepts.Imports.OnInvalidEvent) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
@@ -303,10 +309,12 @@ interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chroni
   D4A6B7DC: Complete(int, long) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   4BCAAC91: Complete(int, long, Cratis.Chronicle.Security.PrincipalKey?) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   E45DC973: Complete(int, long, Cratis.Chronicle.Security.PrincipalKey?, Cratis.Chronicle.Imports.ImportAdmission?) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
+  F2BFF26B: DiscardIfEnded() -> Task<bool>
   EA567765: EnsureAcceptsChunks() -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   326570E4: Fail(string) -> Task
   53C69EC7: FailIfStalled() -> Task<bool>
   0D08411E: Get() -> Task<Cratis.Chronicle.Storage.Imports.ImportRecord>
+  724EC1CF: RemoveChunkCheckedForAnotherSequence(int) -> Task
   87858093: RemoveIfExpired() -> Task<bool>
   E7D223B9: ValidationRejected(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Imports.ImportRejection>) -> Task
 
@@ -383,7 +391,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscripti
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IDrainableObserverSubscriber")] Cratis.Chronicle.Observation.IDrainableObserverSubscriber [Version(0)]
   99F6A550: Drain() -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(19)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(20)]
   FF1D5EC7: CanResumeFailedPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task<bool>
   906EECAF: CatchUp() -> Task
   E95279C4: CaughtUp(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
@@ -462,6 +470,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   89B78FED: ReplayedSuccessfullySince(Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Collections.Generic.IReadOnlyDictionary<Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber>, Cratis.Chronicle.Concepts.Events.EventType[], System.DateTimeOffset, ulong?, Cratis.Choreography.Jobs.JobId) -> Task
   186811CF: ReportHandledEvents(Cratis.Chronicle.Concepts.Keys.Key, System.Collections.Generic.IReadOnlyDictionary<Cratis.Chronicle.Concepts.Events.EventTypeId, Cratis.Chronicle.Concepts.Events.EventCount>, Cratis.Choreography.Jobs.JobStepId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
   E6654AB1: ReportHandledEventsBatch(Cratis.Choreography.Jobs.JobStepId, System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Observation.Jobs.HandledEventsReport>) -> Task
+  B3180A3A: RequestReplay() -> Task<Cratis.Chronicle.Observation.ReplayRequestOutcome>
   94999948: RestoreClientSubscription`1(Cratis.Chronicle.Concepts.Observation.ObserverType, Cratis.Chronicle.Concepts.Events.EventTypeSet, Orleans.Runtime.SiloAddress, Cratis.Chronicle.Concepts.Clients.ConnectedClient, bool, Cratis.Chronicle.Concepts.Observation.ObserverFilters, Cratis.Chronicle.Concepts.Observation.EventGenerationDelivery) -> Task
   2CE6A3A4: Retire() -> Task
   E6AA548F: RunWatchdogOnce() -> Task
@@ -713,15 +722,22 @@ interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionChangeset
   14CDE012: Subscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
   BA47903A: Unsubscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(3)]
+interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(4)]
   2A32EA4F: AddFuture(ProjectionFuture) -> Task<int>
   14FA5C13: AddFutureReference(ProjectionFuture, bool) -> Task<int>
   BD10B303: AddPinnedFuture(ProjectionFuture) -> Task<int>
+  96F1720E: EnforcePendingCap(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<int>
   FD8C8E35: GetFutures() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   52B8ACD7: GetFuturesAwaiting(Cratis.Chronicle.Properties.PropertyPath, Cratis.Chronicle.Concepts.Keys.Key, string?) -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   50FB19DB: GetFuturesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
   E6642FEC: GetFuturesWithReferences() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   0AC0B941: GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
+  746C19EC: GetParked(int, int) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ParkedFutureListing>>
+  0FBB313B: GetParkedCount() -> Task<int>
+  9BC870BC: Readmit(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFutureId>, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<Cratis.Chronicle.Concepts.Projections.ReadmitResult>
+  292885AF: ReadmitNext(int, Cratis.Chronicle.Concepts.Projections.ReadmitSource, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<Cratis.Chronicle.Concepts.Projections.ReadmitResult>
+  BB095908: ReportNotApplicable(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.Projections.ParkReason, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
+  4F47FEAE: ReportRetryFailed(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
   74D908B1: ResolveFuture(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionObserverSubscriber")] Cratis.Chronicle.Projections.IProjectionObserverSubscriber [Version(1)]

@@ -140,7 +140,13 @@ public partial class SqlCommandCapture : IDbCommandInterceptor, IDbTransactionIn
     /// <summary>
     /// Throws a <see cref="TimeoutException"/> once, before the next commit is sent, so the server never commits.
     /// </summary>
-    public void FailNextCommitBeforeSending() => AfterNextCommit(() => Task.CompletedTask, false, beforeSending: true);
+    public void FailNextCommitBeforeSending() => FailNextCommitBeforeSending(new TimeoutException("Simulated failure before the commit was sent"));
+
+    /// <summary>
+    /// Throws the specified failure before the next commit is sent, so the server never commits.
+    /// </summary>
+    /// <param name="failure">The exception to throw before sending the commit.</param>
+    public void FailNextCommitBeforeSending(Exception failure) => _afterCommit = new(() => Task.CompletedTask, false) { BeforeSending = failure };
 
     /// <summary>
     /// Runs an action once, right after the next transaction has started.
@@ -203,10 +209,10 @@ public partial class SqlCommandCapture : IDbCommandInterceptor, IDbTransactionIn
     {
         RecordTransaction("commit.requested", eventData);
         var failing = _afterCommit;
-        if (failing?.BeforeSending == true && ReferenceEquals(Interlocked.CompareExchange(ref _afterCommit, null, failing), failing))
+        if (failing?.BeforeSending is { } failure && ReferenceEquals(Interlocked.CompareExchange(ref _afterCommit, null, failing), failing))
         {
             RecordTransaction("commit.before-hook-failed-not-sent", eventData);
-            throw new TimeoutException("Simulated failure before the commit was sent");
+            throw failure;
         }
 
         RecordTransaction("commit.dispatch-boundary-not-wire-proof", eventData);
@@ -259,8 +265,6 @@ public partial class SqlCommandCapture : IDbCommandInterceptor, IDbTransactionIn
     [GeneratedRegex("chronicle_imx_[A-Za-z0-9_]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex GeneratedIndexName { get; }
 
-    void AfterNextCommit(Func<Task> action, bool loseAcknowledgment, bool beforeSending) => _afterCommit = new(action, loseAcknowledgment) { BeforeSending = beforeSending };
-
     async ValueTask<InterceptionResult<T>> Executing<T>(DbCommand command, CommandEventData eventData, InterceptionResult<T> result)
     {
         _commands.Enqueue(command.CommandText);
@@ -296,7 +300,7 @@ public partial class SqlCommandCapture : IDbCommandInterceptor, IDbTransactionIn
 
     sealed record CommitHook(Func<Task> Action, bool LoseAcknowledgment)
     {
-        public bool BeforeSending { get; init; }
+        public Exception? BeforeSending { get; init; }
     }
 }
 

@@ -105,20 +105,23 @@ public partial class HandleEventsForPartition
     async Task<JobStepResult> DeliverRange(
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
-        EventType[] eventTypesToRead,
         PerformProgress progress,
         CancellationToken cancellationToken)
     {
         // A failure while deciding must not be recorded at the checkpoint, since a later start can not rebuild.
         var checkpoint = progress.LastHandled;
         if (AsksForRebuild(currentState)) progress.LastHandled = EventSequenceNumber.Unavailable;
-        var rebuild = await StartRebuild(currentState, subscription, eventTypesToRead);
+        var rebuild = await StartRebuild(currentState, subscription, _generationPins);
         if (rebuild is null) progress.LastHandled = checkpoint;
         progress.Rebuild = rebuild;
 
+        var rangeStart = rebuild is not null || currentState.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
+            ? currentState.StartEventSequenceNumber
+            : currentState.LastSuccessfullyHandledEventSequenceNumber.Next();
+        DeliveryPlan? plan = null;
         while (true)
         {
-            if (rebuild is not null)
+            if (plan is null && rebuild is not null)
             {
                 // Read before the cursor opens: everything up to this position is then part of what the cursor reads.
                 rebuild.StartOver(await GetEventSequenceStorage(
@@ -129,10 +132,33 @@ public partial class HandleEventsForPartition
                 progress.AllReadEventsAcknowledged = true;
             }
 
-            using var events = await OpenEventCursor(currentState, subscription, eventTypesToRead, rebuild is not null, cancellationToken);
-            var plan = await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);
-            var result = await DeliverBatches(plan, progress, cancellationToken);
+            var start = plan is not null && progress.LastScanned.IsActualValue ? progress.LastScanned.Next() : rangeStart;
+            using var events = await OpenEventCursor(currentState, subscription, start, plan is not null, cancellationToken);
+            if (plan is null && rebuild is null && ShouldCaptureRetryPosition(currentState, subscription))
+            {
+                try
+                {
+                    if (!await CaptureRetryPosition(currentState, subscription, cancellationToken))
+                    {
+                        return ClosedResult(progress.LastHandled);
+                    }
+                }
+                catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+                {
+                    progress.LastAttempted = currentState.StartEventSequenceNumber;
+                    return await FailBatch(currentState, progress, FailureOf(error));
+                }
+            }
+
+            plan = plan is { } previous
+                ? previous with { Events = events, NonRedactionEventTypeIds = GetNonRedactionEventTypeIds() }
+                : await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);
+            var outcome = await DeliverBatches(plan, progress, cancellationToken);
+
+            // Reopen with the grown type list, retaining the plan and any rebuild in progress.
+            if (!outcome.TryGetValue(out var result)) continue;
             if (rebuild is not { MustStartOver: true }) return result;
+            plan = null;
         }
     }
 
@@ -186,6 +212,11 @@ public partial class HandleEventsForPartition
             deferral = deferral with { ResumeFrom = plan.State.StartEventSequenceNumber };
             await ReportPartitionDeferred(plan.State, deferral);
             return BatchOutcome.Stop(JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(progress.LastHandled) with { Deferral = deferral })));
+        }
+
+        if (result.State is not (ObserverSubscriberState.Failed or ObserverSubscriberState.Deferred))
+        {
+            result = FailedByUnknownAnswer(plan, result);
         }
 
         logger.FailedHandlingEvents(plan.State.Partition, EventCount.Zero, plan.State.StartEventSequenceNumber, progress.LastHandled);

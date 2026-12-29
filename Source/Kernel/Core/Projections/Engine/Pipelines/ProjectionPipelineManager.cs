@@ -411,7 +411,11 @@ public partial class ProjectionPipelineManager(
         var futuresKey = projectionFutures is ProjectionFuturesStore
             ? new ProjectionFuturesKey(generation?.ObserverId.Value ?? projection.Identifier.Value, eventStore, @namespace)
             : null;
-        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey);
+        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey)
+        {
+            ClusterReleases = futuresKey is null ? null : clusterReleases,
+            Parking = futuresKey is null ? null : options.Value.ReadModels.Futures
+        };
 
         IEnumerable<ICanPerformProjectionPipelineStep> steps =
         [
@@ -423,7 +427,8 @@ public partial class ProjectionPipelineManager(
             encryptChangeset,
             new StoreFutures(futuresTracker, projectionFutures, loggerFactory.CreateLogger<StoreFutures>())
             {
-                ClusterReleases = futuresKey is null ? null : clusterReleases
+                ClusterReleases = futuresKey is null ? null : clusterReleases,
+                Parking = futuresKey is null ? null : options.Value.ReadModels.Futures
             },
             resolveFuturesStep,
             new SaveChanges(projectionFutures, sink, changesetStorage, options.Value.ReadModels.GuardSinkWritesOnWatermark, loggerFactory.CreateLogger<SaveChanges>(), generation?.Destination)

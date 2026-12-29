@@ -44,6 +44,8 @@ public class a_batch_from_the_same_source : given.a_service_that_can_add
     [Fact] void should_fold_only_the_current_subscription_during_registration_and_readiness() =>
         _committed.HistoryReadScopes.Count(scope => scope is not null).ShouldEqual(48);
 
+    [Fact] void should_register_the_kernel_event_types_in_the_target_once() => _eventTypes.Received(1).DiscoverAndRegister(Target);
+
     [Fact] void should_do_only_linear_system_sequence_reads() =>
         (_committed.SystemSequenceReads - _readsBefore).ShouldEqual(207);
 

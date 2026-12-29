@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(19)]
+[Version(20)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -425,6 +425,12 @@ public interface IObserver : IGrainWithStringKey
     Task<JobId> Replay();
 
     /// <summary>
+    /// Rewind the observer now, or when it can if a projection or reducer cannot start a replay at the moment.
+    /// </summary>
+    /// <returns>The <see cref="ReplayRequestOutcome"/> of the request.</returns>
+    Task<ReplayRequestOutcome> RequestReplay();
+
+    /// <summary>
     /// Rewind the observer for a definition change, once it is subscribed for the changed definition.
     /// </summary>
     /// <remarks>
@@ -456,6 +462,9 @@ public interface IObserver : IGrainWithStringKey
     /// <param name="partition">The partition to rewind.</param>
     /// <param name="sequenceNumber"><see cref="EventSequenceNumber"/> to rewind to.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// With an end beyond the observer's cursor, a retry of a failed replay may not keep the boundary to the live events that were held back.
+    /// </remarks>
     Task ReplayPartitionTo(Key partition, EventSequenceNumber sequenceNumber);
 
     /// <summary>

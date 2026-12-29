@@ -47,10 +47,10 @@ Inside the scope, `useQueryScope()` returns the same aggregated `isPerforming`.
 
 ## When the live connection drops
 
-Arc reconnects on its own and re-subscribes the mounted queries; a screen needs no code for it. The schedule depends on the transport:
+Arc reconnects on its own and re-subscribes the mounted queries; queries keep their last result meanwhile, and a screen needs no code for it. The schedule depends on the transport:
 
-- **WebSocket connections and the shared server-sent-events stream:** the first retry comes after one second and each further retry waits half a second longer, up to ten seconds. A successful connection resets the count. After 100 failed attempts in a row Arc stops retrying that connection. Open it again with `reconnectQueries()` from the Arc context or a page reload. A query that subscribes on a shared connection afterwards also reopens it; do not rely on that.
-- **A direct server-sent-events stream:** the browser's `EventSource` reconnects by its own rules; Arc applies no schedule and no attempt limit.
+- **WebSocket connections, direct or shared, and the shared server-sent-events stream:** the first retry comes after one second and each further retry waits half a second longer, up to ten seconds. A successful connection resets the count. After 100 failed attempts in a row, about 15 minutes, Arc stops retrying that connection. Every query on that connection then gets a failed result: `isSuccess` false, `isRetryable` true, `errorCode` equal to `observableQueryConnectionAbandoned` (from `@cratis/arc/queries`; a package without that export does not report this) and `data` without the last rows. Show that the connection was lost rather than an empty list. Arc tries again when the browser comes online, the page becomes visible or a new query subscribes on the same shared connection, and mounted queries then receive fresh results. `reconnectQueries()` from the Arc context does it on demand. An observable Suspense query that already received data does not report it.
+- **A direct server-sent-events stream:** the browser's `EventSource` retries network errors by its own rules, without a limit. When the browser closes the stream for good, for example after a 502 from a proxy, Arc reopens it on the schedule above and reports the same failed result when it gives up.
 - **Polling:** there is no connection to restore; failed polls back off within the configured polling options and continue.
 
 When updates stop arriving, diagnose with `cratis-arc-diagnose-live-query` (where installed).

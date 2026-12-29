@@ -19,6 +19,7 @@ using ProtoBuf.Grpc;
 using IDormantObservers = Cratis.Chronicle.Observation.IDormantObservers;
 using IObserverRemover = Cratis.Chronicle.Observation.IObserverRemover;
 using JobId = Cratis.Choreography.Jobs.JobId;
+using ObserverJobScope = Cratis.Chronicle.Observation.Jobs.ObserverJobScope;
 using ObserverKey = Cratis.Chronicle.Concepts.Observation.ObserverKey;
 using ObserverOperatorCommand = Cratis.Chronicle.Observation.Jobs.ObserverOperatorCommand;
 using ObserverOperatorCommandJobs = Cratis.Chronicle.Observation.Jobs.ObserverOperatorCommandJobs;
@@ -427,6 +428,7 @@ internal sealed class Observers(
             HandledEventCount = state.HandledEventCount,
             RunningState = state.RunningState.ToContract(),
             RunningStateChangedAt = runningStateChangedAt,
+            IsReplayWaiting = ObserverJobScope.HasRequestedReplayWaiting(state),
             IsSubscribed = subscribed,
             IsReplayable = definition.IsReplayable
         };
@@ -709,6 +711,9 @@ internal sealed class Observers(
                     }
                 }
             }
+
+            // A cancelled cursor ends as if it had read the whole page, so what it found says nothing.
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (lastMatch is not null || pageStart <= start)
             {

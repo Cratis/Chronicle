@@ -180,6 +180,27 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     });
 
     /// <summary>
+    /// Records that the handoff from catch-up to live delivery delivered a partition's events in a range.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="from">The position the handoff read from.</param>
+    /// <param name="through">The last event the partition handled successfully.</param>
+    /// <remarks>
+    /// Only the range is covered. Recording it as reach would also cover everything below it and hide a real skip there.
+    /// </remarks>
+    internal void HandedOver(Key partition, EventSequenceNumber from, EventSequenceNumber through) => Run(() =>
+    {
+        // Unavailable is a very large number, so without this check it would cover every held back event.
+        if (!from.IsActualValue || !through.IsActualValue || through < from || !_pending.TryGetValue(partition, out var held))
+        {
+            return;
+        }
+
+        held.RemoveWithin(from.Value, through.Value);
+        DropWhenEmpty(partition, held);
+    });
+
+    /// <summary>
     /// Gets the current ownership ticket of a partition, to hand back to <see cref="Release"/> when the decision about a successor is settled.
     /// </summary>
     /// <param name="partition">The partition.</param>
@@ -515,6 +536,8 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
         }
 
         public void RemoveAtOrBelow(ulong position) => _events.RemoveAll(_ => _.SequenceNumber <= position);
+
+        public void RemoveWithin(ulong from, ulong through) => _events.RemoveAll(_ => _.SequenceNumber >= from && _.SequenceNumber <= through);
 
         public void RemoveAtOrAbove(ulong position) => _events.RemoveAll(_ => _.SequenceNumber >= position);
     }

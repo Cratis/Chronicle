@@ -54,7 +54,9 @@ public class but_not_third_time(context context) : Given<context>(context)
             await RetryWaits.Until(async () => !(await GetFailedPartitions()).Any());
 
             FailedPartitionsAfterRetry = await GetFailedPartitions();
-            ReactorState = await reactor.GetState();
+
+            // The failure is removed before the kernel stores the next position, so wait for the position as well.
+            ReactorState = await ReadinessWait.Until(() => reactor.GetState(), _ => _.NextEventSequenceNumber.Value == 1ul, RetryWaits.Timeout);
         }
     }
 

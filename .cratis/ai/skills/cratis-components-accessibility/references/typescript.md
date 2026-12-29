@@ -15,9 +15,9 @@ Sections match the capability catalog in the skill. Import components from the `
 
 ## Provider and localization
 
-Language, message packs and regional format are set up in `cratis-components-theme-application` (`references/localization.md`): `ArcComponentsProvider` when the application uses Arc localization, otherwise `CratisComponentsProvider` with `messagePacks="builtin"`. Either way the provider is mounted once at the root, and the shipped English and Norwegian Bokmål packs translate every group below, so those languages need no `value.messages`.
+Language, catalog and regional format are set up in `cratis-components-theme-application` (`references/localization.md`): `ArcComponentsProvider` when the application uses Arc localization, otherwise `CratisComponentsProvider` with `value.catalog`. Either way the provider is mounted once at the root, and the catalog translates every group below; keys it lacks use English. `messagePacks="builtin"` is deprecated.
 
-For any other language the English pack applies; translate it through `value.messages`. Groups are partial and merge key by key over the pack, or over `cratisDefaults` when no pack is on. Function-valued keys stay functions. Supplied messages win over the pack in every language, so select them by language together with `locale`. A key you leave out follows the rest of the order: the pack's text (English here), or the component's own fallback where the pack leaves the key unset. Leave `filter.searchAriaLabel` unset when the localized search placeholder should name the search input; setting it replaces the placeholder as the name on every filter search.
+Without a catalog, or for keys it lacks, translate through `value.messages`. Groups are partial and merge key by key over the catalog's messages, or over `cratisDefaults` without a catalog. Function-valued keys stay functions. Supplied messages win over the catalog in every language, so select them by language together with `locale`. A key you leave out follows the rest of the order: the catalog's text, English, or the component's own fallback where the key is unset. Leave `filter.searchAriaLabel` unset when the localized search placeholder should name the search input; setting it replaces the placeholder as the name on every filter search.
 
 ```tsx
 import { CratisComponentsProvider, type CratisComponentsMessages } from '@cratis/components';
@@ -40,7 +40,6 @@ const swedish: CratisComponentsMessages = {
 const messagesByLanguage: Record<string, CratisComponentsMessages> = { sv: swedish };
 
 <CratisComponentsProvider
-    messagePacks="builtin"
     value={{ locale: language, messages: messagesByLanguage[new Intl.Locale(language).language] }}
     toaster
 >
@@ -48,7 +47,7 @@ const messagesByLanguage: Record<string, CratisComponentsMessages> = { sv: swedi
 </CratisComponentsProvider>
 ```
 
-Switch language and confirm the dialog buttons, the paginator (its navigation name, its first, previous, next and last actions and, when the table turns them on, its numbered page links) and the toast close button speak the new text. If a label keeps the previous language, check for a fixed instance prop on that component (an `okLabel` wins even when the messages change), then check that `value.messages` changes with `locale`. If they stay English, the message packs are not on, the language has no pack and no `messages`, the provider is not above the component, or the group key is misspelled.
+Switch language and confirm the dialog buttons, the paginator (its navigation name, its first, previous, next and last actions and, when the table turns them on, its numbered page links) and the toast close button speak the new text. If a label keeps the previous language, check for a fixed instance prop on that component (an `okLabel` wins even when the messages change), then check that `value.messages` changes with `locale`. If they stay English, no catalog is supplied or it lacks the language and there are no `messages`, the provider is not above the component, or the group key is misspelled.
 
 | Group (`value.messages.*`) | Keys | Instance override |
 | --- | --- | --- |
@@ -175,7 +174,7 @@ Test with role and name queries (`getByRole('button', { name: 'Project role' })`
 
 - `Message` (`@cratis/components/Display`): `severity`, `text`; `live={false}` inside an existing live region.
 - Query tables (`DataTableForQuery`, `DataTableForObservableQuery`) and `DataPage`: `emptyMessage` (required), `loadingMessage`, `failureMessage`, `unauthorizedMessage`, `filteredEmptyMessage`. A reload that already has rows keeps them and sets `aria-busy` (and `data-busy`) on the table or card list instead of showing the loading row.
-- Card layout (query tables only): `mobileLayout='cards'` renders a `role='list'` of cards below `mobileBreakpoint` (CSS px, default 640); omit it to keep the table at every width. Card status messages use `role='status'`, failures `role='alert'`.
+- Card layout (`DataTableCore`, the query tables and `DataPage`): `mobileLayout='cards'` renders a `role='list'` of cards below `mobileBreakpoint` (CSS px, default 640); omit it to keep the table at every width. Card status messages use `role='status'`, failures `role='alert'`.
 - `toast` (`@cratis/components/Notifications`): `toast.success({ title })` and the other severities; options `dismissible`, `duration` (`0` keeps it), `render` for a custom body; `toast.dismiss(id)` removes one. `setToastDispatch()` redirects toasts to your own system.
 - `ErrorBoundary` (`Common`): `fallback` (node, or `(reset) => node`), `onError(error, errorInfo)`, `onReset()`.
 

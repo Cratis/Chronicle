@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Arc.Validation;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Storage.ExternalServices;
@@ -63,33 +64,135 @@ public static class ExternalServiceConverters
             definition.Endpoint.Database?.Database ?? string.Empty,
             definition.Endpoint.Database?.Username ?? string.Empty,
             definition.Endpoint.Database?.Options.ToDictionary(_ => _.Key, _ => string.Empty) ?? new Dictionary<string, string>(),
-            HeaderValuesSetOf(definition.Endpoint.Http));
+            HeaderValuesSetOf(definition.Endpoint.Http?.Headers))
+        {
+            AllowWrites = definition.Endpoint.Writes?.AllowWrites ?? false,
+            Operations = definition.Endpoint.Writes?.ToContract(includeHeaderValues: false).Operations ?? new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>()
+        };
 
     /// <summary>
-    /// Saves an external service definition while preserving existing database option values that were left blank.
+    /// Saves external service definitions while preserving existing database option values that were left blank.
+    /// A blank operation header keeps its stored value only when the endpoint type, URI scheme, host and port are unchanged.
+    /// Otherwise, a stored value must be supplied again before the definitions can be saved.
     /// </summary>
     /// <param name="storage">The external service definitions storage.</param>
-    /// <param name="definition">The definition to save.</param>
-    /// <returns>The task representing the save operation.</returns>
-    internal static async Task SavePreservingOptions(this IExternalServiceDefinitionsStorage storage, ExternalServiceDefinition definition)
+    /// <param name="definitions">The definitions to save.</param>
+    /// <param name="member">The command member associated with the operation headers.</param>
+    /// <returns>A validation error if a header value must be supplied again; otherwise null.</returns>
+    internal static async Task<ValidationResult?> SavePreservingBlankValues(
+        this IExternalServiceDefinitionsStorage storage,
+        IEnumerable<ExternalServiceDefinition> definitions,
+        string member)
     {
-        var previous = await OptionsToPreserve(storage, definition);
-        if (previous is not null)
+        var prepared = new List<ExternalServiceDefinition>();
+        var staged = new Dictionary<ExternalServiceId, ExternalServiceDefinition>();
+        foreach (var definition in definitions)
         {
-            var database = definition.Endpoint.Database!;
-            var options = database.Options.ToDictionary(_ => _.Key, _ => PreservedOptionValue(_, previous));
-            definition = definition with { Endpoint = definition.Endpoint with { Database = database with { Options = options } } };
+            var updated = definition;
+            if (HasBlankValues(definition.Endpoint))
+            {
+                if (!staged.TryGetValue(definition.Id, out var previous) && await storage.Has(definition.Id))
+                {
+                    previous = await storage.Get(definition.Id);
+                }
+
+                if (previous is not null)
+                {
+                    var (endpoint, problem) = PreserveBlankValues(definition.Endpoint, previous.Endpoint);
+                    if (problem is not null) return ValidationResult.Error(problem, [member]);
+                    updated = definition with { Endpoint = endpoint };
+                }
+            }
+
+            prepared.Add(updated);
+            staged[updated.Id] = updated;
         }
 
-        await storage.Save(definition);
+        foreach (var definition in prepared)
+        {
+            await storage.Save(definition);
+        }
+
+        return null;
     }
 
-    static async Task<DatabaseEndpointConfiguration?> OptionsToPreserve(IExternalServiceDefinitionsStorage storage, ExternalServiceDefinition definition)
+    static bool HasBlankValues(ExternalServiceEndpoint endpoint) =>
+        endpoint.Database?.Options.Values.Any(string.IsNullOrEmpty) == true ||
+        endpoint.Writes?.Operations.Values.Any(HasBlankHeaders) == true;
+
+    static bool HasBlankHeaders(ExternalServiceOperation operation) => operation.Headers?.Values.Any(string.IsNullOrEmpty) == true;
+
+    static (ExternalServiceEndpoint Endpoint, string? Problem) PreserveBlankValues(ExternalServiceEndpoint endpoint, ExternalServiceEndpoint previous)
     {
-        if (definition.Endpoint.Database is not { } database) return null;
-        if (!database.Options.Any(_ => string.IsNullOrEmpty(_.Value))) return null;
-        if (!await storage.Has(definition.Id)) return null;
-        return (await storage.Get(definition.Id)).Endpoint.Database;
+        if (endpoint.Database is { } database && previous.Database is { } previousDatabase && database.Options.Values.Any(string.IsNullOrEmpty))
+        {
+            var options = database.Options.ToDictionary(_ => _.Key, _ => PreservedOptionValue(_, previousDatabase));
+            endpoint = endpoint with { Database = database with { Options = options } };
+        }
+
+        if (endpoint.Writes is not { } writes || previous.Writes is not { } previousWrites) return (endpoint, null);
+
+        var (operations, problem) = PreserveOperationHeaders(writes, previousWrites, HasSameAddress(endpoint, previous));
+        return (endpoint with { Writes = writes with { Operations = operations } }, problem);
+    }
+
+    static bool HasSameAddress(ExternalServiceEndpoint endpoint, ExternalServiceEndpoint previous) =>
+        endpoint.Type == previous.Type &&
+        Uri.TryCreate(endpoint.Http?.Url.Value, UriKind.Absolute, out var address) &&
+        Uri.TryCreate(previous.Http?.Url.Value, UriKind.Absolute, out var previousAddress) &&
+        address.Host.Length > 0 &&
+        address.Scheme == previousAddress.Scheme &&
+        StringComparer.OrdinalIgnoreCase.Equals(address.Host, previousAddress.Host) &&
+        address.Port == previousAddress.Port;
+
+    static (IReadOnlyDictionary<string, ExternalServiceOperation> Operations, string? Problem) PreserveOperationHeaders(
+        ExternalServiceWrites writes,
+        ExternalServiceWrites previous,
+        bool sameAddress)
+    {
+        var operations = new Dictionary<string, ExternalServiceOperation>();
+        foreach (var (name, operation) in writes.Operations)
+        {
+            if (!HasBlankHeaders(operation) || !previous.Operations.TryGetValue(name, out var previousOperation))
+            {
+                operations.Add(name, operation);
+                continue;
+            }
+
+            var (headers, missingHeader) = PreserveHeaders(operation.OperationHeaders, previousOperation.OperationHeaders, sameAddress);
+            if (missingHeader is not null)
+            {
+                return (writes.Operations, $"The value of header '{missingHeader}' on operation '{name}' must be given again, because the address of the service changed or several stored headers share that name.");
+            }
+
+            operations.Add(name, operation with { Headers = headers });
+        }
+
+        return (operations, null);
+    }
+
+    static (IReadOnlyDictionary<string, string> Headers, string? MissingHeader) PreserveHeaders(
+        IReadOnlyDictionary<string, string> headers,
+        IReadOnlyDictionary<string, string> previous,
+        bool sameAddress)
+    {
+        var stored = previous.ToLookup(_ => _.Key, _ => _.Value, StringComparer.OrdinalIgnoreCase);
+        var updated = new Dictionary<string, string>();
+        foreach (var (name, value) in headers)
+        {
+            // An exact name wins, so headers that differ only in case keep their own values.
+            string[] candidates = previous.TryGetValue(name, out var exact) ? [exact] : [.. stored[name]];
+            if (!string.IsNullOrEmpty(value) || candidates.All(string.IsNullOrEmpty))
+            {
+                updated.Add(name, value);
+                continue;
+            }
+
+            if (!sameAddress || candidates.Length > 1) return (headers, name);
+            updated.Add(name, candidates[0]);
+        }
+
+        return (updated, null);
     }
 
     static string PreservedOptionValue(KeyValuePair<string, string> option, DatabaseEndpointConfiguration previous)
@@ -98,8 +201,8 @@ public static class ExternalServiceConverters
         return previous.Options.TryGetValue(option.Key, out var value) ? value : option.Value;
     }
 
-    static Dictionary<string, bool> HeaderValuesSetOf(HttpEndpointConfiguration? configuration) =>
-        configuration?.Headers.ToDictionary(_ => _.Key, _ => !string.IsNullOrEmpty(_.Value)) ?? new Dictionary<string, bool>();
+    static Dictionary<string, bool> HeaderValuesSetOf(IReadOnlyDictionary<string, string>? headers) =>
+        headers?.ToDictionary(_ => _.Key, _ => !string.IsNullOrEmpty(_.Value)) ?? new Dictionary<string, bool>();
 
     static AuthorizationType AuthorizationTypeOf(HttpEndpointConfiguration? configuration) =>
         configuration?.Authorization.Match(
@@ -113,7 +216,8 @@ public static class ExternalServiceConverters
             (ExternalServiceEndpointType)endpoint.Type,
             endpoint.Http?.ToKernel(),
             endpoint.Database?.ToKernel(),
-            endpoint.Schema?.ToKernel());
+            endpoint.Schema?.ToKernel(),
+            endpoint.Writes?.ToKernel());
 
     static Contracts.ExternalServices.ExternalServiceEndpoint ToContract(this ExternalServiceEndpoint endpoint) =>
         new()
@@ -121,7 +225,44 @@ public static class ExternalServiceConverters
             Type = (Contracts.ExternalServices.ExternalServiceEndpointType)endpoint.Type,
             Http = endpoint.Http?.ToContract(),
             Database = endpoint.Database?.ToContract(),
-            Schema = endpoint.Schema?.ToContract()
+            Schema = endpoint.Schema?.ToContract(),
+            Writes = endpoint.Writes?.ToContract(includeHeaderValues: true)
+        };
+
+    static ExternalServiceWrites ToKernel(this Contracts.ExternalServices.ExternalServiceWrites writes) =>
+        new(
+            writes.AllowWrites,
+            (writes.Operations ?? new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>())
+                .ToDictionary(_ => _.Key, _ => _.Value.ToKernel()));
+
+    static Contracts.ExternalServices.ExternalServiceWrites ToContract(this ExternalServiceWrites writes, bool includeHeaderValues) =>
+        new()
+        {
+            AllowWrites = writes.AllowWrites,
+            Operations = writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToContract(includeHeaderValues))
+        };
+
+    static ExternalServiceOperation ToKernel(this Contracts.ExternalServices.ExternalServiceOperation operation) =>
+        new(
+            (ExternalServiceOperationRole)(int)operation.Role,
+            operation.Method ?? string.Empty,
+            operation.Route ?? string.Empty,
+            (operation.Headers ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (ExternalServiceOperationBody)(int)operation.Body,
+            operation.KeyField ?? string.Empty,
+            operation.BodyField ?? string.Empty);
+
+    static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation, bool includeHeaderValues) =>
+        new()
+        {
+            Role = (Contracts.ExternalServices.ExternalServiceOperationRole)(int)operation.Role,
+            Method = operation.Method,
+            Route = operation.Route,
+            Headers = operation.OperationHeaders.ToDictionary(_ => _.Key, _ => includeHeaderValues ? _.Value : string.Empty),
+            HeaderValuesSet = includeHeaderValues ? new Dictionary<string, bool>() : HeaderValuesSetOf(operation.OperationHeaders),
+            Body = (Contracts.ExternalServices.ExternalServiceOperationBody)(int)operation.Body,
+            KeyField = operation.KeyField,
+            BodyField = operation.BodyField
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>

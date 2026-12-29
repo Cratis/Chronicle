@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
@@ -44,9 +45,6 @@ public partial class HandleEventsForPartition
         result.LastSuccessfulObservation.IsActualValue &&
         result.LastSuccessfulObservation >= events[^1].Context.SequenceNumber;
 
-    static bool IsUnacknowledgedSlice(AppendedEvent[]? slice, HandledBatch result) =>
-        slice is not null && !(result.TryGetResult(out var answer) && answer.Result.State == ObserverSubscriberState.Ok);
-
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
         var progress = new PerformProgress
@@ -80,8 +78,8 @@ public partial class HandleEventsForPartition
             }
 
             if (_subscriber is not IWebhookObserverSubscriber) await ResolveSubscriberSubject(currentState.ObserverKey);
-            var eventTypesToRead = await ResolveEventTypesToRead(currentState, subscription);
-            return await DeliverRange(currentState, subscription, eventTypesToRead, progress, cancellationToken);
+            await ResolveEventTypesToRead(currentState, subscription, progress);
+            return await DeliverRange(currentState, subscription, progress, cancellationToken);
         }
         catch (TaskCanceledException)
         {
@@ -113,46 +111,87 @@ public partial class HandleEventsForPartition
         _isCollapsingProjection = subscription.IsCollapsingProjection;
     }
 
-    async Task<EventType[]> ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription)
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <param name="partition">The <see cref="Key">partition</see> the step handles.</param>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Only the address is taken: the step keeps the event types, filters and subscriber it started with.
+    /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
+    /// address is no reason to stop, let alone to fail the partition.
+    /// </remarks>
+    async Task FollowCollapsingProjection(Key partition, CancellationToken cancellationToken)
+    {
+        if (!_isCollapsingProjection || cancellationToken.IsCancellationRequested) return;
+        try
+        {
+            var subscription = await _observer.GetSubscription();
+            if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+            {
+                RefreshSubscriber(_deliverySubscription with { SiloAddress = subscription.SiloAddress }, partition);
+            }
+        }
+        catch (Exception error)
+        {
+            logger.KeepingAddressOfCollapsingProjection(error, partition);
+        }
+    }
+
+    async Task ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription, PerformProgress progress)
     {
         var scopedEventTypes = ObserverReaderScope
             .ForRequest(currentState.ReaderScope, currentState.EventTypes)
             .EventTypesToRead(currentState.EventTypes);
-        var eventTypesToRead = scopedEventTypes?.ToArray()
-            ?? await ResolveFallbackEventTypesToRead(subscription.EventTypes);
-        _generationPins = eventTypesToRead.ToArray();
+        progress.IsWildcard = scopedEventTypes is null && subscription.EventTypes.Count == 0;
+
+        // A wildcard subscription has no fixed list, so resolve its current set from the observer.
+        _generationPins = scopedEventTypes?.ToArray() ?? (progress.IsWildcard
+            ? (await _observer.GetEventTypes()).ToArray()
+            : subscription.EventTypes.ToArray());
         _generationEventStore = currentState.ObserverKey.EventStore;
         _eventTypes = storage.GetEventStore(currentState.ObserverKey.EventStore).EventTypes;
-        _eventTypeSchemas = (await _eventTypes.GetFor(eventTypesToRead))
-            .ToDictionary(_ => _.Type);
-        return eventTypesToRead;
+        await RefreshEventTypeSchemas(_eventTypes);
     }
 
-    /// <summary>
-    /// Resolve the event types to read when the observer's subscription itself carries none - an observer
-    /// subscribed to all events has no fixed list, since new event types can be registered after it subscribed,
-    /// so its full, current set is resolved from the observer rather than trusted from the subscription snapshot.
-    /// </summary>
-    /// <param name="subscriptionEventTypes">The event types recorded on the current subscription.</param>
-    /// <returns>The event types to read.</returns>
-    async Task<EventType[]> ResolveFallbackEventTypesToRead(IEnumerable<EventType> subscriptionEventTypes)
+    async Task RefreshEventTypeSchemas(IEventTypesStorage eventTypes) =>
+        _eventTypeSchemas = (await eventTypes.GetFor(_generationPins)).ToDictionary(_ => _.Type);
+
+    async Task<bool> TryExpandEventTypesToRead(PerformProgress progress)
     {
-        var eventTypes = subscriptionEventTypes.ToArray();
-        return eventTypes.Length != 0 ? eventTypes : (await _observer.GetEventTypes()).ToArray();
+        var eventTypes = _eventTypes!;
+        var latest = await eventTypes.GetLatestForAllEventTypes();
+        if (ReferenceEquals(latest, progress.LastComparedEventTypes)) return false;
+        progress.LastComparedEventTypes = latest;
+
+        var pinnedIds = _generationPins.Select(type => type.Id).ToHashSet();
+        var added = latest.Select(schema => schema.Type).Where(type => !pinnedIds.Contains(type.Id)).ToArray();
+        if (added.Length == 0) return false;
+
+        _generationPins = [.. _generationPins, .. added];
+        await RefreshEventTypeSchemas(eventTypes);
+        return true;
     }
+
+    HashSet<EventTypeId> GetNonRedactionEventTypeIds() => _generationPins
+        .Where(type => type.Id != GlobalEventTypes.Redaction)
+        .Select(type => type.Id)
+        .ToHashSet();
 
     async Task<BoundedEventCursor> OpenEventCursor(
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
-        EventType[] eventTypesToRead,
-        bool fromStart,
+        EventSequenceNumber start,
+        bool reopening,
         CancellationToken cancellationToken)
     {
         // A storage batch can hold thousands of events; a client or webhook subscriber gets them a bounded call
         // at a time, so its timeout guards a known amount of work and every answered call is checkpointed.
         var maxEventsPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(currentState.ObserverKey, subscription.SubscriberType);
         var storageEvents = Storage.EventSequences.BoundedEventCursor.Over(
-            await OpenDurableRange(currentState, subscription, eventTypesToRead, fromStart, cancellationToken),
+            await OpenDurableRange(currentState, subscription, start, reopening, cancellationToken),
             maxEventsPerCall);
         var maximumEventsPerCall = _subscriber is IUnpartitionedObserverSubscriber
             ? Math.Min(MaxEventsPerBatch, ObserverSubscriberExtensions.MaximumEventsPerUnpartitionedCall)
@@ -167,10 +206,7 @@ public partial class HandleEventsForPartition
         CancellationToken cancellationToken)
     {
         // The pinned event types are exactly the ones that were read.
-        var nonRedactionEventTypeIds = _generationPins
-            .Where(et => et.Id != GlobalEventTypes.Redaction)
-            .Select(et => et.Id)
-            .ToHashSet();
+        var nonRedactionEventTypeIds = GetNonRedactionEventTypeIds();
         var subscriberContext = CreateSubscriberContext(subscription, currentState);
         var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
         await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, cancellationToken);
@@ -178,7 +214,7 @@ public partial class HandleEventsForPartition
         return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters, legacyCallBounds);
     }
 
-    async Task<JobStepResult> DeliverBatches(DeliveryPlan plan, PerformProgress progress, CancellationToken cancellationToken)
+    async Task<Option<JobStepResult>> DeliverBatches(DeliveryPlan plan, PerformProgress progress, CancellationToken cancellationToken)
     {
         while (await plan.Events.MoveNext())
         {
@@ -193,23 +229,29 @@ public partial class HandleEventsForPartition
                 return ClosedResult(progress.LastHandled);
             }
 
+            // The batch may have skipped events of a newly registered type. Reopen before delivering it
+            // or advancing the scan past those events.
+            if (progress.IsWildcard && await TryExpandEventTypesToRead(progress))
+            {
+                return Option<JobStepResult>.None();
+            }
+
             var slices = await SlicesOf(plan);
             progress.Sliced = slices[0] is not null;
             for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
-                // The first slice was checked with the batch above; later ones are checked like later batches.
-                if (sliceIndex > 0)
+                // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        LogCancelled(progress.LastAttempted, plan.State.Partition);
-                        return ClosedResult(progress.LastHandled);
-                    }
+                    LogCancelled(progress.LastAttempted, plan.State.Partition);
+                    return ClosedResult(progress.LastHandled);
+                }
 
-                    if (await IsClosedForResume(plan.State))
-                    {
-                        return ClosedResult(progress.LastHandled);
-                    }
+                // The first slice was checked with the batch above; later ones are checked like later batches.
+                if (sliceIndex > 0 && await IsClosedForResume(plan.State))
+                {
+                    return ClosedResult(progress.LastHandled);
                 }
 
                 var slice = slices[sliceIndex];
@@ -224,13 +266,6 @@ public partial class HandleEventsForPartition
                     : await ApplyBatchResult(plan, progress, handleEventsResult, slice, cancellationToken);
                 if (outcome.Result is { } stopped) return stopped;
                 if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
-
-                // An unacknowledged call stops the batch. If it left unsent slices, stop the scan as well.
-                if (IsUnacknowledgedSlice(slice, handleEventsResult))
-                {
-                    if (sliceIndex + 1 < slices.Count) return ClosedResult(progress.LastHandled);
-                    break;
-                }
             }
 
             progress.LastScanned = GetLastScanned(progress.LastScanned, plan.Events);
@@ -241,6 +276,10 @@ public partial class HandleEventsForPartition
             var outcome = await FinishRebuild(plan, progress, finished, cancellationToken);
             if (outcome.Result is { } stopped) return stopped;
             if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
+        }
+        else
+        {
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         LogHandledAll(plan.State, progress.LastHandled);
@@ -283,14 +322,34 @@ public partial class HandleEventsForPartition
         }
     }
 
-    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken) =>
-        _subscriber is IWebhookObserverSubscriber or IAmOwnedByClient
-            ? await TryHandleEvents(plan, slice, cancellationToken)
-            : await TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(plan, slice, cancellationToken),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken)
+    {
+        if (_subscriber is IWebhookObserverSubscriber or IAmOwnedByClient)
+        {
+            return await TryHandleEvents(plan, slice, cancellationToken);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(plan, slice, cancellationToken);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
 
     async Task<BatchOutcome> ApplyBatchResult(DeliveryPlan plan, PerformProgress progress, HandledBatch handleEventsResult, AppendedEvent[]? slice, CancellationToken cancellationToken)
     {
@@ -323,8 +382,14 @@ public partial class HandleEventsForPartition
             ObserverSubscriberState.Deferred => await ApplyDeferred(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Failed => await ApplyFailed(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Disconnected => ApplyDisconnected(plan, progress, batch),
-            _ => BatchOutcome.Continue
+            _ => await ApplyFailed(plan, progress, batch with { Result = FailedByUnknownAnswer(plan, batch.Result) }, cancellationToken)
         };
+
+    ObserverSubscriberResult FailedByUnknownAnswer(DeliveryPlan plan, ObserverSubscriberResult answer)
+    {
+        logger.SubscriberAnsweredWithUnknownState(plan.State.Partition, answer.State);
+        return ObserverSubscriberResult.Failed(answer.LastSuccessfulObservation, "The subscriber answered with an unknown state");
+    }
 
     async Task<BatchOutcome> ApplyOk(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
     {
@@ -360,39 +425,46 @@ public partial class HandleEventsForPartition
 
     async Task<BatchOutcome> ApplyFailed(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
     {
-        var eventObserverResult = batch.Result;
+        var claimedHandledEvents = batch.Result.HandledAnyEvents;
+        var eventObserverResult = batch.Result with { LastSuccessfulObservation = FailedDelivery.LastHandled(batch.Result.LastSuccessfulObservation, batch.HandledEvents) };
+        batch = batch with { Result = eventObserverResult };
         var handledCount = EventCount.Zero;
         if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
         {
             handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
-        var failure = new BatchFailure(
-            eventObserverResult.ExceptionMessages.ToArray(),
-            eventObserverResult.ExceptionStackTrace,
-            FailureKind.Handling,
-            eventObserverResult.FailurePolicy,
-            eventObserverResult.WebhookGone);
-        if (eventObserverResult.HandledAnyEvents)
-        {
-            var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
-            progress.LastAttempted = failedEvent is not null
-                ? failedEvent.Context.SequenceNumber
-                : eventObserverResult.LastSuccessfulObservation.Next();
+        var refusedRetry = plan.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } stored } &&
+            eventObserverResult.RefusedRetry is { } reported && reported.StoredPosition == stored
+                ? eventObserverResult.RefusedRetry
+                : null;
+        var failure = refusedRetry is not null
+            ? new BatchFailure([ObserverSubscriberResult.RefusedRetryReason], string.Empty, FailureKind.Handling, WebhookDeliveryFailurePolicy.ParkPartition)
+            : new BatchFailure(
+                eventObserverResult.ExceptionMessages.ToArray(),
+                eventObserverResult.ExceptionStackTrace,
+                FailureKind.Handling,
+                eventObserverResult.FailurePolicy,
+                eventObserverResult.WebhookGone);
+        progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
-            if (!await CommitHandledEvents(plan, progress, batch, cancellationToken))
-            {
-                return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
-            }
-        }
-        else
+        // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the
+        // subscriber claimed events and none of them was handled, the progress already made is confirmed again to find that out.
+        var isOpen = eventObserverResult.HandledAnyEvents
+            ? await CommitHandledEvents(plan, progress, batch, cancellationToken)
+            : !claimedHandledEvents || await ReportFromWork(progress.LastHandled);
+        if (!isOpen)
         {
-            progress.LastAttempted = batch.HandledEvents[0].Context.SequenceNumber;
+            return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         }
 
-        // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
-        if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        if (refusedRetry is { } refusal)
         {
+            progress.LastAttempted = refusal.Event;
+        }
+        else if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        {
+            // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
             progress.LastAttempted = eventObserverResult.FailedAt;
         }
 
@@ -519,6 +591,8 @@ public partial class HandleEventsForPartition
         return new(deliveryTarget.ConnectedClient ?? subscription.Arguments)
         {
             ReplayEpoch = currentState.ReplayEpoch,
+            RetriesFailedPartition = currentState.RetriesFailedPartition,
+            RetryPosition = currentState.RetryPosition,
             Origin = currentState.EpisodeId is not null || currentState.DeferralId is not null
                 ? ObservationOrigin.Retry
                 : currentState.EventObservationState.ToObservationOrigin()

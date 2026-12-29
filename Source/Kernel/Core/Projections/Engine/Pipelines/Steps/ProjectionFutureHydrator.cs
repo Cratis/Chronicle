@@ -22,6 +22,7 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
     /// <param name="future">The reference to hydrate.</param>
     /// <returns>The released event, or null when it was redacted.</returns>
     /// <exception cref="MissingEventForProjectionFuture">The event is not in the event sequence.</exception>
+    /// <exception cref="ProjectionFutureEventMismatch">Another event is stored at the sequence number.</exception>
     internal Task<AppendedEvent?> Read(IProjection projection, ProjectionFuture future)
     {
         var reference = future.Event.Context;
@@ -33,6 +34,27 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
         }
 
         return released;
+    }
+
+    /// <summary>Reads the event as it is stored, without releasing it.</summary>
+    /// <param name="sequenceNumber">The sequence number of the event.</param>
+    /// <returns>The stored event, or null when there is none at the sequence number.</returns>
+    internal async Task<AppendedEvent?> ReadStoredEvent(EventSequenceNumber sequenceNumber)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var cursor = await eventSequence.GetRange(sequenceNumber, sequenceNumber, cancellationToken: cancellationToken);
+        while (await cursor.MoveNext())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (cursor.Current.FirstOrDefault() is { } @event)
+            {
+                return @event;
+            }
+        }
+
+        // Some providers stop enumeration rather than throwing on cancellation.
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
     }
 
     async Task<AppendedEvent?> Release(IProjection projection, EventContext reference)
@@ -52,7 +74,7 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
 
         if (stored.Context.EventType.Id != reference.EventType.Id || stored.Context.EventSourceId != reference.EventSourceId)
         {
-            throw new InvalidOperationException("The stored event does not match the projection future reference.");
+            throw new ProjectionFutureEventMismatch(reference.SequenceNumber);
         }
 
         using var scope = new StoredFutureReleaseScope();
@@ -64,23 +86,5 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
         return projection is Projection { ReleaseCompatibilityFutureEvent: { } release }
             ? await release(stored)
             : throw new InvalidOperationException("No compatibility release is available for the projection future.");
-    }
-
-    async Task<AppendedEvent?> ReadStoredEvent(EventSequenceNumber sequenceNumber)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var cursor = await eventSequence.GetRange(sequenceNumber, sequenceNumber, cancellationToken: cancellationToken);
-        while (await cursor.MoveNext())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (cursor.Current.FirstOrDefault() is { } @event)
-            {
-                return @event;
-            }
-        }
-
-        // Some providers stop enumeration rather than throwing on cancellation.
-        cancellationToken.ThrowIfCancellationRequested();
-        return null;
     }
 }

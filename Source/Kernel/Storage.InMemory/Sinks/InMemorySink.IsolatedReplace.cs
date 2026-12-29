@@ -37,6 +37,8 @@ public partial class InMemorySink
                 _collection[keyValue] = replacement;
                 _lastHandledEventSequenceNumbers[keyValue] = watermark.Value;
             }
+
+            _claims.Remove(keyValue);
         }
 
         NotifyChanged(keyValue, wrotePrimary: true);

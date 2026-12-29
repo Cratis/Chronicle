@@ -108,7 +108,11 @@ public partial class Observer
     /// recorded on such a failure, so it identifies the failure also after the original attempt was trimmed.
     /// </remarks>
     static bool HasLostItsCatchUp(FailedPartition failure) =>
+        RefusedRetryAttempt(failure) is not null ||
         failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]) || IsReplayStartMark(_));
+
+    static FailedPartitionAttempt? RefusedRetryAttempt(FailedPartition failure) =>
+        failure.Attempts.FirstOrDefault(_ => _.Messages.SequenceEqual([ObserverSubscriberResult.RefusedRetryReason]));
 
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
@@ -174,7 +178,8 @@ public partial class Observer
 
         var request = jobs.Select(_ => _.Request).OfType<CatchUpObserverPartitionRequest>().FirstOrDefault(_ =>
             claim is not null && _.ObserverKey == _observerKey && _.Key == partition && _.OwnershipEpoch == claim.Epoch.Value && _.FromSequenceNumber.IsActualValue);
-        if (request is null)
+        var from = request?.FromSequenceNumber ?? (HandedOverCatchUpOf(partition) is { } handedOver ? handedOver.ResumePosition : EventSequenceNumber.Unavailable);
+        if (!from.IsActualValue)
         {
             // The failure is stored before the hold goes, so a crash in between can not let later events through.
             logger.OwnerlessCatchUpHasNoReliablePosition(partition, claim?.ResumePosition ?? EventSequenceNumber.Unavailable);
@@ -184,7 +189,75 @@ public partial class Observer
             return;
         }
 
-        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber);
+        await RestartOwnerlessCatchUp(partition, from);
+    }
+
+    /// <summary>
+    /// Gets the claim of a catch-up that took over from a replay and has no job yet.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The claim, or null when the partition has none.</returns>
+    /// <remarks>
+    /// The pending catch-up records the first undelivered event. A normal claim can name its catch-up job but its resume
+    /// position alone does not establish which events that job owed.
+    /// </remarks>
+    PartitionClaim? HandedOverCatchUpOf(Key partition) =>
+        State.CatchingUpPartitions.Contains(partition) &&
+        _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp, Job: { } job } claim &&
+        job != JobId.NotSet &&
+        claim.PendingWork is [{ Holder: ClaimHolderKind.PartitionCatchUp } pending] &&
+        pending.Partition == partition && pending.From == claim.ResumePosition
+            ? claim
+            : null;
+
+    /// <summary>
+    /// Lets a catch-up take over from a replay that ends, when the observer's cursor does not lead to the events after it.
+    /// </summary>
+    /// <param name="partition">The partition whose replay ends.</param>
+    /// <param name="replayJob">The job that ran the replay.</param>
+    /// <param name="from">The first event the replay did not read.</param>
+    /// <returns>The epoch of the claim, or null when nothing was handed over.</returns>
+    /// <remarks>
+    /// The caller stores it in the write that removes the replay's hold, so that a restart before the catch-up starts finds
+    /// the partition owned.
+    /// </remarks>
+    ClaimEpoch? HandOverReplayToCatchUp(Key partition, JobId? replayJob, EventSequenceNumber from)
+    {
+        if (replayJob is null || replayJob == JobId.NotSet || !from.IsActualValue ||
+            !CanGrantClaims() || IsQuarantined || IsObserverReplaying() || HasStoredFailure(partition))
+        {
+            return null;
+        }
+
+        // A catch-up of the whole observer left the partition out while it was replayed, and moves the cursor when it ends.
+        if (from >= State.NextEventSequenceNumber && _shadowClaims.ObserverWide?.Holder != ClaimHolderKind.ObserverCatchUp) return null;
+
+        State.CatchingUpPartitions.Add(partition);
+        _partitionHoldsVersion++;
+        InvalidateLagGauge();
+        GuardShadowClaims(() => ReportShadowDivergences(_shadowClaims.Grant(
+            partition, ClaimHolderKind.PartitionCatchUp, replayJob, from, [new(partition, ClaimHolderKind.PartitionCatchUp, from, _clock.GetUtcNow())])));
+        return HandedOverCatchUpOf(partition)?.Epoch;
+    }
+
+    async Task ReleaseHandedOverCatchUp(Key partition)
+    {
+        if (HandedOverCatchUpOf(partition) is null) return;
+        ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
+
+        // The hold can also be a registration of the observer's own catch-up, which releases it when it ends.
+        if (_shadowClaims.ObserverWide?.Holder == ClaimHolderKind.ObserverCatchUp)
+        {
+            await WriteStateAsync();
+            return;
+        }
+
+        await ReleaseOwnerlessCatchUpHold(partition);
+    }
+
+    void DropHandedOverCatchUpHold(Key partition, ClaimEpoch? handedOver)
+    {
+        if (handedOver is not null && _shadowClaims.ObserverWide?.Holder != ClaimHolderKind.ObserverCatchUp) ReleaseCatchUpHold(partition);
     }
 
     async Task StoreLostCatchUp(Key partition)
@@ -303,19 +376,21 @@ public partial class Observer
     /// <param name="replayedPartitions">The partitions the replay handled successfully, and how far.</param>
     /// <param name="coversEveryEventType">Whether the replay read every event type the observer observes now.</param>
     /// <param name="replayStartedAt">When the replay started.</param>
+    /// <param name="confirmsCoverage">Any additional evidence required to clear this failure.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The replay read the partition from its first event, so the failure needs no position. Events after what it handled
     /// are caught up from the observer's own cursor, as for every other partition.
     /// </remarks>
-    async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt)
+    async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt, Func<EventSequenceNumber, Task<bool>>? confirmsCoverage = null)
     {
         var lastAttempt = failure.LastAttempt;
-        var covered = coversEveryEventType &&
-            replayedPartitions.TryGetValue(failure.Partition, out var handledTo) && handledTo.IsActualValue &&
-            (!lastAttempt.SequenceNumber.IsActualValue || lastAttempt.SequenceNumber <= handledTo) &&
-            lastAttempt.Occurred <= replayStartedAt;
-        if (!covered || !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
+        if (!coversEveryEventType ||
+            !replayedPartitions.TryGetValue(failure.Partition, out var handledTo) || !handledTo.IsActualValue ||
+            (lastAttempt.SequenceNumber.IsActualValue && lastAttempt.SequenceNumber > handledTo) ||
+            lastAttempt.Occurred > replayStartedAt ||
+            (confirmsCoverage is not null && !await confirmsCoverage(handledTo)) ||
+            !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
         {
             logger.PartitionNeedsAnotherFullReplay(failure.Partition);
         }

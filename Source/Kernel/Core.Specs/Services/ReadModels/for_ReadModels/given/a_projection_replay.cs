@@ -16,6 +16,7 @@ public class a_projection_replay : all_dependencies
 {
     protected static readonly EventType Mapped = new("A", EventTypeGeneration.First);
     protected static readonly EventType Unmapped = new("B", EventTypeGeneration.First);
+    protected IEventSequenceStorage _eventSequenceStorage;
     protected IProjection _projection;
     protected ProjectionDefinition _definition;
     protected AppendedEvent[] _processedEvents;
@@ -50,17 +51,17 @@ public class a_projection_replay : all_dependencies
         var definitions = Substitute.For<IReadModelDefinitionsStorage>();
         definitions.Get(_readModelDefinition.Identifier).Returns(_readModelDefinition);
         _eventStoreStorage.ReadModels.Returns(definitions);
-        var sequence = Substitute.For<IEventSequenceStorage>();
-        _namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(sequence);
+        _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
+        _namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(_eventSequenceStorage);
         AppendedEvent[] stored =
         [
             new(EventContext.EmptyWithEventSourceId("source") with { EventType = Mapped, SequenceNumber = 1 }, new()),
             new(EventContext.EmptyWithEventSourceId("source") with { EventType = Unmapped, SequenceNumber = 2 }, new()),
             new(EventContext.EmptyWithEventSourceId("source") with { EventType = Mapped, SequenceNumber = 3 }, new())
         ];
-        sequence.GetEventsWithLimit(EventSequenceNumber.First, 3, eventTypes: Arg.Any<IEnumerable<EventType>>())
+        _eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, 3, eventTypes: Arg.Any<IEnumerable<EventType>>())
             .Returns(call => CursorFor(stored, call.Arg<IEnumerable<EventType>>()));
-        sequence.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: null, eventTypes: Arg.Any<IEnumerable<EventType>>())
+        _eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: null, eventTypes: Arg.Any<IEnumerable<EventType>>())
             .Returns(call => CursorFor(stored, call.Arg<IEnumerable<EventType>>()));
     }
 
