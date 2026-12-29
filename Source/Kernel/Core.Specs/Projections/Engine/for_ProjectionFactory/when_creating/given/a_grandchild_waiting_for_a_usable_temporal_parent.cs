@@ -24,7 +24,7 @@ public class a_grandchild_waiting_for_a_usable_temporal_parent : a_keyed_project
     protected IEnumerable<IDictionary<string, object?>> Notes => Children(_sink.Collection[_rootId], "notes");
 
     protected int ReplyWarnings => _pipelineLogger.Entries.Count(entry => entry.Level == LogLevel.Warning &&
-        entry.State.Any(field => field.Key == "SequenceNumber" && Equals(field.Value, _reply.Context.SequenceNumber.Value)));
+        entry.State.Any(pair => pair.Key == "SequenceNumber" && Equals(pair.Value, _reply.Context.SequenceNumber.Value)));
 
     protected static IEnumerable<IDictionary<string, object?>> Children(IDictionary<string, object?> row, string property) =>
         row.TryGetValue(property, out var value) && value is IEnumerable children ? children.Cast<IDictionary<string, object?>>() : [];
