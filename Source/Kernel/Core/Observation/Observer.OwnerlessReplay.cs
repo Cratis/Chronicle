@@ -56,8 +56,11 @@ public partial class Observer
         {
             if (!_ownerlessReplays.TryGetValue(partition, out var queuedEpoch) || queuedEpoch != epoch) continue;
             _ownerlessReplays.Remove(partition);
+            if (ContinuedReplayOf(partition) is not null) continue;
             if (!HasUnconfirmedReplayStart(partition)) await RepairOwnerlessReplay(partition, new(epoch));
         }
+
+        await ContinueReplays();
     }
 
     bool HasUnconfirmedReplayStart(Key partition) =>
@@ -436,7 +439,10 @@ public partial class Observer
         }
 
         var upTo = job?.Request.ToSequenceNumber;
-        if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
+
+        // A continued replay always has an end, and later events wait behind its hold, so its retry keeps the end from any event.
+        var retriesEverything = resumeAt == EventSequenceNumber.First && ContinuedReplayOf(partition) is null;
+        if (retriesEverything || upTo == EventSequenceNumber.Max) upTo = null;
         var attemptBefore = LastAttemptOn(partition);
         try
         {

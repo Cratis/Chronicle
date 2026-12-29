@@ -68,14 +68,20 @@ public class JobStateWithLastHandledEvent : JobState
     public IList<ReplayPartitionStep> ReplayPartitionSteps { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets the partitions left incomplete by catch-up. Null means no list was written, as with older jobs.
+    /// Gets or sets the partitions left incomplete by catch-up or a replay. Null means no list was written, as with older jobs.
     /// </summary>
     public IList<IncompletePartition>? IncompletePartitions { get; set; }
 
     /// <summary>
-    /// Gets or sets whether catch-up left too many incomplete partitions to store individually and must restart.
+    /// Gets or sets whether catch-up or a replay left too many incomplete partitions to store individually and must restart.
     /// </summary>
     public bool IncompletePartitionsOverflowed { get; set; }
+
+    /// <summary>
+    /// Gets or sets the last event the replay was to hand out as replayed, for every partition alike. Everything after it is new.
+    /// Unavailable means it was not recorded, as with older jobs.
+    /// </summary>
+    public EventSequenceNumber ReplayEndSequenceNumber { get; set; } = EventSequenceNumber.Unavailable;
 
     /// <summary>
     /// Gets or sets a value indicating whether the replay walks the whole sequence in one step instead of one step per partition.

@@ -4,6 +4,7 @@
 using System.Collections;
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Reflection;
 using MongoDB.Bson;
@@ -105,22 +106,12 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
         return expandoObject;
     }
 
-    /// <summary>
-    /// Gets whether the schema marks its value as protected. Asked for every string value converted, so the
-    /// memoized recursive answer is consulted first: when it is no, there is nothing at this level either.
-    /// </summary>
-    /// <param name="schema">The <see cref="JsonSchema"/> of the value.</param>
-    /// <returns>True when the value is protected.</returns>
-    static bool HasProtectedValueMetadata(JsonSchema schema) =>
-        (schema.HasComplianceMetadata() && schema.GetComplianceMetadata().Any()) ||
-        (schema.HasSecurityMetadata() && schema.GetSecurityMetadata().Any());
-
     BsonValue ConvertToBsonValue(object? value, JsonSchema schemaProperty)
     {
         // Compliance handlers replace protected scalar values with opaque strings while the registered schema
         // intentionally remains the schema of the plaintext event. Persist the ciphertext as-is rather than
         // coercing it through the plaintext scalar type.
-        if (value is string compliantValue && HasProtectedValueMetadata(schemaProperty))
+        if (value is string compliantValue && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
         {
             return new BsonString(compliantValue);
         }
@@ -171,7 +162,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
             return null;
         }
 
-        if (bsonValue is BsonString compliantValue && HasProtectedValueMetadata(schemaProperty))
+        if (bsonValue is BsonString compliantValue && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
         {
             return compliantValue.Value;
         }

@@ -275,6 +275,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
             InFlightPartitions = existing.InFlightPartitions,
             HeldBackDeliveries = existing.HeldBackDeliveries,
             WebhookRetirement = existing.WebhookRetirement,
+            LastConcludedReplayJob = existing.LastConcludedReplayJob,
             AlertLifecycleId = existing.AlertLifecycleId,
             AlertRevision = existing.AlertRevision,
             AlertDisposition = existing.AlertDisposition,
