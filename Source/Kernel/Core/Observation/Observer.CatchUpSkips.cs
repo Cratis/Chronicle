@@ -48,7 +48,7 @@ public partial class Observer
     bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
 
     HashSet<Key> CatchUpCoverageExclusions() => _catchUpSkipRound is { } round
-        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key)]
+        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key), .. round.ExcludedForOwnCatchUp]
         : [];
 
     /// <summary>

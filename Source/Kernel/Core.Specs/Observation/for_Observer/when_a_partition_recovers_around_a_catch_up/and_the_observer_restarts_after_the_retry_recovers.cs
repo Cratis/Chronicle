@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
@@ -28,6 +27,7 @@ public class and_the_observer_restarts_after_the_retry_recovers : given.a_failin
         var (jobId, request) = _walks.Single();
         await _observer.RegisterCatchingUpPartitions(jobId, request.OwnershipEpoch, [], true, preparingSteps: true);
         Append(9UL, Partition);
+        Append(11UL, "other");
         Append(12UL, "other");
         await Crash();
         _observer.SetSubscription(subscription);

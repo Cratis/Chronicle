@@ -1480,16 +1480,15 @@ public partial class HandleEventsForObserver(
     {
         var jobs = storage.GetEventStore(state.ObserverKey.EventStore).GetNamespace(state.ObserverKey.Namespace).Jobs;
         var read = await jobs.Read<JobStateWithLastHandledEvent>(state.Id.JobId);
-        if (read.TryGetResult(out var job))
+        if (read.TryGetError(out var error) && error == Cratis.Choreography.Storage.Jobs.JobError.NotFound)
         {
-            if (job.IncompletePartitions is { } exclusions) return exclusions.Select(_ => _.Partition).ToHashSet();
-        }
-        else if (!read.TryGetError(out var error) || error != Cratis.Choreography.Storage.Jobs.JobError.NotFound)
-        {
-            read.RethrowError();
+            return [.. await _observer.GetFailedPartitionKeys()];
         }
 
-        return [.. await _observer.GetFailedPartitionKeys()];
+        read.RethrowError();
+        return read.GetResult().IncompletePartitions is { } exclusions
+            ? exclusions.Select(_ => _.Partition).ToHashSet()
+            : [.. await _observer.GetFailedPartitionKeys()];
     }
 
     IEventSequenceStorage GetEventSequenceStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>
