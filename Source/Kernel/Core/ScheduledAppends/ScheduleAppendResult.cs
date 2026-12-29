@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.ScheduledAppends;
 /// The result of scheduling an append.
 /// </summary>
 /// <param name="Status">The outcome.</param>
-/// <param name="Revision">The revision now stored for the key. Zero when the append was rejected.</param>
+/// <param name="Revision">The revision now stored for the key. Zero when the append was rejected or its outcome is unknown.</param>
 /// <param name="Errors">Why the append was rejected.</param>
 [GenerateSerializer]
 public record ScheduleAppendResult(

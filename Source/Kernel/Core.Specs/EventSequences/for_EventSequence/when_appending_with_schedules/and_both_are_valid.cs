@@ -21,4 +21,5 @@ public class and_both_are_valid : given.an_event_sequence_with_schedules
     [Fact] void should_schedule_the_append() => _scheduled?.Due.ShouldEqual(_due);
     [Fact] void should_wake_the_scheduled_appends_so_the_schedule_is_armed() => _scheduler.Received(1).Wake();
     [Fact] void should_report_the_schedule_as_scheduled() => _result.Schedules.Single().Status.ShouldEqual(ScheduleAppendStatus.Scheduled);
+    [Fact] void should_not_read_the_schedules_back() => _scheduleReads.ReceivedCalls().ShouldBeEmpty();
 }
