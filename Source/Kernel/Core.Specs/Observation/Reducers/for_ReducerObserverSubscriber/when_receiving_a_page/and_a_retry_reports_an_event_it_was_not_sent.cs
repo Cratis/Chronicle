@@ -9,14 +9,13 @@ using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.Reducers.Clients.for_ReducerObserverSubscriber.when_receiving_a_page;
 
+[PerFactSpecificationLifecycle]
 public class and_a_retry_reports_an_event_it_was_not_sent : given.a_page_subscriber
 {
     IReadOnlyDictionary<Key, ReducerSubscriberResult> _pipelineResults;
-    ObserverSubscriberContext _context;
 
     void Establish()
     {
-        _context = new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "connection" }) { Origin = ObservationOrigin.Retry };
         _clientResults["first"] = new(ObserverSubscriberResult.Ok(2UL), new ExpandoObject());
         _firstPipeline.ReducePage(Arg.Any<IReadOnlyList<ReducerContext>>(), Arg.Any<ReducerPageDelegate>(), Arg.Any<bool>()).Returns(async call =>
         {
@@ -26,10 +25,21 @@ public class and_a_retry_reports_an_event_it_was_not_sent : given.a_page_subscri
         });
     }
 
-    async Task Because() => _result = await _subscriber.OnNextPartitions(Batches, _context);
+    [Theory]
+    [InlineData(ObservationOrigin.CatchUp, true, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.Replay, true, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.Retry, null, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.CatchUp, null, ObserverSubscriberState.Ok)]
+    [InlineData(ObservationOrigin.Replay, null, ObserverSubscriberState.Ok)]
+    public async Task should_only_fail_the_impossible_answer_when_retrying_a_failed_partition(ObservationOrigin origin, bool? retriesFailedPartition, ObserverSubscriberState expected)
+    {
+        _result = await _subscriber.OnNextPartitions(
+            Batches,
+            new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "connection" }) { Origin = origin, RetriesFailedPartition = retriesFailedPartition });
 
-    [Fact] void should_fail_the_partition_that_reported_an_impossible_position() => ResultFor("first").State.ShouldEqual(ObserverSubscriberState.Failed);
-    [Fact] void should_report_nothing_as_handled_for_that_partition() => ResultFor("first").LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
-    [Fact] void should_return_a_failure_to_the_pipeline_instead_of_a_result_it_can_write() => _pipelineResults[(Key)"first"].ObserverResult.State.ShouldEqual(ObserverSubscriberState.Failed);
-    [Fact] void should_keep_the_answer_of_the_other_partition() => (ResultFor("second").State, ResultFor("second").LastSuccessfulObservation).ShouldEqual((ObserverSubscriberState.Ok, (EventSequenceNumber)2UL));
+        (ResultFor("first").State, _pipelineResults[(Key)"first"].ObserverResult.State).ShouldEqual((expected, expected));
+        ResultFor("first").LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
+        ResultFor("second").State.ShouldEqual(ObserverSubscriberState.Ok);
+        ResultFor("second").LastSuccessfulObservation.ShouldEqual((EventSequenceNumber)2UL);
+    }
 }

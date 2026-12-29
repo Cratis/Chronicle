@@ -7,27 +7,33 @@ using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.Reactors.Clients.for_ReactorObserverSubscriber.when_the_client_reports_an_event_it_was_not_sent;
 
+[PerFactSpecificationLifecycle]
 public class and_the_delivery_is_a_retry : given.a_subscriber
 {
-    ObserverSubscriberResult _result;
-
-    void Establish() => _context = _context with { Origin = ObservationOrigin.Retry };
-
-    async Task Because()
+    [Theory]
+    [InlineData(ObservationOrigin.CatchUp, true, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.Replay, true, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.Retry, null, ObserverSubscriberState.Failed)]
+    [InlineData(ObservationOrigin.CatchUp, null, ObserverSubscriberState.Ok)]
+    [InlineData(ObservationOrigin.Replay, null, ObserverSubscriberState.Ok)]
+    public async Task should_only_fail_deliveries_that_retry_a_failed_partition(ObservationOrigin origin, bool? retriesFailedPartition, ObserverSubscriberState expected)
     {
         var content = new ExpandoObject();
         ((IDictionary<string, object?>)content)["value"] = "private-content";
         var delivery = _subscriber.OnNext(
             "private-partition",
             [AppendedEvent.EmptyWithEventSequenceNumber(17) with { Content = content }, AppendedEvent.EmptyWithEventSequenceNumber(28)],
-            _context);
+            _context with { Origin = origin, RetriesFailedPartition = retriesFailedPartition });
         _completion.SetResult(ObserverSubscriberResult.Ok(39UL));
-        _result = await delivery;
-    }
+        var result = await delivery;
 
-    [Fact] void should_fail_the_delivery() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
-    [Fact] void should_report_nothing_as_handled() => _result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
-    [Fact] void should_name_the_reported_position_and_the_delivered_bounds() =>
-        new[] { "39", "17", "28" }.All(string.Join(' ', _result.ExceptionMessages).Contains).ShouldBeTrue();
-    [Fact] void should_not_expose_the_partition_or_event_content() => string.Join(' ', _result.ExceptionMessages).ShouldNotContain("private-");
+        result.State.ShouldEqual(expected);
+        result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
+        if (expected == ObserverSubscriberState.Failed)
+        {
+            var message = string.Join(' ', result.ExceptionMessages);
+            new[] { "39", "17", "28" }.All(message.Contains).ShouldBeTrue();
+            message.ShouldNotContain("private-");
+        }
+    }
 }

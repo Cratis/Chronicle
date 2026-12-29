@@ -97,11 +97,11 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         await PrepareRecovery(ObserverType.Projection, replayEpoch, replayUpTo);
     }
 
-    protected async Task PrepareReducerRetry(ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
+    protected async Task PrepareReducerRetry(ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null, bool hasStoredState = true)
     {
         _reducerDelivery = Substitute.For<IReducerObserverSubscriber>();
         _silo.AddProbe(_ => _reducerDelivery);
-        await SetUpTarget(_partition, ObserverType.Reducer, typeof(IReducerObserverSubscriber));
+        await SetUpTarget(_partition, ObserverType.Reducer, typeof(IReducerObserverSubscriber), hasStoredState);
 
         var reducerId = new ReducerId(_observerKey.ObserverId.Value);
         _reducerDefinition = new(reducerId, _observerKey.EventSequenceId, [], _readModel.Identifier, true, []);
@@ -112,7 +112,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         await PrepareRecovery(ObserverType.Reducer, replayEpoch, replayUpTo);
     }
 
-    protected async Task<ReducerObserverSubscriber> ActivateReducerSubscriber()
+    protected async Task<ReducerObserverSubscriber> ActivateReducerSubscriber(ReducerSubscriberResult? answer = null)
     {
         var silo = new TestKitSilo();
         var state = Substitute.For<global::Orleans.Core.IStorage<ReducerDefinition>>();
@@ -128,16 +128,19 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
             Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<ReduceOperation>(),
             Arg.Any<TaskCompletionSource<ReducerSubscriberResult>>()))
-            .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(new(ObserverSubscriberResult.Ok(_failedAt), null)));
+            .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(answer ?? new(ObserverSubscriberResult.Ok(_failedAt), null)));
         silo.AddService(mediator);
         silo.AddService(NullLogger<ReducerObserverSubscriber>.Instance);
         silo.AddService<TimeProvider>(TimeProvider.System);
         silo.AddService(_configurationProvider);
+        var compliance = Substitute.For<IReadModelsCompliance>();
+        compliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
+            .Returns(call => call.Arg<ExpandoObject>());
         var pipeline = new ReducerPipeline(
             _readModel,
             _sink,
             new ObjectComparer(),
-            Substitute.For<IReadModelsCompliance>(),
+            compliance,
             _observerKey.EventStore,
             _observerKey.Namespace,
             _sink.EnsureProvenance);
@@ -167,7 +170,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
             WebhookDeliveryFailurePolicy.ParkPartition);
     }
 
-    async Task SetUpTarget(Key partition, ObserverType observerType, Type subscriberType)
+    async Task SetUpTarget(Key partition, ObserverType observerType, Type subscriberType, bool hasStoredState = true)
     {
         _partition = partition;
         _subscription = new(_observerKey.ObserverId, _observerKey, [], subscriberType, SiloAddress.Zero);
@@ -197,12 +200,16 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         _sink = new InMemorySink(_readModel, new TypeFormats());
         _storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Sinks.GetFor(_readModel).Returns(_sink);
 
-        var stored = EventAt(_storedPosition);
-        var state = new ExpandoObject();
-        ((IDictionary<string, object?>)state)["count"] = 1;
-        var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), stored, new ExpandoObject());
-        changeset.ReplaceState(state, [new PropertyDifference(new PropertyPath("count"), null, 1)]);
-        await _sink.ApplyChanges(partition, changeset, _storedPosition, SinkWriteMode.Always);
+        if (hasStoredState)
+        {
+            var stored = EventAt(_storedPosition);
+            var state = new ExpandoObject();
+            ((IDictionary<string, object?>)state)["count"] = 1;
+            var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), stored, new ExpandoObject());
+            changeset.ReplaceState(state, [new PropertyDifference(new PropertyPath("count"), null, 1)]);
+            await _sink.ApplyChanges(partition, changeset, _storedPosition, SinkWriteMode.Always);
+        }
+
         _eventCursor.Current.Returns([EventAt(_failedAt)]);
     }
 
