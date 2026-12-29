@@ -87,6 +87,17 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
         return match.PlainText;
     }
 
+    /// <summary>
+    /// Checks whether two encrypted values were protected by the same certificate.
+    /// </summary>
+    /// <param name="first">The first encrypted value.</param>
+    /// <param name="second">The second encrypted value.</param>
+    /// <returns>True if both carry the same key id; false if they differ or either carries none.</returns>
+    internal static bool IsProtectedBySameCertificate(string first, string second) =>
+        TryReadKeyId(first, out var firstKeyId, out _) &&
+        TryReadKeyId(second, out var secondKeyId, out _) &&
+        string.Equals(firstKeyId, secondKeyId, StringComparison.OrdinalIgnoreCase);
+
     static bool TryReadKeyId(string value, out string keyId, out string cipherText)
     {
         keyId = string.Empty;
