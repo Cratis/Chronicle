@@ -545,10 +545,11 @@ public partial class Observer
         var keepsClaimedHolds = !_claimsTrusted || claim is { Holder: ClaimHolderKind.ObserverCatchUp };
 
         var job = storedConclusion;
+
         // An in-memory skip still needs settlement, but only a durable list can recover it after a restart.
         var needsIncompleteConclusion = !lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet;
         var needsStoredConclusion = needsIncompleteConclusion ||
-            (jobId != JobId.NotSet && (skipRound is null || skipRound.HasExclusions));
+            (jobId != JobId.NotSet && skipRound?.HasExclusions != false);
         if (needsStoredConclusion)
         {
             if (CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
@@ -1175,6 +1176,7 @@ public partial class Observer
 
         var jobSteps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
         var scope = await CatchUpDeliveryScope.Read(jobSteps, job.Id);
+
         // A listing without steps is not a registered scope. Keep preparation raised until the job registers or reports back.
         if (scope.WalkingEveryPartition || scope.Partitions.Any())
         {
