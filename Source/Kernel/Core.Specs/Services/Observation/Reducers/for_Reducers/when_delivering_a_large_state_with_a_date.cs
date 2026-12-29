@@ -47,7 +47,6 @@ public class when_delivering_a_large_state_with_a_date : given.an_observation_st
         var before = GC.GetAllocatedBytesForCurrentThread();
         var json = Deliver();
         _allocationFactor = (GC.GetAllocatedBytesForCurrentThread() - before) / (double)json.Length;
-        Console.WriteLine($"Reducer state with a date: {_allocationFactor:F2}× for {json.Length} ASCII bytes");
     }
 
     string Deliver()
