@@ -39,6 +39,7 @@ internal static class ReleasedClientValues
     /// <returns>Whether to format date or time values before serialization.</returns>
     internal static bool HasReadModelDates(JsonSchema schema) =>
         _hasReadModelDates.GetValue(schema, schema => new(HasReadModelDates(schema, []))).Value;
+
     /// <summary>
     /// Replaces blanked values with placeholders the client can read.
     /// </summary>
