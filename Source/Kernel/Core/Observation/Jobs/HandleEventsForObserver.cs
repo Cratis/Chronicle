@@ -1484,7 +1484,7 @@ public partial class HandleEventsForObserver(
         {
             if (job.IncompletePartitions is { } exclusions) return exclusions.Select(_ => _.Partition).ToHashSet();
         }
-        else if (!read.TryGetError(out var error) || error != JobError.NotFound)
+        else if (!read.TryGetError(out var error) || error != Cratis.Choreography.Storage.Jobs.JobError.NotFound)
         {
             read.RethrowError();
         }

@@ -248,6 +248,7 @@ public class CatchUpObserver(
         {
             logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Count);
             // Keep the exclusions even when there are too many incomplete steps to report individually.
+            if (State.IncompletePartitions is { Count: 0 }) State.IncompletePartitions = null;
         }
         else
         {
