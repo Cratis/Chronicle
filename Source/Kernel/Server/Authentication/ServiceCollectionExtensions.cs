@@ -16,8 +16,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.Net.Http.Headers;
 using OpenIddict.Validation.AspNetCore;
+using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
 using User = Cratis.Chronicle.Storage.Security.User;
 
 namespace Cratis.Chronicle.Server.Authentication;
