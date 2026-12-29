@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
@@ -1478,14 +1479,23 @@ public partial class HandleEventsForObserver(
     /// <returns>The union of the saved and current partitions to skip on this attempt.</returns>
     async Task<HashSet<Key>> ReadCatchUpExclusions(HandleEventsForObserverState state)
     {
-        var jobs = storage.GetEventStore(state.ObserverKey.EventStore).GetNamespace(state.ObserverKey.Namespace).Jobs;
-        var read = await jobs.Read<JobStateWithLastHandledEvent>(state.Id.JobId);
-        if (!read.TryGetError(out var error) || error != Cratis.Choreography.Storage.Jobs.JobError.NotFound)
+        IList<IncompletePartition>? saved = null;
+        try
         {
-            read.RethrowError();
+            var jobs = storage.GetEventStore(state.ObserverKey.EventStore).GetNamespace(state.ObserverKey.Namespace).Jobs;
+            var read = await jobs.Read<JobStateWithLastHandledEvent>(state.Id.JobId);
+            if (!read.TryGetError(out var error) || error != Cratis.Choreography.Storage.Jobs.JobError.NotFound)
+            {
+                read.RethrowError();
+            }
+
+            if (read.TryGetResult(out var job)) saved = job.IncompletePartitions;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && ObservationOnlyFailures.CanBeContained(exception))
+        {
+            logger.CatchUpExclusionsCouldNotBeRead(state.ObserverKey, state.Id.JobId, exception);
         }
 
-        var saved = read.TryGetResult(out var job) ? job.IncompletePartitions : null;
         return [.. (saved ?? []).Select(_ => _.Partition), .. await _observer.GetFailedPartitionKeys()];
     }
 

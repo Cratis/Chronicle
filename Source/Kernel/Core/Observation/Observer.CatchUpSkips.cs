@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
@@ -111,15 +112,29 @@ public partial class Observer
     /// <param name="jobId">The job registering its scope.</param>
     /// <returns>The stored job, if it is needed and exists.</returns>
     Task<JobStateWithLastHandledEvent?> ReadCatchUpJobForSkipRound(JobId jobId) =>
-        _catchUpSkipRound is null && jobId != JobId.NotSet ? ReadConcludingCatchUpJob(jobId) : Task.FromResult<JobStateWithLastHandledEvent?>(null);
+        _catchUpSkipRound is null && jobId != JobId.NotSet ? TryReadCatchUpExclusions(jobId) : Task.FromResult<JobStateWithLastHandledEvent?>(null);
+
+    async Task<JobStateWithLastHandledEvent?> TryReadCatchUpExclusions(JobId jobId)
+    {
+        try
+        {
+            return await ReadConcludingCatchUpJob(jobId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && ObservationOnlyFailures.CanBeContained(exception))
+        {
+            // Registration knows its scope and a complete conclusion knows its scanned position without this optional list.
+            logger.CatchUpExclusionsCouldNotBeRead(jobId, _observerKey, exception);
+            return null;
+        }
+    }
 
     /// <summary>Seeds a new round from the saved exclusions, including keys that have not recovered yet.</summary>
     /// <param name="job">The stored job.</param>
     void RestoreCatchUpSkipRound(JobStateWithLastHandledEvent? job)
     {
-        if (_catchUpSkipRound is not null || job?.Request is not CatchUpObserverRequest request) return;
+        if (_catchUpSkipRound is not null || job is not { Request: CatchUpObserverRequest request, IncompletePartitions: { } excluded }) return;
         BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
-        RecordCatchUpSkips(job.IncompletePartitions?.Select(_ => _.Partition) ?? []);
+        RecordCatchUpSkips(excluded.Select(_ => _.Partition));
     }
 
     /// <summary>Merges saved keys into the concluding round without taking work owned by another job.</summary>
