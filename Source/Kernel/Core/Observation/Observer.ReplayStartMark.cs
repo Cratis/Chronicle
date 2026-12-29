@@ -59,7 +59,10 @@ public partial class Observer
                 Occurred = _clock.GetUtcNow(),
                 SequenceNumber = last.SequenceNumber,
                 Messages = [ReplayStartedReason],
-                Kind = last.Kind
+                Kind = last.Kind,
+
+                // A timeout is restored as a delivery hold, so the mark must name the same delivery and deadline.
+                DeliveryFence = last.DeliveryFence
             };
 
             // Attempts in the current retry budget are never trimmed, so repeated replays must not pile up marks.
