@@ -6,24 +6,13 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Dynamic;
+using Cratis.Chronicle.Json;
+using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Storage.InMemory.Sinks;
 
 public partial class InMemorySink
 {
-    static PropertiesChanged<ExpandoObject> Detached(PropertiesChanged<ExpandoObject> propertiesChanged)
-    {
-        if (!propertiesChanged.Differences.Any(difference => NeedsDetaching(difference.Changed)))
-        {
-            return propertiesChanged;
-        }
-
-        return propertiesChanged with
-        {
-            Differences = [.. propertiesChanged.Differences.Select(difference => difference.WithChanged(Detached(difference.Changed)))]
-        };
-    }
-
     /// <summary>
     /// Copies a value taken from a change, so the row it is inserted into owns it.
     /// </summary>
@@ -114,6 +103,15 @@ public partial class InMemorySink
         return child is not null;
     }
 
+    PropertiesChanged<ExpandoObject> PrepareForWrite(PropertiesChanged<ExpandoObject> propertiesChanged)
+    {
+        return propertiesChanged with
+        {
+            Differences = [.. propertiesChanged.Differences.Select(difference => difference.WithChanged(Detached(
+                PropertyValueConversion.PrepareForWrite(_writeSchema.GetSchemaPropertyForPropertyPath(difference.PropertyPath), _writeTypeFormats, difference.Changed))))]
+        };
+    }
+
     ExpandoObject ApplyActualChanges(Key key, IEnumerable<Change> changes, ExpandoObject state)
     {
         var changesToApply = changes.ToList();
@@ -125,12 +123,14 @@ public partial class InMemorySink
             switch (change)
             {
                 case PropertiesChanged<ExpandoObject> propertiesChanged:
-                    state = Detached(propertiesChanged).ApplyToStateWithoutChildOperationConflicts(state, collectionPathsWithChildOperations, wholeCollectionReplacementPaths);
+                    state = PrepareForWrite(propertiesChanged).ApplyToStateWithoutChildOperationConflicts(state, collectionPathsWithChildOperations, wholeCollectionReplacementPaths);
                     break;
 
                 case ChildAdded childAdded:
                     var collection = state.EnsureCollection<ExpandoObject, object>(childAdded.ChildrenProperty, childAdded.ArrayIndexers);
-                    collection.InsertChild(Detached(childAdded.State)!, childAdded.Ordering, childAdded.IdentifiedByProperty);
+                    var schema = _writeSchema.GetSchemaForPropertyPath(childAdded.ChildrenProperty);
+                    var child = PropertyValueConversion.PrepareForWrite(schema, _writeTypeFormats, childAdded.State);
+                    collection.InsertChild((ExpandoObject)Detached(child)!, childAdded.Ordering, childAdded.IdentifiedByProperty);
                     break;
 
                 case ChildRemoved childRemoved:

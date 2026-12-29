@@ -939,14 +939,17 @@ public class ProjectionFactory(
             var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, eventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
             var propertyMappers = mergedJoinProperties.ConvertAll(kvp => ResolvePropertyMapper(projection, level.AccessorPath + kvp.Key, kvp.Value, eventType, eventSchema));
             propertyMappers.AddRange(everyEventMappers.ClaimFor(eventType.Id));
-            var mappings = new ChildJoinMappings(projection, projection, propertyMappers, NestedJoinTarget(level, joinDefinition));
+            var mappings = new ChildJoinMappings(projection, projection, propertyMappers)
+            {
+                ResolveTarget = NestedJoinTarget(level, joinDefinition)
+            };
             projection.Subscriptions.Add(projection.Event
                 .WhereEventTypeEquals(eventType, projection.GenerationDelivery)
                 .Subscribe(eventContext => eventContext.ChildJoinMappings.Add(mappings)));
         }
     }
 
-    Func<AppendedEvent, ArrayIndexer?> NestedJoinTarget(ProjectionLevel level, JoinDefinition joinDefinition)
+    Func<AppendedEvent, (ArrayIndexer? Target, UnresolvableKey? Failure)> NestedJoinTarget(ProjectionLevel level, JoinDefinition joinDefinition)
     {
         // Each join carries its own target: an event type has one key resolver per projection, so two nested joins on
         // the same event would otherwise share the first join's on-property. The key is typed to the nested
@@ -957,8 +960,10 @@ public class ProjectionFactory(
         var keyProvider = GetRootJoinKeyValueProvider(joinDefinition.Key);
         return @event =>
         {
-            var key = keyProvider?.Invoke(@event) ?? EventValueProviders.EventSourceId(@event);
-            return key is null ? null : new ArrayIndexer(projection.ChildrenPropertyPath, onPropertyInChild, ToTargetType(targetType, key));
+            var suppliedKey = keyProvider?.Invoke(@event);
+            var key = KeyValueProviders.CheckTemporalKey(targetType, suppliedKey, joinDefinition.Key.Value) ?? EventValueProviders.EventSourceId(@event);
+            if (key is UnresolvableKey failure) return (null, failure);
+            return key is null ? (null, null) : (new ArrayIndexer(projection.ChildrenPropertyPath, onPropertyInChild, ToTargetType(targetType, key)), null);
         };
 
         static object ToTargetType(Type? targetType, object key)
@@ -1393,10 +1398,15 @@ public class ProjectionFactory(
             MarkBasePropertyAsDynamic(projection, propertyPath, propertyPathString);
         }
 
+        var identityPath = projection.ChildrenPropertyPath + projection.IdentifiedByProperty;
+        var isIdentity = projection.IdentifiedByProperty.IsSet &&
+            (propertyPath == identityPath || propertyPathString.StartsWith(identityPath.Path + ".", StringComparison.Ordinal));
         return ResolvedCollectionPath.Mapper(
             projection,
             propertyPath,
-            path => propertyMapperExpressionResolvers.Resolve(path, schemaProperty, expression));
+            path => isIdentity && propertyMapperExpressionResolvers is ReadModelPropertyExpressionResolvers typed
+                ? typed.Resolve(path, schemaProperty, expression, isIdentity: true)
+                : propertyMapperExpressionResolvers.Resolve(path, schemaProperty, expression));
     }
 
     void ResolveEventsForProjection(Projection projection, IProjection[] childProjections, ProjectionDefinition projectionDefinition, PropertyPath actualIdentifiedByProperty, bool hasParent)
@@ -1551,14 +1561,14 @@ public class ProjectionFactory(
 
     EventTypeWithKeyResolver GetEventTypeWithKeyResolverForJoin(Projection projection, EventType eventType, PropertyExpression key, PropertyPath actualIdentifiedByProperty, PropertyPath joinOnProperty, PropertyExpression? unmatchedJoinFallbackKey = null)
     {
-        // A ROOT join resolves its declared event property (or defaults to the event source id) without
-        // coercion to the read model's key type: the join-ON value can be a string while the root key is a Guid.
+        // A ROOT join resolves against its join-ON type, not the read model's key type: the join-ON value can be a
+        // string while the root key is a Guid. Only explicit temporal join values need checking here.
         // ForJoin matches it against existing roots, leaving row-creation-time ResolveJoin backfill unchanged.
         // A CHILD join keeps the key-expression resolver: its resolved value becomes the child's array-indexer
         // identifier, which must be typed to the child's identified-by property to locate the child.
         var keyResolver = projection.HasParent
             ? GetKeyResolverFor(projection, key, actualIdentifiedByProperty).Resolver
-            : GetRootJoinKeyResolver(key);
+            : GetRootJoinKeyResolver(key, projection.TargetReadModelSchema.GetTargetTypeForPropertyPath(joinOnProperty, _typeFormats));
         keyResolver = keyResolvers.ForJoin(projection, keyResolver, actualIdentifiedByProperty, joinOnProperty);
         if (unmatchedJoinFallbackKey is not null)
         {
@@ -1574,17 +1584,23 @@ public class ProjectionFactory(
     EventTypeWithKeyResolver GetEventTypeWithKeyResolverForNestedJoinBeneathChildren(Projection projection, EventType eventType, PropertyExpression key, PropertyPath joinOnProperty)
     {
         // The join key is compared with the nested on-property of each child, not with the child's identifier, so it
-        // keeps the event's value untyped as a root join does. The child's array indexer carries the on-property
+        // checks against the type of the on-property, as a root join does. The child's array indexer carries the on-property
         // relative to the child, which SaveChanges uses to find every child holding the join key.
         var onPropertyInChild = PropertyPath.CreateFrom([.. joinOnProperty.Segments.Skip(projection.ChildrenPropertyPath.Segments.Count())]);
-        var keyResolver = keyResolvers.ForJoin(projection, GetRootJoinKeyResolver(key), onPropertyInChild, joinOnProperty);
+        var keyResolver = keyResolvers.ForJoin(projection, GetRootJoinKeyResolver(key, projection.TargetReadModelSchema.GetTargetTypeForPropertyPath(joinOnProperty, _typeFormats)), onPropertyInChild, joinOnProperty);
         return new EventTypeWithKeyResolver(eventType, keyResolver);
     }
 
-    KeyResolver GetRootJoinKeyResolver(PropertyExpression key)
+    KeyResolver GetRootJoinKeyResolver(PropertyExpression key, Type? targetType)
     {
         // A missing property falls back to the event source id, as a root join did before it honored its key.
         var keyProvider = GetRootJoinKeyValueProvider(key);
+        if (KeyValueProviders.IsTemporalKeyType(targetType) && keyProvider is not null)
+        {
+            var provider = keyProvider;
+            keyProvider = @event => KeyValueProviders.CheckTemporalKey(targetType, provider(@event), key.Value)!;
+        }
+
         return keyProvider is null
             ? keyResolvers.FromEventSourceId
             : keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(keyProvider);

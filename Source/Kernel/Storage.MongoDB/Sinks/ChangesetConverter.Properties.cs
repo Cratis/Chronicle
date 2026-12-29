@@ -83,6 +83,8 @@ public partial class ChangesetConverter
             return new BsonString(text);
         }
 
-        return converter.ToBsonValue(propertyDifference.Changed, propertyDifference.PropertyPath);
+        return converter is MongoDBConverter mongo
+            ? mongo.ToBsonValueForWrite(propertyDifference.Changed, propertyDifference.PropertyPath)
+            : converter.ToBsonValue(propertyDifference.Changed, propertyDifference.PropertyPath);
     }
 }

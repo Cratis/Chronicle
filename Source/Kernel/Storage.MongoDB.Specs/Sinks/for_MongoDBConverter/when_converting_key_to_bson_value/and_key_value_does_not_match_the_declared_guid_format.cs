@@ -18,9 +18,6 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_MongoDBConverter.when_conve
 /// </summary>
 public class and_key_value_does_not_match_the_declared_guid_format : a_mongodb_converter
 {
-    BsonValue _result;
-    Key _key;
-
     void Establish()
     {
         _model = new ReadModelDefinition(
@@ -39,11 +36,11 @@ public class and_key_value_does_not_match_the_declared_guid_format : a_mongodb_c
             []);
         _typeFormats = new TypeFormats();
         _converter = new(_expandoObjectConverter, _typeFormats, _model, _logger);
-        _key = new Key("Powerworks", ArrayIndexers.NoIndexers);
     }
 
-    void Because() => _result = _converter.ToBsonValue(_key);
-
-    [Fact] void should_return_a_bson_value() => _result.ShouldNotBeNull();
-    [Fact] void should_fall_back_to_the_untyped_string_representation() => _result.AsString.ShouldEqual("Powerworks");
+    [Theory]
+    [InlineData("Powerworks")]
+    [InlineData("")]
+    void should_fall_back_to_the_untyped_string_representation(string value) =>
+        _converter.ToBsonValue(new Key(value, ArrayIndexers.NoIndexers)).ShouldEqual(new BsonString(value));
 }

@@ -183,6 +183,11 @@ public record ProjectionEventContext(
     internal bool IsSuperseded { get; private set; }
 
     /// <summary>
+    /// Gets a value indicating whether the root key is unresolvable because its date or time value is unusable.
+    /// </summary>
+    internal bool IsTemporalKeyUnusable { get; private set; }
+
+    /// <summary>
     /// Creates a new empty <see cref="ProjectionEventContext"/> with the given <see cref="IObjectComparer"/> and
     /// <see cref="AppendedEvent"/>.
     /// </summary>
@@ -200,17 +205,7 @@ public record ProjectionEventContext(
     /// Adds a deferred future to the context.
     /// </summary>
     /// <param name="future">The <see cref="ProjectionFuture"/> to add.</param>
-    public void AddDeferredFuture(ProjectionFuture future)
-    {
-        // One physical event can reach clauses pinned to different generations. Retain both futures.
-        if (_deferredFutures.Exists(f => f.Event.Context.SequenceNumber == future.Event.Context.SequenceNumber &&
-            (GenerationDelivery != Concepts.Observation.EventGenerationDelivery.Pinned || f.Event.Context.EventType == future.Event.Context.EventType)))
-        {
-            return;
-        }
-
-        _deferredFutures.Add(future);
-    }
+    public void AddDeferredFuture(ProjectionFuture future) => TryAddDeferredFuture(future);
 
     /// <summary>
     /// Marks the root key as permanently unresolvable. Subsequent pipeline steps skip all processing.
@@ -281,12 +276,39 @@ public record ProjectionEventContext(
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
 
     /// <summary>
+    /// Queues the future if this event and generation have not already been queued in the context.
+    /// </summary>
+    /// <param name="future">The future to queue.</param>
+    /// <returns>Whether the future was added.</returns>
+    internal bool TryAddDeferredFuture(ProjectionFuture future)
+    {
+        // One physical event can reach clauses pinned to different generations. Retain both futures.
+        if (_deferredFutures.Exists(f => f.Event.Context.SequenceNumber == future.Event.Context.SequenceNumber &&
+            (GenerationDelivery != Concepts.Observation.EventGenerationDelivery.Pinned || f.Event.Context.EventType == future.Event.Context.EventType)))
+        {
+            return false;
+        }
+
+        _deferredFutures.Add(future);
+        return true;
+    }
+
+    /// <summary>
     /// Marks the root key as unresolvable because the event has no value for the key declared for every event.
     /// </summary>
     internal void MarkEveryEventKeyHasNoValue()
     {
         _isKeyUnresolvable = true;
         _hasNoEveryEventKeyValue = true;
+    }
+
+    /// <summary>
+    /// Marks the root key as unresolvable because its date or time value is unusable.
+    /// </summary>
+    internal void MarkTemporalKeyUnusable()
+    {
+        MarkKeyUnresolvable();
+        IsTemporalKeyUnusable = true;
     }
 
     /// <summary>

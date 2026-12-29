@@ -83,7 +83,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         {
             var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
             var node = ConvertToJsonNodeOrDefault(sourceValue, property, found);
-            if (node is not null || ShouldKeepNull(property, found, sourceValue is null))
+            if (node is not null || ShouldKeepNull(property, found, sourceValue))
             {
                 jsonObject[property.Name] = node;
             }
@@ -210,8 +210,6 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         return found;
     }
 
-    static bool ShouldKeepNull(JsonSchemaProperty property, bool found, bool isNull) => found && isNull && property.IsNullable();
-
     static PropertyPresence GetPresence(bool found, bool isNull)
     {
         if (!found)
@@ -221,6 +219,12 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         return isNull ? PropertyPresence.Null : PropertyPresence.Value;
     }
+
+    bool ShouldKeepNull(JsonSchemaProperty property, bool found, object? value) =>
+        found && (IsTextForTypedScalar(property, value) || (value is null && property.IsNullable()));
+
+    bool IsTextForTypedScalar(JsonSchemaProperty property, object? value) =>
+        value is string && property.GetTargetTypeForJsonSchemaProperty(typeFormats) is { } type && type != typeof(string);
 
     void SetReadProperty(IDictionary<string, object?> target, JsonSchemaProperty property, PropertyPresence presence, object? converted)
     {
@@ -254,7 +258,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
     JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property, bool found)
     {
         var node = ConvertToJsonNode(sourceValue, property);
-        if (node is not null || property.HasSchemaMetadata() || (!found && property.DeclaresDefault()))
+        if (node is not null || (found && IsTextForTypedScalar(property, sourceValue)) || property.HasSchemaMetadata() || (!found && property.DeclaresDefault()))
         {
             return node;
         }

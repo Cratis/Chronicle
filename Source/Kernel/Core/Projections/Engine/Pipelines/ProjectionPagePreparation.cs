@@ -31,8 +31,8 @@ internal sealed class ProjectionPagePreparation(IEventSequenceStorage storage, I
             {
                 if (!projection.HasKeyResolverFor(@event.Context.EventType)) continue;
                 var resolver = projection.GetKeyResolverFor(@event.Context.EventType);
-                var key = await PageKeyResolver.Plan(resolver, @event, reads);
-                if (key?.Value is not null) roots.Add(key with { ArrayIndexers = ArrayIndexers.NoIndexers });
+                var result = await PageKeyResolver.Plan(resolver, @event, reads);
+                if (result is ResolvedKey { Key.Value: not null } resolved) roots.Add(resolved.Key with { ArrayIndexers = ArrayIndexers.NoIndexers });
             }
             if (!reads.HasPending) break;
             await reads.Load();

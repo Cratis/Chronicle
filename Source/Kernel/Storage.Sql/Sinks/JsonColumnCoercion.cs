@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Cratis.Chronicle.Json;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
@@ -41,6 +42,19 @@ internal static class JsonColumnCoercion
         {
             return value;
         }
+    }
+
+    internal static object? CoerceForWrite(ProjectedColumn column, JsonSchema? property, object? value)
+    {
+        // Ciphertext and enumeration names are not unreadable values, even though their column has another type.
+        // Clearing them would lose data without any error.
+        if (property is null || ConverterSchemas.HasProtectedValueMetadata(property) || ConverterSchemas.EnumerationOf(property) is not null)
+        {
+            return CoerceForColumn(column, value);
+        }
+
+        var prepared = PropertyValueConversion.PrepareForWrite(column.ClrType, JsonColumnDocuments.UnwrapConceptValue(value));
+        return CoerceForColumn(column, prepared);
     }
 
     /// <summary>

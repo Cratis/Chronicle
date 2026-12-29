@@ -106,6 +106,9 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
         return expandoObject;
     }
 
+    internal BsonDocument ToBsonDocumentForWrite(ExpandoObject document, JsonSchema schema) =>
+        ToBsonDocument((ExpandoObject)PropertyValueConversion.PrepareForWrite(schema, typeFormats, document)!, schema);
+
     BsonValue ConvertToBsonValue(object? value, JsonSchema schemaProperty)
     {
         // Compliance handlers replace protected scalar values with opaque strings while the registered schema

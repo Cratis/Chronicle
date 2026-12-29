@@ -59,7 +59,7 @@ public partial class ExpandoObjectConverter
                 writer,
                 name,
                 ConvertToJsonNodeOrDefault(sourceValue, property, found),
-                ShouldKeepNull(property, found, sourceValue is null),
+                ShouldKeepNull(property, found, sourceValue),
                 shortReadModelDates ? property : null);
         }
     }

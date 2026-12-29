@@ -24,4 +24,7 @@ public class SetExpressionResolver(IEventValueProviderExpressionResolvers eventV
     /// <inheritdoc/>
     public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
         PropertyMappers.FromEventValueProvider(targetProperty, eventValueProviderExpressionResolvers.Resolve(targetPropertySchema, expression));
+
+    internal PropertyMapper<AppendedEvent, ExpandoObject> ResolveIdentity(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
+        PropertyMappers.FromEventValueProvider(targetProperty, eventValueProviderExpressionResolvers.ResolveMappedIdentity(targetPropertySchema, expression));
 }

@@ -52,7 +52,7 @@ public partial class ChangesetConverter
 
     void ApplyChildAdded(UpdateAccumulator updates, ChildAdded childAdded)
     {
-        var bsonValue = ToChildBsonValue(childAdded.State, childAdded.ChildrenProperty);
+        var bsonValue = ToChildBsonValue(childAdded.State, childAdded.ChildrenProperty, writing: true);
 
         var childrenProperty = childAdded.ChildrenProperty.GetChildrenProperty();
         var arrayIndexers = new ArrayIndexers(childAdded.ArrayIndexers.All.Where(_ => !_.ArrayProperty.Equals(childAdded.ChildrenProperty)));
@@ -98,7 +98,7 @@ public partial class ChangesetConverter
         updates.Pull(property.Property, ToChildBsonValue(childRemoved.State, childRemoved.ChildrenProperty));
     }
 
-    BsonValue ToChildBsonValue(object state, PropertyPath childrenProperty)
+    BsonValue ToChildBsonValue(object state, PropertyPath childrenProperty, bool writing = false)
     {
         if (ChildStateTypes.IsPrimitive(state))
         {
@@ -109,7 +109,9 @@ public partial class ChangesetConverter
         var schema = root.GetSchemaForPropertyPath(childrenProperty);
         try
         {
-            return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
+            return writing && expandoObjectConverter is ExpandoObjectConverter typed
+                ? typed.ToBsonDocumentForWrite((ExpandoObject)state, schema)
+                : expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
         }
         catch (Exception) when (ReferencedChildPaths.GoesThroughReference(root, childrenProperty, includingLast: true))
         {
