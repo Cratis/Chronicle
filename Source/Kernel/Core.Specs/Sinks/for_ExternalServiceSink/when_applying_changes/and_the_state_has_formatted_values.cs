@@ -27,7 +27,7 @@ public class and_the_state_has_formatted_values : given.a_sink
     {
         var property = $$$$"""{"type":"string","format":"{{{{format}}}}"}""";
         var item = $$$$"""{"type":"object","properties":{"value":{{{{property}}}}}}""";
-        var schema = JsonSchema.FromJson($$$$"""
+        var schema = await JsonSchema.FromJsonAsync($$$$"""
             {"type":"object","properties":{
                 "value":{{{{property}}}},
                 "nested":{{{{item}}}},
@@ -69,7 +69,7 @@ public class and_the_state_has_formatted_values : given.a_sink
     [InlineData("time", "03:04:05.0000001", "03:04:05")]
     public async Task should_write_only_if_the_service_holds_a_different_value(string format, string readBack, string? written)
     {
-        var schema = JsonSchema.FromJson($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
+        var schema = await JsonSchema.FromJsonAsync($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
         var transport = new given.recording_transport();
         transport.Stored[Key] = new JsonObject { ["value"] = readBack };
         var sink = CreateSink(schema, transport);

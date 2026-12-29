@@ -22,7 +22,7 @@ public class a_date_or_time : given.a_sink
     {
         var property = $$$$"""{"type":"string","format":"{{{{format}}}}"}""";
         var item = $$$$"""{"type":"object","properties":{"value":{{{{property}}}}}}""";
-        var schema = JsonSchema.FromJson($$$$"""
+        var schema = await JsonSchema.FromJsonAsync($$$$"""
             {"type":"object","properties":{
                 "value":{{{{property}}}},
                 "optional":{"anyOf":[{"type":"null"},{{{{item}}}}]},
@@ -49,7 +49,7 @@ public class a_date_or_time : given.a_sink
     [InlineData("time", "1990-01-02")]
     public async Task should_refuse_text_without_the_date_or_time(string format, string text)
     {
-        var schema = JsonSchema.FromJson($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
+        var schema = await JsonSchema.FromJsonAsync($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
         var transport = new given.recording_transport();
         transport.Stored["customer-1"] = new JsonObject { ["value"] = text };
 
