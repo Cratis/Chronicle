@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
@@ -421,7 +422,7 @@ public partial class Observer
         ? HasCatchupOwnershipInFlight() || await HasOutstandingCatchUpWalk()
         : await HasRunningCatchupJob();
 
-    async Task<bool> HasRunningCatchupJob()
+    async Task<bool> HasRunningCatchupJob(bool includePartitionRetries = false)
     {
         // A concluded job being handed over, or a catch-up job still being acquired, owns catch-up although nothing
         // listed does yet: the concluded job is excluded and its successor is not started. CaughtUp interleaves with the
@@ -449,13 +450,17 @@ public partial class Observer
 
         var now = DateTimeOffset.UtcNow;
         var ownedPartitions = catchupJobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, now, State);
-        return catchupJobs.Any(job =>
-            job.Request is CatchUpObserverRequest request &&
-            request.ObserverKey == _observerKey &&
-            job.IsLive(now) &&
-            !_concludedCatchUpJobs.Contains(job.Id)) ||
-            AreAllHeldPartitionsOwned(ownedPartitions);
+        return catchupJobs.Any(job => OwnsCatchUpOrRetry(job, includePartitionRetries, now)) || AreAllHeldPartitionsOwned(ownedPartitions);
     }
+
+    bool OwnsCatchUpOrRetry(JobState job, bool includePartitionRetries, DateTimeOffset now) =>
+        job.Request is IObserverJobRequest request && request.ObserverKey == _observerKey && job.IsLive(now) &&
+        request switch
+        {
+            CatchUpObserverRequest => !_concludedCatchUpJobs.Contains(job.Id),
+            RetryFailedPartitionRequest => includePartitionRetries,
+            _ => false
+        };
 
     /// <summary>
     /// Gets whether every held catch-up partition is owned by its own job. An empty set of holds is not ownership.

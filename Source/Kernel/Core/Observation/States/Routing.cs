@@ -329,10 +329,9 @@ public class Routing(
     /// </summary>
     /// <remarks>
     /// Events of a partition being replayed are left to the catch-up that follows its replay.
-    /// Events of failed partitions are owned by their retry jobs and a catch-up skips them, exactly as
-    /// <see cref="Observing.OnEnter"/> stays quiet while the observer has failed partitions. Treating them as
-    /// falling behind produces a catch-up with zero work that completes without moving the observer, which
-    /// routes again to the same verdict without end. When the key index cannot tell, catch-up is assumed to have work.
+    /// Catch-up skips failed partitions. Like <see cref="Observing.OnEnter"/>, this check does not route again
+    /// when only those partitions are behind. Counting their events would repeatedly start catch-ups with no work,
+    /// leaving the observer in the same position. When the key index cannot tell, catch-up is assumed to have work.
     /// </remarks>
     /// <param name="state">The current <see cref="ObserverState"/>.</param>
     /// <returns>True if catching up has events to handle, false otherwise.</returns>

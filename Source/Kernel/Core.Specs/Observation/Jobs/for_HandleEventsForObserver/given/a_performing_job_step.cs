@@ -13,6 +13,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,9 @@ public class a_performing_job_step : Specification
     protected IPersistentState<HandleEventsForObserverState> _stateStorage;
     protected TestKitSilo _silo = new();
     protected Storage.IStorage _storage;
+
+    /// <summary>The job states read by steps that skip catch-up exclusions.</summary>
+    protected IJobStorage _jobStorage;
     protected IObserver _observer;
     protected IObserverServiceClient _observerServiceClient;
     protected IConfigurationForObserverProvider _configurationProvider;
@@ -69,6 +73,17 @@ public class a_performing_job_step : Specification
         return storage;
     }
 
+    /// <summary>Provides event storage and the default result for jobs that predate saved exclusions.</summary>
+    /// <param name="namespaceStorage">The namespace that owns the sequence and job.</param>
+    void ConfigureNamespaceStorage(Storage.IEventStoreNamespaceStorage namespaceStorage)
+    {
+        namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
+        _jobStorage = Substitute.For<IJobStorage>();
+        namespaceStorage.Jobs.Returns(_jobStorage);
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(
+            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.FromError(Cratis.Choreography.Storage.Jobs.JobError.NotFound));
+    }
+
     async Task Establish()
     {
         var eventStoreStorage = Substitute.For<Storage.IEventStoreStorage>();
@@ -79,7 +94,7 @@ public class a_performing_job_step : Specification
         _storage = Substitute.For<Storage.IStorage>();
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
-        namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
+        ConfigureNamespaceStorage(namespaceStorage);
         eventStoreStorage.EventTypes.Returns(_eventTypesStorage);
         _eventTypesStorage.GetFor(Arg.Any<IEnumerable<EventType>>())
             .Returns(Task.FromResult<IEnumerable<EventTypeSchema>>([]));

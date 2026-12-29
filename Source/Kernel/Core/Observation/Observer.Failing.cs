@@ -76,9 +76,7 @@ public partial class Observer
         var run = _partitionProgressRun;
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
 
-        // The accepted retry read this far whoever owns the follow-up, so a skip never has to start over before it.
         var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
-        RecordCatchUpSkipReach(partition, reach);
 
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
@@ -806,6 +804,9 @@ public partial class Observer
                 request.FromSequenceNumber == retry.RetryStart && request.EpisodeId == retry.EpisodeId &&
                 request.DeferralId == retry.DeferralId && request.RecoveryToken == retry.RecoveryToken);
             RecordPartitionResult(partition, retry.LastHandled, retry.LastScanned.IsActualValue ? start : null);
+
+            // The exclusion read interleaves with the writes below. Record the reach before clearing the failure.
+            RecordCatchUpSkipReach(partition, FurthestOf(retry.LastHandled, retry.LastScanned));
         }
 
         if (Failures.TryGet(partition, out var failure))

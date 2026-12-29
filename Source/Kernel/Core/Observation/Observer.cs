@@ -415,9 +415,11 @@ public partial class Observer(
     /// <inheritdoc/>
     public Task<IEnumerable<Key>> GetFailedPartitionKeys()
     {
-        var leftOut = Failures.Partitions.Select(p => p.Partition).Union(ReplaysLeftOutOfCatchUp()).ToArray();
+        var leftOut = PartitionsOwedByCatchUp().Union(Failures.Partitions.Select(p => p.Partition)).Union(ReplaysLeftOutOfCatchUp()).ToArray();
         RecordCatchUpSkips(leftOut);
-        return Task.FromResult<IEnumerable<Key>>([.. leftOut.Union(UnsettledCatchUps())]);
+        var unsettled = UnsettledCatchUps().ToArray();
+        RecordOwnCatchUpExclusions(unsettled);
+        return Task.FromResult<IEnumerable<Key>>([.. leftOut.Union(unsettled)]);
     }
 
     /// <inheritdoc/>

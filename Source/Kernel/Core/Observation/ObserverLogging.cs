@@ -307,6 +307,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not look up the replay job of observer {ObserverKey} after its start failed")]
     internal static partial void UnconfirmedReplayLookupFailed(this ILogger<Observer> logger, ObserverKey observerKey, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Could not read saved exclusions for catch-up job {JobId} for observer {ObserverKey}; proceeding without them")]
+    internal static partial void CatchUpExclusionsCouldNotBeRead(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} was not found at conclusion; catch-up will restart")]
     internal static partial void CatchUpConclusionJobNotFound(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
 

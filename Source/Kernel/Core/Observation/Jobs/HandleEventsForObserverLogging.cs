@@ -57,6 +57,9 @@ internal static partial class HandleEventsForObserverLogging
     [LoggerMessage(LogLevel.Warning, "HandleEventsForObserver job step completed handling no events")]
     internal static partial void HandledNoEvents(this ILogger<HandleEventsForObserver> logger);
 
+    [LoggerMessage(LogLevel.Warning, "Could not read saved exclusions for catch-up job {JobId} for observer {ObserverKey}; using current exclusions")]
+    internal static partial void CatchUpExclusionsCouldNotBeRead(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, Exception exception);
+
     [LoggerMessage(LogLevel.Debug, "HandleEventsForObserver job step skipped partition {Partition} because it is already recorded as failed and is owned by its retry job")]
     internal static partial void SkippingFailedPartition(this ILogger<HandleEventsForObserver> logger, Key partition);
 
