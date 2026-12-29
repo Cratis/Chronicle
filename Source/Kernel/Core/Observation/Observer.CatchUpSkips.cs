@@ -31,6 +31,12 @@ public partial class Observer
 
     static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? skip.Start ?? round.From;
 
+    /// <summary>Checks whether the concluding job carries individual exclusions to settle.</summary>
+    /// <param name="job">The stored job, if read.</param>
+    /// <returns>Whether an exclusion list is present and usable.</returns>
+    static bool HasSavedCatchUpExclusions(JobStateWithLastHandledEvent? job) =>
+        job is { IncompletePartitionsOverflowed: false, IncompletePartitions.Count: > 0 };
+
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
         var round = new CatchUpSkipRound(from);
@@ -115,12 +121,6 @@ public partial class Observer
         BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
         RecordCatchUpSkips(job.IncompletePartitions?.Select(_ => _.Partition) ?? []);
     }
-
-    /// <summary>Checks whether the concluding job carries individual exclusions to settle.</summary>
-    /// <param name="job">The stored job, if read.</param>
-    /// <returns>Whether an exclusion list is present and usable.</returns>
-    static bool HasSavedCatchUpExclusions(JobStateWithLastHandledEvent? job) =>
-        job is { IncompletePartitionsOverflowed: false, IncompletePartitions.Count: > 0 };
 
     /// <summary>Merges saved keys into the concluding round without taking work owned by another job.</summary>
     /// <param name="jobId">The concluding job.</param>

@@ -15,6 +15,17 @@ public class and_the_walk_resumes_after_the_observer_restarts : given.a_failing_
 {
     static readonly Key _alreadyRecovered = "already-recovered";
 
+    /// <summary>Both saved keys stay excluded, even when the new activation has no retry reach for one of them.</summary>
+    [Fact]
+    public void should_still_exclude_the_saved_partitions() =>
+        _skippedByWalk.OrderBy(_ => _.ToString(), StringComparer.Ordinal).ShouldEqual(new Key[] { _alreadyRecovered, (Key)Partition });
+
+    /// <summary>Settlement follows the position the retry reported to the new activation.</summary>
+    [Fact]
+    public void should_start_settlement_after_the_retry_reach() =>
+        _partitionCatchUps.Where(_ => _.Key == (Key)Partition).Select(_ => _.FromSequenceNumber)
+            .ShouldEqual(new EventSequenceNumber[] { 8UL });
+
     async Task Because()
     {
         await StartWalk();
@@ -40,15 +51,4 @@ public class and_the_walk_resumes_after_the_observer_restarts : given.a_failing_
         Append(12UL, "other");
         await ConcludeWalk();
     }
-
-    /// <summary>Both saved keys stay excluded, even when the new activation has no retry reach for one of them.</summary>
-    [Fact]
-    public void should_still_exclude_the_saved_partitions() =>
-        _skippedByWalk.OrderBy(_ => _.ToString(), StringComparer.Ordinal).ShouldEqual(new Key[] { _alreadyRecovered, (Key)Partition });
-
-    /// <summary>Settlement follows the position the retry reported to the new activation.</summary>
-    [Fact]
-    public void should_start_settlement_after_the_retry_reach() =>
-        _partitionCatchUps.Where(_ => _.Key == (Key)Partition).Select(_ => _.FromSequenceNumber)
-            .ShouldEqual(new EventSequenceNumber[] { 8UL });
 }

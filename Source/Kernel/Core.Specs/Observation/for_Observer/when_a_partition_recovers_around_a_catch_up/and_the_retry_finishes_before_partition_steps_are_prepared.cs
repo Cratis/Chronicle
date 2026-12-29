@@ -11,6 +11,10 @@ public class and_the_retry_finishes_before_partition_steps_are_prepared : given.
 {
     Key[] _scheduled;
 
+    /// <summary>Only the healthy partition needs a step from the job's start.</summary>
+    [Fact]
+    public void should_prepare_a_step_only_for_the_other_partition() => _scheduled.ShouldEqual(new Key[] { (Key)"other" });
+
     async Task Because()
     {
         Append(12UL, "other");
@@ -27,8 +31,4 @@ public class and_the_retry_finishes_before_partition_steps_are_prepared : given.
         await run.InitializeAsync();
         _scheduled = [.. (await run.Prepare(_observer, job, request, events)).Select(_ => _.Partition)];
     }
-
-    /// <summary>Only the healthy partition needs a step from the job's start.</summary>
-    [Fact]
-    public void should_prepare_a_step_only_for_the_other_partition() => _scheduled.ShouldEqual(new Key[] { (Key)"other" });
 }

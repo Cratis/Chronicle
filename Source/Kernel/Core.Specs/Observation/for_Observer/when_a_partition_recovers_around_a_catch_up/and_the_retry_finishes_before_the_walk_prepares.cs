@@ -15,15 +15,6 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_a_partition_recovers_ar
 [PerFactSpecificationLifecycle]
 public class and_the_retry_finishes_before_the_walk_prepares : given.a_failing_partition_during_a_catch_up_walk
 {
-    async Task Establish()
-    {
-        await _observer.CatchUp();
-        await RetrySucceeds();
-        var (job, request) = _walks.Single();
-        await _observer.RegisterCatchingUpPartitions(job, request.OwnershipEpoch, [], true, preparingSteps: true);
-        _skippedByWalk = await _observer.GetFailedPartitionKeys();
-    }
-
     /// <summary>The walk leaves out the events the retry has already read.</summary>
     [Fact]
     public void should_leave_the_recovered_partition_out_of_the_walk() => _skippedByWalk.ShouldContain((Key)Partition);
@@ -76,5 +67,14 @@ public class and_the_retry_finishes_before_the_walk_prepares : given.a_failing_p
         await step.Run(_observer, subscription, _pageSubscriber, events,
             new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, EventSequenceNumber.Max, EventObservationState.None, request.EventTypes));
         _deliveredToPartition.ShouldEqual(new ulong[] { 9UL, 11UL });
+    }
+
+    async Task Establish()
+    {
+        await _observer.CatchUp();
+        await RetrySucceeds();
+        var (job, request) = _walks.Single();
+        await _observer.RegisterCatchingUpPartitions(job, request.OwnershipEpoch, [], true, preparingSteps: true);
+        _skippedByWalk = await _observer.GetFailedPartitionKeys();
     }
 }

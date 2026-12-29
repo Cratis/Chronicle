@@ -51,8 +51,14 @@ public class and_the_observer_restarts_after_the_retry_recovers : given.a_failin
             return Result<JobId, StartJobError>.Success(JobId.New());
         });
 
-        if (reportArrives) await _observer.CaughtUp(jobId, 11UL, 12UL);
-        else await _observer.RecoverTerminalCatchUp();
+        if (reportArrives)
+        {
+            await _observer.CaughtUp(jobId, 11UL, 12UL);
+        }
+        else
+        {
+            await _observer.RecoverTerminalCatchUp();
+        }
 
         _partitionCatchUps.Where(_ => _.Key == (Key)Partition).Select(_ => _.FromSequenceNumber)
             .ShouldEqual(new EventSequenceNumber[] { request.FromEventSequenceNumber });
