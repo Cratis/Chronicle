@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
@@ -42,27 +43,39 @@ public partial class Observer
         return true;
     }
 
-    async Task<JobId> StartTrackedRecoveryJob(FailedPartition failure, RetryFailedPartitionRequest request, Action? onStartAttempted = null)
+    async Task<JobId> StartTrackedRecoveryJob(FailedPartition failure, RetryFailedPartitionRequest request, Action? onStartAttempted, RetryReminderTick? tick)
     {
         // A listing that fails comes back empty and would start a duplicate, so a webhook records its own start up front.
         RecordRecoveryStart(failure);
-        var jobId = JobId.NotSet;
+        var claim = _recoveryStarts[failure.Partition];
+        var coversFailure = false;
         try
         {
-            jobId = await StartRecoveryJob(failure, request, onStartAttempted);
+            var result = await StartRecoveryJob(failure, request, onStartAttempted, tick);
+            coversFailure = result.CoversFailure;
+            return result.Job;
         }
         finally
         {
-            if (jobId == JobId.NotSet) ForgetRecoveryStart(failure.Partition);
+            if (!coversFailure && ReferenceEquals(claim, _recoveryStarts.GetValueOrDefault(failure.Partition)))
+            {
+                ForgetRecoveryStart(failure.Partition);
+            }
         }
-
-        return jobId;
     }
 
     void RecordRecoveryStart(FailedPartition failure) =>
-        _recoveryStarts[failure.Partition] = new(failure.Id, failure.Deferral?.Id, _clock.GetUtcNow());
+        _recoveryStarts[failure.Partition] = new(failure.Id, failure.Deferral?.Id, _clock.GetUtcNow(), failure.EffectiveRetryStart, failure.RetryStart?.Token);
 
     void ForgetRecoveryStart(Key partition) => _recoveryStarts.Remove(partition);
+
+    void ForgetOutdatedRecoveryStart(FailedPartition failure)
+    {
+        if (_recoveryStarts.TryGetValue(failure.Partition, out var start) && !CoversRetryStart(failure, start.Position, start.Token))
+        {
+            ForgetRecoveryStart(failure.Partition);
+        }
+    }
 
     async Task<TimeSpan> GetRecoveryStartWindow()
     {
@@ -72,7 +85,13 @@ public partial class Observer
         return doubled > _minimumRetryReminderPeriod ? doubled : _minimumRetryReminderPeriod;
     }
 
-    sealed record RecoveryStart(FailedPartitionId Episode, Guid? Deferral, DateTimeOffset StartedAt);
+    sealed record RecoveryStart(FailedPartitionId Episode, Guid? Deferral, DateTimeOffset StartedAt, EventSequenceNumber Position, Guid? Token)
+    {
+        /// <summary>
+        /// Gets or sets the token of the start. Changed in place: the caller that recorded the start recognizes it by reference.
+        /// </summary>
+        public Guid? Token { get; set; } = Token;
+    }
 }
 
 #pragma warning disable SA1600 // Elements should be documented

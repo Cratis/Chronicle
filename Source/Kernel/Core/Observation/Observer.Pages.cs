@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -15,6 +16,7 @@ public partial class Observer
 {
     readonly Dictionary<Key, PrefetchedDelivery> _prefetchedPartitions = [];
     EventSequenceNumber? _pageFloor;
+    PageSettlement? _settlingPage;
 
     /// <inheritdoc/>
     public async Task HandlePage(IReadOnlyList<ObserverPartitionBatch> batches)
@@ -35,18 +37,38 @@ public partial class Observer
         // against where the cursor stood when the page arrived, and settling only ever moves the cursor forward.
         using var delivery = BeginLiveDelivery();
         _pageFloor = State.NextEventSequenceNumber;
+        var page = new PageSettlement();
+        foreach (var batch in merged)
+        {
+            var first = batch.Events.FirstOrDefault(_ => _.Context.SequenceNumber >= State.NextEventSequenceNumber);
+            if (first is not null) page.Pending.Add(batch.Partition, first.Context.SequenceNumber);
+        }
+
+        _settlingPage = page;
+        RefreshPageWriteLimit();
         try
         {
             await DeliverPage(merged);
             foreach (var batch in merged.OrderBy(_ => _.Events[0].Context.SequenceNumber))
             {
-                await Handle(batch.Partition, batch.Events);
+                await BackfillBeforeLiveDelivery();
+                await HandleLiveRun(batch.Partition, batch.Events, handoff: null, page);
             }
         }
         finally
         {
+            // Before anything is awaited: whatever routes or writes next has to start at the first event the page leaves behind.
+            LowerCursorToPendingPageEvent();
+            _settlingPage = null;
+            RefreshPageWriteLimit();
             _pageFloor = null;
             _prefetchedPartitions.Clear();
+        }
+
+        // The last partition of the page may have written nothing, which leaves the position stored for it behind the cursor.
+        if (IsObserverLive() && page.LastStoredNext is { } stored && stored < State.NextEventSequenceNumber)
+        {
+            await WriteProgressStateDebounced();
         }
     }
 
@@ -92,6 +114,98 @@ public partial class Observer
 
         pages.Add(current);
         return [.. pages.Where(_ => _.Count > 1 && !ExceedsLiveBudget(configuration, _.Sum(batch => batch.Events.Count)))];
+    }
+
+    static AppendedEvent[] WithoutCopies(AppendedEvent[] events)
+    {
+        // The same event can be queued twice before a delivery. The events are in sequence order, so copies are next to each other.
+        // The array belongs to this page and is compacted in place; only one that held copies is allocated again.
+        var count = 0;
+        foreach (var appendedEvent in events)
+        {
+            if (count == 0 || events[count - 1].Context.SequenceNumber != appendedEvent.Context.SequenceNumber)
+            {
+                events[count++] = appendedEvent;
+            }
+        }
+
+        return count == events.Length ? events : events[..count];
+    }
+
+    void SettlePagePartition(PageSettlement? page, Key partition)
+    {
+        if (page is not null && ReferenceEquals(_settlingPage, page) && page.Pending.Remove(partition)) RefreshPageWriteLimit();
+    }
+
+    /// <summary>
+    /// Settles what the subscriber handled of a partition. Events after the last one it reports as handled stay pending.
+    /// </summary>
+    /// <param name="page">The page being settled, if any.</param>
+    /// <param name="partition">The partition the answer is for.</param>
+    /// <param name="events">The events that were delivered, in sequence order.</param>
+    /// <param name="result">The answer of the subscriber.</param>
+    void SettleHandledPageEvents(PageSettlement? page, Key partition, AppendedEvent[] events, ObserverSubscriberResult result)
+    {
+        if (page is null || !ReferenceEquals(_settlingPage, page)) return;
+
+        // An accepted delivery without a position counts as delivered (#4748). Any other answer without one handled nothing.
+        if (!result.HandledAnyEvents && result.State != ObserverSubscriberState.Ok) return;
+        var rest = result.HandledAnyEvents ? events.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation) : null;
+        if (rest is null)
+        {
+            SettlePagePartition(page, partition);
+        }
+        else if (page.Pending.ContainsKey(partition))
+        {
+            page.Pending[partition] = rest.Context.SequenceNumber;
+            RefreshPageWriteLimit();
+        }
+    }
+
+    /// <summary>
+    /// Gets whether something that survives a restart delivers the events of a partition.
+    /// </summary>
+    /// <param name="partition">The partition to check.</param>
+    /// <returns>True if a job holds the partition or its failure is recorded.</returns>
+    bool HasStoredOwner(Key partition) =>
+        IsObserverLive() && (IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || Failures.IsFailed(partition));
+
+    /// <summary>
+    /// Gets whether the events of a partition that does not take live delivery are delivered by something that survives a restart.
+    /// </summary>
+    /// <param name="partition">The partition that was refused.</param>
+    /// <param name="events">The events of the partition in the page.</param>
+    /// <returns>True if the page does not have to keep the events pending.</returns>
+    bool RefusedEventsHaveOwner(Key partition, IEnumerable<AppendedEvent> events)
+    {
+        if (!IsObserverLive() || !_subscription.IsSubscribed || !IsActiveAndNotQuarantined()) return false;
+        var floor = _pageFloor ?? State.NextEventSequenceNumber;
+        var refused = events
+            .Where(_ => _.Context.SequenceNumber >= floor && IsOfInterest(_subscription, State.SubscribesToAllEvents, _))
+            .Select(_ => _.Context.SequenceNumber)
+            .ToArray();
+        if (refused.Length == 0) return true;
+        if (Failures.IsFailed(partition)) return RetryReadsFrom(partition, refused[0]);
+
+        // The catch-up that follows a partition replay reads from where the replay started to hold events back.
+        if (State.ReplayingPartitions.Contains(partition)) return true;
+        return HeldBackPersistenceAllowed && _heldBackDeliveries.TryGetValue(partition, out var range) && refused[0] >= range.First && refused[^1] <= range.Last;
+    }
+
+    void RefreshPageWriteLimit()
+    {
+        var limit = _settlingPage is { Pending.Count: > 0 } page ? page.Pending.Values.Min() : null;
+        if (State.PageWriteLimit != limit) State = State with { PageWriteLimit = limit };
+    }
+
+    void LowerCursorToPendingPageEvent()
+    {
+        // A state a transition returned can carry an older limit or none.
+        RefreshPageWriteLimit();
+        if (State.PageWriteLimit is not { } pending || pending >= State.NextEventSequenceNumber) return;
+        ForgetPartitionProgress();
+        State = State with { NextEventSequenceNumber = pending };
+        RecordedHandlingState();
     }
 
     EventSequenceNumber CursorAfter(EventSequenceNumber candidate) =>
@@ -143,6 +257,12 @@ public partial class Observer
         DeliveryFenceContext? fence = null;
         using (new WriteSuspension(this))
         {
+            // The partitions are settled one at a time with a span each after this. The subscriber sees the page once, before any of them.
+            using var span = activitySource.DeliverPage();
+            var activity = span?.Activity;
+            activity?.Tag(_observerKey);
+            activity?.Tag(Definition.Type);
+            activity?.TagEventCount(candidates.Sum(_ => _.Events.Count));
             try
             {
                 var decrypted = new List<ObserverPartitionBatch>();
@@ -155,22 +275,26 @@ public partial class Observer
                 var hold = await GetClientDeliveryHold();
                 var target = subscriberSelector.Select(_subscription, candidates[0].Partition);
                 var subscriber = (IObserverPartitionPageSubscriber)GrainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
-                var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }
-                    .WithDeadlines(subscriberTimeout, hold, _clock);
+                var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments)
+                {
+                    Origin = ObservationOrigin.Live,
+                    TraceParent = TraceParentOf(activity)
+                }.WithDeadlines(subscriberTimeout, hold, _clock);
                 fence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, context);
                 var pageResult = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, context, SubscriberCallMeasurement);
                 foreach (var candidate in candidates)
                 {
                     _prefetchedPartitions[candidate.Partition] = pageResult.Results.TryGetValue(candidate.Partition, out var result)
-                        ? new(result, null, fence)
-                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence);
+                        ? new(result, null, fence, candidate.Events)
+                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence, candidate.Events);
                 }
             }
             catch (Exception ex)
             {
+                activity?.RecordFailure(ex);
                 foreach (var candidate in candidates)
                 {
-                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence);
+                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence, candidate.Events);
                 }
             }
         }
@@ -183,7 +307,7 @@ public partial class Observer
         var now = _clock.GetUtcNow();
         foreach (var batch in batches)
         {
-            var events = batch.Events.Where(_ => _.Context.SequenceNumber >= floor).ToArray();
+            var events = WithoutCopies(batch.Events.Where(_ => _.Context.SequenceNumber >= floor && !WasDeliveredByPartitionJob(batch.Partition, _)).ToArray());
             if (events.Length == 0 ||
                 !ShouldHandleEvent(batch.Partition) ||
                 _deliveryFences.IsHeld(batch.Partition, now) ||
@@ -217,5 +341,12 @@ public partial class Observer
             (filters.Tags.Any() && !events.Any(_ => _.Context.Tags.Any(t => filters.Tags.Contains(t.Value))));
     }
 
-    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence);
+    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence, IReadOnlyList<AppendedEvent> Events);
+
+    sealed class PageSettlement
+    {
+        public Dictionary<Key, EventSequenceNumber> Pending { get; } = [];
+
+        public EventSequenceNumber? LastStoredNext { get; set; }
+    }
 }

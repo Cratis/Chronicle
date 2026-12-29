@@ -50,7 +50,7 @@ A reactor can receive the same event more than once during replay or recovery. M
 
 In the .NET client, the default reactor id is its full type name. A class rename or namespace move therefore creates a new observer, the processing identity that tracks the reactor's position. That observer catches up from the beginning as ordinary observation. `OnceOnly` does not skip that catch-up.
 
-Preserve the previous stored id explicitly to retain its processing position. Inspect any abandoned observer before removing it; removal does not transfer a position or undo duplicate side effects. See [Reactor identity and renaming](/chronicle/reactors/identity/). The [.NET discovery report](/chronicle/clients/dotnet/discovery-report/) exposes likely identity changes before registration, but a still-subscribed old instance during a rolling deployment can hide them.
+Preserve the previous stored id explicitly to retain its processing position. Inspect any abandoned observer before removing it; removal does not transfer a position or undo duplicate side effects. See [Reactor identity and renaming](/chronicle/reactors/identity/). For an intentional rename, declare the exact old id with `FormerlyKnownAs`. The [.NET discovery report](/chronicle/clients/dotnet/discovery-report/) then shows the former progress and new start policy even during a rolling deployment. The declaration does not move a position. For a new client reactor or reducer on a sequence that already has events, look for the kernel’s `ObserverFirstPositioned` information log with the saved initial position and the tail observed during positioning.
 
 ## My reactor throws and the stream seems stuck
 
@@ -84,10 +84,10 @@ Read the returned outcome before continuing: it distinguishes clearing the quara
 
 Chronicle counts and logs a **suspected** skip when an observer's position moves past a live event and no delivery path the observer saw covers it. It is a warning to investigate, not proof that the event was lost: a catch-up job may have delivered it without reporting it. The counters `chronicle-observer-events-suspected-skipped` and `chronicle-appended-events-queue-suspected-undelivered-events` (published as `cratis.chronicle.observer.suspected_skipped_events` and `cratis.chronicle.appended_events_queue.suspected_undelivered_events` when you opt in to `Telemetry:MetricNames=Convention`; see [telemetry names](/chronicle/hosting/configuration/telemetry-names/)) are described in [Open Telemetry](/chronicle/hosting/configuration/open-telemetry/#suspected-skipped-events).
 
-The observer writes this warning, inside the scope of the observer it concerns:
+The observer writes this warning. The observer key holds the observer id, event store, namespace and event sequence:
 
 ```text
-Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof: investigate and consider replaying the partition
+Observer <observer key> may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it
 ```
 
 The reason says how the position moved past the event:
@@ -105,7 +105,7 @@ Warnings are rate-limited to 10 per observer, or per queue, per minute. When mor
 
 A warning can also describe an event that was already handled. If the appended-events queue lags behind an entire catch-up round, the live copy can reach the observer after the round delivered it. Check the resulting state before deciding to replay.
 
-Investigate whether the partition's read model or side effects reflect the event. If they do not, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). For a reactor, remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
+Investigate whether the partition's read model or side effects reflect the event. If a read model does not, [replay the whole observer](/chronicle/scenarios/rebuild-a-read-model/) to rebuild it. Replaying only the partition does not reset the stored read model of a projection; for a reducer, it [can rebuild it](/chronicle/operations/recovering-from-failures/#replay-one-partition-of-a-reducer). If a reactor's side effects are missing, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). Remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
 
 ## A constraint is rejecting an append I expected to succeed
 

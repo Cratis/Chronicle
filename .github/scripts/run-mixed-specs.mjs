@@ -152,6 +152,7 @@ export function selectProducerArtifacts(jobPages, artifactPages, context) {
 // Large pages of a run with reruns can make the jobs listing return 5xx, and the reason is only in gh's stderr (#5871).
 const PRODUCER_PAGE_SIZE = 30;
 const PRODUCER_API_ATTEMPTS = 3;
+const JOB_LISTING_ATTEMPTS = 5;
 // One budget for all listings keeps retries inside the aggregate job's five-minute limit.
 const PRODUCER_API_BUDGET = 150000;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -167,6 +168,19 @@ async function producerApiPages(endpoint, context, { env, execute, wait, now, de
             fail(`Producer evidence API failed (${result.code}): ${response.slice(-2000) || 'no output'}`);
         }
         await wait(attempt * 5000);
+    }
+}
+const consistentPages = (pages, key) => Array.isArray(pages) &&
+    pages.every(page => page?.total_count === pages.reduce((count, entry) => count + (entry?.[key]?.length ?? 0), 0));
+// Matrix jobs that expand while the run's jobs are listed change the total between pages, so the listing is read
+// again. A listing that never settles is returned as it is and rejected by apiRecords.
+async function settledJobPages(context, api) {
+    for (let attempt = 1; ; attempt++) {
+        // filter=latest returns each job's latest attempt only; filter=all grows by the whole matrix per rerun and outran the call deadline (#5967).
+        const pages = await producerApiPages(`jobs?filter=latest&per_page=${PRODUCER_PAGE_SIZE}`, context, api);
+        const delay = attempt * 5000;
+        if (consistentPages(pages, 'jobs') || attempt >= JOB_LISTING_ATTEMPTS || api.now() + delay + 1000 >= api.deadline) return pages;
+        await api.wait(delay);
     }
 }
 const sameJobContext = (earlier, job, attempt) => [earlier.name === job.name, earlier.run_id === job.run_id,
@@ -208,8 +222,7 @@ export async function loadProducerEvidence(context, { env = process.env, execute
     if (!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '')) fail('Missing/invalid producer repository');
     if (!/^[1-9]\d*$/.test(context.runId) || !/^[1-9]\d*$/.test(context.runAttempt)) fail('Invalid producer run/attempt');
     const api = { env, execute, wait, now, deadline: now() + PRODUCER_API_BUDGET };
-    // filter=latest returns each job's latest attempt only; filter=all grows by the whole matrix per rerun and outran the call deadline (#5967).
-    const latest = await producerApiPages(`jobs?filter=latest&per_page=${PRODUCER_PAGE_SIZE}`, context, api);
+    const latest = await settledJobPages(context, api);
     const artifacts = [];
     // Exact-name queries exclude concurrent uploads that shift pagination of the whole run's artifacts (#6022).
     for (const shard of ordinaryShardIds()) {

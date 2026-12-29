@@ -33,5 +33,6 @@ public class when_exit_diagnostics_contain_sensitive_or_excessive_output : Speci
     [Fact] void should_redact_arbitrary_exception_messages() => _failure!.Message.ShouldNotContain("private-message");
     [Fact] void should_strip_terminal_controls() => _failure!.Message.ShouldNotContain("\u001b", StringComparison.Ordinal);
     [Fact] void should_retain_a_fixed_exception_marker() => _failure!.Message.ShouldContain("System.InvalidOperationException");
+    [Fact] void should_not_report_a_lost_lease() => _failure!.Message.ShouldNotContain("lease");
     [Fact] void should_retain_the_crash_marker() => _failure!.Message.ShouldContain("Out of memory.");
 }

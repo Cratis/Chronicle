@@ -39,6 +39,14 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
             return context;
         }
 
+        // The resolver has already reported the event type, so skipping the event is not worth another warning
+        if (keyResult is EveryEventKeyHasNoValue)
+        {
+            logger.EveryEventKeyHasNoValue(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
+            context.MarkEveryEventKeyHasNoValue();
+            return context;
+        }
+
         // Handle permanently unresolvable key - all resolution strategies exhausted with no parent found
         if (keyResult is UnresolvableKey)
         {

@@ -18,6 +18,10 @@ public class many_events_for_different_event_source_ids_with_per_event_tags : gi
     JsonObject _eventContext;
     Contracts.Sequences.AppendManyForEventSourcesRequest _command;
     Contracts.Sequences.AppendManyResponse _response;
+    AppendedEventWithResult[] _notifications;
+    int _callTagEnumerations;
+    int _eventTagEnumerations;
+    IDisposable _subscription;
 
     void Establish()
     {
@@ -27,7 +31,7 @@ public class many_events_for_different_event_source_ids_with_per_event_tags : gi
 
         _events =
         [
-            new EventForEventSourceId(Guid.NewGuid(), "Event1") { Tags = ["first", "shared"] },
+            new EventForEventSourceId(Guid.NewGuid(), "Event1") { Tags = FirstEventTags() },
             new EventForEventSourceId(Guid.NewGuid(), "Event2") { Tags = ["second"] }
         ];
 
@@ -50,11 +54,29 @@ public class many_events_for_different_event_source_ids_with_per_event_tags : gi
 
         _sequences.AppendManyForEventSources(Arg.Any<Contracts.Sequences.AppendManyForEventSourcesRequest>(), CallContext.Default)
             .Returns(CommandResult<Contracts.Sequences.AppendManyResponse>.Success(Guid.NewGuid(), _response));
+        _subscription = _eventSequence.AppendOperations.Subscribe(events => _notifications = events.ToArray());
     }
 
-    async Task Because() => await _eventSequence.AppendMany(_events);
+    async Task Because() => await _eventSequence.AppendMany(_events, tags: CallTags());
 
-    [Fact] void should_apply_the_first_events_tags() => _command.Events.ElementAt(0).Tags.ShouldContainOnly(["first", "shared"]);
-    [Fact] void should_apply_the_second_events_tags() => _command.Events.Last().Tags.ShouldContainOnly(["second"]);
-    [Fact] void should_not_bleed_tags_across_events() => _command.Events.Last().Tags.ShouldNotContain("first");
+    void Destroy() => _subscription.Dispose();
+
+    [Fact] void should_read_call_tags_once() => _callTagEnumerations.ShouldEqual(1);
+    [Fact] void should_read_each_events_tags_once() => _eventTagEnumerations.ShouldEqual(1);
+    [Fact] void should_send_the_first_events_tags_then_the_call_tags_without_duplicates() => _command.Events.First().Tags.ToArray().ShouldEqual(["first", "shared"]);
+    [Fact] void should_send_the_second_events_tags_then_the_same_call_tags() => _command.Events.Last().Tags.ToArray().ShouldEqual(["second", "shared"]);
+    [Fact] void should_capture_the_first_events_tags_including_duplicates() => _notifications[0].SubmittedTags.ToArray().ShouldEqual(["first", "shared", "shared"]);
+    [Fact] void should_capture_the_second_events_tags_without_tags_from_the_first_event() => _notifications[1].SubmittedTags.ToArray().ShouldEqual(["second", "shared"]);
+
+    IEnumerable<string> FirstEventTags()
+    {
+        _eventTagEnumerations++;
+        yield return "first";
+        yield return "shared";
+    }
+
+    IEnumerable<string> CallTags()
+    {
+        yield return ++_callTagEnumerations == 1 ? "shared" : "different";
+    }
 }

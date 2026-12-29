@@ -114,20 +114,25 @@ public partial class Observer
 
         foreach (var branch in open)
         {
-            var scoped = BranchScope.For(_observerKey.Namespace, branch).ScopedNamespace;
-            _ = AskForReplay(GrainFactory.GetGrain<IObserver>(_observerKey with { Namespace = scoped }), scoped);
+            _ = AskForReplay(branch);
         }
     }
 
-    async Task AskForReplay(IObserver observer, Concepts.EventStoreNamespaceName scoped)
+    async Task AskForReplay(BranchDescriptor branch)
     {
         try
         {
-            await observer.Replay();
+            // Keep scope resolution inside the try so one unaddressable entry cannot stop the others.
+            var scoped = BranchScope.For(_observerKey.Namespace, branch).ScopedNamespace;
+            var observer = GrainFactory.GetGrain<IObserver>(_observerKey with { Namespace = scoped });
+            if (await observer.RequestReplay() == ReplayRequestOutcome.Refused)
+            {
+                logger.ReplayRefusedInRehearsalOrBranch(scoped);
+            }
         }
         catch (Exception exception)
         {
-            logger.FailedReplayingInRehearsalOrBranch(exception, scoped);
+            logger.FailedReplayingInRehearsalOrBranch(exception, branch.Name);
         }
     }
 

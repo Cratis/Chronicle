@@ -28,6 +28,13 @@ SNIPPET_USING_ALIASES = {
 }
 
 BODY_SNIPPETS = {
+    "external-services/write-operations/register-http": """
+        IEventStore eventStore = default!;
+        var token = "token";
+    """,
+    "external-services/write-operations/register-grpc": """
+        IEventStore eventStore = default!;
+    """,
     "webhooks/signature-verification/verify": """
         Microsoft.AspNetCore.Builder.WebApplication app = default!;
     """,
@@ -93,13 +100,6 @@ BODY_SNIPPETS = {
     "read-models/watching-read-models/filtering": """
         IEventStore eventStore = default!;
         var threshold = 1_000m;
-    """,
-    "sinks/index/register-sql-storage": """
-        ISiloBuilder siloBuilder = default!;
-        KernelStorageSql::Cratis.Chronicle.Configuration.ChronicleOptions options = new();
-    """,
-    "hosting/configuration/storage/in-memory": """
-        ISiloBuilder siloBuilder = default!;
     """,
     # OrderSummary is declared globally by concepts/designing-read-models/constructor-may-not-run.
     "testing/read-models/scenario/strict-event-subscription": "",
@@ -277,6 +277,8 @@ DECLARATION_NAMESPACE_ALIASES = {
 }
 
 DECLARATION_NAMESPACES = {
+    "sinks/external-service/declare-sink": "Cratis.Chronicle.Documentation.ExternalServiceSinkDeclare",
+    "sinks/external-service/disallow-replay": "Cratis.Chronicle.Documentation.ExternalServiceSinkDisallowReplay",
     "contributing/kernel/grain-interfaces/add-a-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/grain-interfaces/forward-the-old-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/patches/index/basic-structure": "Cratis.Chronicle.Patches",
@@ -318,7 +320,16 @@ def snippet_files() -> list[Path]:
         if key in snippets:
             raise ValueError(f"Duplicate client snippet {key}: {snippets[key]} and {path.relative_to(REPO_ROOT)}")
         snippets[key] = path.relative_to(REPO_ROOT)
-    return files
+    return [path for path in files if not is_unsupported_snippet(path)]
+
+
+def is_unsupported_snippet(path: Path) -> bool:
+    """Whether a snippet only states that this client does not support the workflow.
+
+    Documentation/contributing/clients/index.mdx defines that form: one text fence and no code to compile.
+    """
+    matches = FENCE_RE.findall(path.read_text(encoding="utf-8"))
+    return len(matches) == 1 and matches[0][0] == "text" and "does not support this workflow yet." in matches[0][1]
 
 
 def snippet_key(path: Path) -> str:

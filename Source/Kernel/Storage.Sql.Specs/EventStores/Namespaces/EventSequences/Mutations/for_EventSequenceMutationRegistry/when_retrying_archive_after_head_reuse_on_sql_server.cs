@@ -5,14 +5,12 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.Mutations.for_EventSequenceMutationRegistry;
 
 [Collection(SqlServerCollection.Name)]
 public class when_retrying_archive_after_head_reuse_on_sql_server(SqlServerFixture fixture) : Specification
 {
-    static readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
     static readonly EventStoreName _eventStore = "test-store";
     static readonly EventStoreNamespaceName _namespace = "test-namespace";
 
@@ -39,7 +37,7 @@ public class when_retrying_archive_after_head_reuse_on_sql_server(SqlServerFixtu
 
     async Task Destroy() => await fixture.QueueDatabaseDrop(_connectionString);
 
-    NamespaceDbContext CreateContext() => new(Database.BuildOptions<NamespaceDbContext>(_services, _connectionString));
+    NamespaceDbContext CreateContext() => new(SpecDbContextOptions.Kernel<NamespaceDbContext>(_connectionString));
 
     [Fact] void should_be_already_archived() => _trace.ShouldBeAlreadyArchived();
     [Fact] void should_return_the_original_receipt() => _trace.ShouldReturnOriginalReceipt();

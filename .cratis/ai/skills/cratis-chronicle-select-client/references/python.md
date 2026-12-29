@@ -3,11 +3,13 @@
 
 `cratis-chronicle` is an experimental, async-first Python client. It is not on PyPI: install it from GitHub, which also installs the generated contracts (`cratis-chronicle-contracts`) from the Chronicle repository. Installing needs network access and `git`; Python 3.10 or newer.
 
+Set `PYTHON_CLIENT_TAG` to a reviewed release tag before installing:
+
 ```shell
-python -m pip install "cratis-chronicle @ git+https://github.com/Cratis/Chronicle.Python@main"
+python -m pip install "cratis-chronicle @ git+https://github.com/Cratis/Chronicle.Python@${PYTHON_CLIENT_TAG:?set a reviewed release tag}"
 ```
 
-In a project that must not follow `main`, replace `main` with a reviewed release tag or commit in `pyproject.toml`. The client follows the newest kernel, so pair it with a matching kernel image.
+Pin the client in `pyproject.toml`. The released client's generated-contracts dependency still points at Chronicle `main`; pinning the client alone does not fix the contract revision. Record the resolved contracts commit with the client revision and verify the pair against the intended kernel before using it. The capability list below describes the latest client release, not unreleased features on `main`.
 
 Run a disposable kernel for development; everything is lost when it stops:
 
@@ -22,10 +24,10 @@ docker run --rm -p 127.0.0.1:35000:35000 cratis/chronicle:latest-development
 | Connect, authenticate, reconnect | `ChronicleClient("chronicle://host:35000")` (`cratis-chronicle-connect-application`) |
 | Declare and append events, tags, idempotent retry | `@event_type`, `event_log.append`, `append_once` (`cratis-chronicle-record-event`) |
 | Concurrency scope, unique constraints | `ConcurrencyScope`, `@constraint` (`cratis-chronicle-constrain-append`) |
-| Reducers, projections, reactors | `@reducer`, `@projection`, `@reactor` |
+| Reducers, projections, reactors | `@reducer`, `@projection`, `@reactor`; reducers and reactors can opt in to pinned generation delivery |
 | Read the event log or a read model by key | `get_for_event_source_id`, `read_models.get_instance_by_key` |
 
-Not available: event-type migrations between generations, passive reducers, model-bound projections, watching a read model, compliance and encryption, aggregates and units of work, seeding, jobs, webhooks, observer management, telemetry and framework integration. Do not emulate them with the generated stubs; do that work from a supported client or the Chronicle CLI, and name the gap in the change.
+Not available in the latest release: event-type migrations between generations, passive reducers, model-bound projections, watching a read model, compliance and encryption, aggregates and units of work, seeding, jobs, webhooks, observer management, telemetry and framework integration. Do not emulate them with the generated stubs; do that work from a supported client or the Chronicle CLI, and name the gap in the change.
 
 ## Arc applications
 

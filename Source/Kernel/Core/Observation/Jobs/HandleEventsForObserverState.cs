@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -36,6 +37,11 @@ public class HandleEventsForObserverState : JobStepState
     /// Gets or sets the <see cref="EventObservationState"/>.
     /// </summary>
     public EventObservationState EventObservationState { get; set; } = EventObservationState.None;
+
+    /// <summary>
+    /// Gets or sets the identity of the replay job that prepared the step, absent for legacy steps.
+    /// </summary>
+    public JobId? ReplayJobId { get; set; }
 
     /// <summary>
     /// Gets or sets the collection of <see cref="EventType"/> to process.

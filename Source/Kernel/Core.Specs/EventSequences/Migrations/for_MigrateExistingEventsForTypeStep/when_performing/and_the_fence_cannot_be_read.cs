@@ -21,8 +21,8 @@ public class and_the_fence_cannot_be_read : given.protected_events
     [Fact]
     void should_report_the_fence_failure()
     {
-        _result.TryGetException(out var error).ShouldBeTrue();
-        error.InnerException.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
+        (!_result.TryGetException(out _) && _result.GetResult().TryGetError(out var error) &&
+         error.ErrorMessages.Any(message => message.Contains(nameof(EncryptionKeyFenceUnavailable), StringComparison.Ordinal))).ShouldBeTrue();
     }
 
     [Fact] void should_not_persist_empty_content() => _converter.ToJsonObject(_stored[1][1], _sourceSchema).ToJsonString().ShouldEqual(_original);

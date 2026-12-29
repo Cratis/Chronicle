@@ -35,7 +35,9 @@ public class QueryFailed(IEnumerable<ValidationResult> validationResults, IEnume
 
     static string BuildMessage(IEnumerable<ValidationResult> validationResults, IEnumerable<string> exceptionMessages, string exceptionStackTrace)
     {
-        var message = $"Query failed: {string.Join(", ", validationResults.Select(_ => _.Message).Concat(exceptionMessages))}";
+        // A query that failed without giving any reason is one the caller was not authorized to run.
+        string[] reasons = [.. validationResults.Select(_ => _.Message), .. exceptionMessages];
+        var message = $"Query failed: {(reasons.Length == 0 ? "Unauthorized" : string.Join(", ", reasons))}";
         return string.IsNullOrEmpty(exceptionStackTrace) ? message : $"{message}{Environment.NewLine}{exceptionStackTrace}";
     }
 }

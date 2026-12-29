@@ -25,7 +25,7 @@ public class and_the_cluster_runs_mixed_releases_while_a_delivery_is_held_back :
     {
         await _observer.RegisterCatchingUpPartitions(["B"]);
         await _observer.Handle("B", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
-        _persisted = _stateStorage.State.HeldBackDeliveries?.Count() ?? 0;
+        _persisted = _stateStorage.State.HeldBackDeliveries is null ? 0 : 1;
     }
 
     [Fact] void should_not_persist_the_held_back_range() => _persisted.ShouldEqual(0);

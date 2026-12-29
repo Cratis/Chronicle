@@ -92,6 +92,8 @@ A governed append refused with `ConstraintIndexUnavailable` has written none of 
 
 Retry metadata does not turn a uniqueness or concurrency violation into a transient failure. Older kernels that omit it yield `IsRetryable == false` and `RetryAfter == null` in the .NET client. The client does not automatically retry these refusals.
 
+Other refusals that wrote nothing use the same retry metadata. See [Appending events](../../events/appending).
+
 ## Upgrading persisted claims
 
 Before upgrading to Chronicle 19.112.0 or later, back up every namespace database. The startup patch permanently deletes unique-constraint claim rows whose stored value is not exactly 64 lowercase hexadecimal characters (`^[0-9a-f]{64}$`). The comparison is case-sensitive even on SQL Server databases with case-insensitive collations, so uppercase values are deleted.

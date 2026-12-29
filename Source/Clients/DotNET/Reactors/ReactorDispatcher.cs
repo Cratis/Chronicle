@@ -109,14 +109,15 @@ internal sealed class ReactorDispatcher(
         {
             if (handle is null)
             {
-                await HandleReplayNotification(handler, @namespace, events.ReplayState, events.Partition);
+                await HandleReplayNotification(handler, @namespace, events.ReplayState, events.Partition ?? string.Empty);
             }
             return;
         }
 
         using var span = activitySource.Handle(
             new(eventStore.Name, @namespace, handler.EventSequenceId, handler.Id),
-            SpanNames);
+            SpanNames,
+            ClientSpanCompatibility.ParseDeliveryParent(events.TraceParent));
 
         var partitions = events.PartitionsOf();
         var outcomes = new List<PartitionOutcome>(partitions.Count);
@@ -433,7 +434,7 @@ internal sealed class ReactorDispatcher(
                 }
                 : new ReactorResult
                 {
-                    Partition = events.Partition,
+                    Partition = events.Partition!, // Echo the legacy partition unchanged, including omission.
                     DeliveryId = events.DeliveryId,
                     State = outcomes[0].State == ObservationState.Deferred ? ObservationState.Failed : outcomes[0].State,
                     LastSuccessfulObservation = outcomes[0].LastSuccessfulObservation,
@@ -484,7 +485,7 @@ internal sealed class ReactorDispatcher(
             }
             : new ReactorResult
             {
-                Partition = events.Partition,
+                Partition = events.Partition!, // Echo the legacy partition unchanged, including omission.
                 DeliveryId = events.DeliveryId,
                 State = ObservationState.Failed,
                 LastSuccessfulObservation = EventSequenceNumber.Unavailable,

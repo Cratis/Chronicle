@@ -12,6 +12,8 @@ public class a_traced_observer : an_observer_with_subscription_for_specific_even
     readonly ActivitySource _source = new($"Chronicle.Observer.Specs.{Guid.NewGuid():N}");
     ActivityListener _listener;
 
+    protected virtual ActivitySamplingResult Sampling => ActivitySamplingResult.AllDataAndRecorded;
+
     protected override IActivitySource<Observer> CreateActivitySource() => new ActivitySource<Observer>(_source);
 
     void Establish()
@@ -19,7 +21,7 @@ public class a_traced_observer : an_observer_with_subscription_for_specific_even
         _listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == _source.Name,
-            Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
+            Sample = (ref _) => Sampling,
             ActivityStopped = activity => _activities.Add(activity)
         };
         ActivitySource.AddActivityListener(_listener);

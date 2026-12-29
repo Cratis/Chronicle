@@ -19,4 +19,5 @@ public class and_completion_counted_it : given.an_import
     async Task Because() => _kept = await _grain.ChunkStaged(new ImportChunkSummary(0, 0, 3, 3, 0));
 
     [Fact] void should_keep_it() => _kept.ShouldBeTrue();
+    [Fact] async Task should_leave_it_in_staging() => (await _imports.GetChunk(_key.ImportId, 0)).ShouldNotBeNull();
 }

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -18,15 +19,37 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     public PartitionDeferral? Deferral { get; init; }
 
     /// <summary>
-    /// Gets the sequence number of the last event the step read and dealt with, whether it handed it to the
-    /// subscriber or left it out because the observer's filters exclude it.
+    /// Gets the sequence number of the last event the step passed, whether the subscriber answered Ok for its
+    /// delivery or the observer's filters excluded it.
     /// </summary>
     /// <remarks>
-    /// Only set by a step that completed. Events excluded by the observer's filters are never handled, so the
-    /// last handled event alone cannot say how far the step got - this is what lets the observer move past them
-    /// without claiming they were handled.
+    /// Only set by a step that completed successfully. An Ok answer passes the delivery even if it reports no
+    /// handled position. Events excluded by the observer's filters are never handled, but the observer can move
+    /// past them without claiming they were handled.
     /// </remarks>
     public EventSequenceNumber LastScannedEventSequenceNumber { get; init; } = EventSequenceNumber.Unavailable;
+
+    /// <summary>
+    /// Gets whether the step read its range without resuming from a checkpoint and every delivery was acknowledged.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; init; }
+
+    /// <summary>
+    /// Gets whether the step rebuilt the partition's read model from its first event and replaced the stored one, or
+    /// removed it when no event was left. A step from an older version never sets it.
+    /// </summary>
+    public bool ReadModelReplaced { get; init; }
+
+    /// <summary>
+    /// Gets the event types the step read.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; init; } = [];
+
+    /// <summary>
+    /// Gets the observer filters the step applied to the events it read. A step without filters records empty ones; null
+    /// means it was not recorded, which proves nothing.
+    /// </summary>
+    public ObserverDurableSubscriptionFilters? FiltersApplied { get; init; }
 
     /// <summary>
     /// Gets the timeout that ended the step, when that is why it failed.

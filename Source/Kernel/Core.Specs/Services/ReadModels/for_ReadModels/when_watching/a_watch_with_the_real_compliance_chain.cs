@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
@@ -89,7 +90,8 @@ public class a_watch_with_the_real_compliance_chain : given.all_dependencies
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+            Substitute.For<IEventCompliance>());
     }
 
     protected async Task Push(JsonObject document, ReadModelChangeContext change)

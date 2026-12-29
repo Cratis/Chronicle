@@ -24,4 +24,14 @@ public class ExternalServiceEndpoint
     /// Gets or sets the database configuration.
     /// </summary>
     public DatabaseEndpointConfiguration? Database { get; set; }
+
+    /// <summary>
+    /// Gets or sets how the messages of a gRPC endpoint are described.
+    /// </summary>
+    public GrpcSchema? Schema { get; set; }
+
+    /// <summary>
+    /// Gets or sets how state is written to the external service.
+    /// </summary>
+    public ExternalServiceWrites? Writes { get; set; }
 }

@@ -39,12 +39,14 @@ public partial class Observer
         DormantObserverFloor.IsReached(clusterReleases);
 
     /// <summary>
-    /// Gets whether the observer's record of its subscription is the one in its state, written to storage.
+    /// Gets whether the observer's record of its subscription is the one in its state, written to storage and stamped as the latest.
     /// </summary>
     bool IsDurableSubscriptionPersisted =>
         _persistedStateWrites > 0 &&
         !_forgottenDurableSubscriptionIsPending &&
+        _recordRemovals == _recordRemovalsPersisted &&
         State.DurableSubscription is { } persisted &&
+        persisted.AlertLifecycleId == State.AlertLifecycleId &&
         ReferenceEquals(persisted, DurableSubscriptionToWrite());
 
     /// <summary>
@@ -65,6 +67,7 @@ public partial class Observer
         !IsRetired &&
         _subscription.IsSubscribed &&
         !_subscriptionSetupFailed &&
+        HoldsLatestSubscription &&
         InScopeForDormancy &&
         State.RunningState == ObserverRunningState.Active &&
         State.NextEventSequenceNumber.IsActualValue &&
@@ -161,7 +164,7 @@ public partial class Observer
         // is written once here so the record that outlives the activation is the one the activation holds.
         if (!IsDurableSubscriptionPersisted)
         {
-            RecordDurableSubscription();
+            RefreshDurableSubscriptionRecord();
             await WriteStateAsync();
             if (!IsDormant)
             {

@@ -54,6 +54,10 @@ public class NullSink : ISink
     public Task Remove(ReadModelContainerName containerName) => Task.CompletedTask;
 
     /// <inheritdoc/>
+    /// <remarks>Nothing is kept, so there is never an instance.</remarks>
+    public Task<LastHandledPosition> GetLastHandledPosition(Key key) => Task.FromResult(LastHandledPosition.NoRow);
+
+    /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => Task.FromResult<ExpandoObject?>(null);
 
     /// <inheritdoc/>

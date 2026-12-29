@@ -36,15 +36,20 @@ public partial class EventTypesStorage(
         logger.Registering(type.Id, type.Generation, eventStore);
 
         var generationKey = type.Generation.ToString();
-        var schemaDocument = BsonDocument.Parse(schema.ToJson());
         using var cursor = await GetCollection().FindAsync(_ => _.Id == type.Id).ConfigureAwait(false);
         var existing = await cursor.FirstOrDefaultAsync().ConfigureAwait(false);
+        if (existing?.Schemas.ContainsKey(generationKey) != true)
+        {
+            EnsureNumbersAreKept(type.Id, type.Generation, schema);
+        }
+
+        var schemaDocument = schema.ToSchemaDocument();
         visibility = EffectiveVisibility(existing, visibility);
         if (existing is not null &&
             existing.Owner == owner && existing.Source == source && existing.Tombstone == type.Tombstone &&
             existing.Visibility == visibility && (existing.Origin ?? string.Empty) == origin &&
             existing.Schemas.TryGetValue(generationKey, out var storedSchema) &&
-            JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToJson(), schemaDocument.ToJson()))
+            JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToSchemaJson(), schemaDocument.ToSchemaJson()))
         {
             return false;
         }
@@ -73,7 +78,7 @@ public partial class EventTypesStorage(
     {
         var path = $"{nameof(EventType.Schemas).ToCamelCase()}.{generation}";
         var filter = Builders<EventType>.Filter.Eq(_ => _.Id, eventTypeId) & Builders<EventType>.Filter.Exists(path);
-        var update = Builders<EventType>.Update.Set(path, BsonDocument.Parse(schema.ToJson()));
+        var update = Builders<EventType>.Update.Set(path, schema.ToSchemaDocument());
         var result = await GetCollection().UpdateOneAsync(filter, update).ConfigureAwait(false);
         return result.ModifiedCount > 0;
     }
@@ -161,6 +166,7 @@ public partial class EventTypesStorage(
         {
             var definition = eventType.Definition;
             var previous = prepared.GetValueOrDefault(definition.Id) ?? stored.GetValueOrDefault(definition.Id);
+            EnsureNewNumbersAreKept(previous, definition);
             prepared[definition.Id] = Merge(previous, definition.ToMongoDB(
                 owner: definition.Owner,
                 source: eventType.Source,
@@ -262,6 +268,22 @@ public partial class EventTypesStorage(
             .ToList();
     }
 
+    static void EnsureNewNumbersAreKept(EventType? existing, EventTypeDefinition definition)
+    {
+        foreach (var generation in definition.Generations.Where(_ => existing?.Schemas.ContainsKey(_.Generation.ToString()) != true))
+        {
+            EnsureNumbersAreKept(definition.Id, generation.Generation, generation.Schema);
+        }
+    }
+
+    static void EnsureNumbersAreKept(EventTypeId eventTypeId, EventTypeGeneration generation, JsonSchema schema)
+    {
+        if (schema.FindNumberThatLosesDigits() is { } path)
+        {
+            throw new EventTypeSchemaNumberNotSupported(eventTypeId, generation, path);
+        }
+    }
+
     static EventType Merge(EventType? existing, EventType incoming) => incoming with
     {
         Schemas = MergeSchemas(existing?.Schemas ?? new Dictionary<string, BsonDocument>(), incoming.Schemas),
@@ -273,7 +295,7 @@ public partial class EventTypesStorage(
     {
         var schemas = new Dictionary<string, BsonDocument>(stored);
         foreach (var (generation, schema) in incoming.Where(_ => !stored.TryGetValue(_.Key, out var previous) ||
-            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(previous.ToJson(), _.Value.ToJson())))
+            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(previous.ToSchemaJson(), _.Value.ToSchemaJson())))
         {
             schemas[generation] = schema;
         }
@@ -321,7 +343,7 @@ public partial class EventTypesStorage(
         }
 
         if (effective.Schemas.Any(_ => !existing.Schemas.TryGetValue(_.Key, out var storedSchema) ||
-            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToJson(), _.Value.ToJson())))
+            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToSchemaJson(), _.Value.ToSchemaJson())))
         {
             return true;
         }
@@ -343,7 +365,7 @@ public partial class EventTypesStorage(
 
         update = effective.Schemas.Where(schema => existing is null ||
                 !existing.Schemas.TryGetValue(schema.Key, out var stored) ||
-                !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(stored.ToJson(), schema.Value.ToJson()))
+                !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(stored.ToSchemaJson(), schema.Value.ToSchemaJson()))
             .Aggregate(update, (current, schema) => current.Set($"{nameof(EventType.Schemas).ToCamelCase()}.{schema.Key}", schema.Value));
 
         if (!MigrationsEqual(existing?.Migrations ?? [], effective.Migrations ?? []))

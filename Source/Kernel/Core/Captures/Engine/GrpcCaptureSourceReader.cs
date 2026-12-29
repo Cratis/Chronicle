@@ -45,7 +45,9 @@ public class GrpcCaptureSourceReader(IExternalServiceHttpClientFactory httpClien
         try
         {
             var invoker = channel.CreateCallInvoker();
-            var method = await GrpcServerReflection.FindMethod(invoker, target, timeout.Token);
+            var method = externalService.Endpoint.Schema is { IsDescriptor: true } schema
+                ? GrpcDescriptorSet.FindMethod(schema.FileDescriptorSet ?? [], target)
+                : await GrpcServerReflection.FindMethod(invoker, target, timeout.Token);
             if (method.IsClientStreaming)
             {
                 throw new GrpcCaptureSourceFailed(externalService.Name.Value, $"'{target.FullName}' streams from the client, and a capture can only read a unary or server-streaming method.");

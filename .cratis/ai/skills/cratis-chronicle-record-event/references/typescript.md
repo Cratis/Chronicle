@@ -54,6 +54,7 @@ Schema rules (they also apply to read models):
 
 - Use one decorator mode per project. With standard decorators, declare every serialized member as a public instance field with `@field(Type)` or a default value the type can be inferred from; getters and constructor parameter properties are not serialized. Legacy decorators (`experimentalDecorators` with `emitDecoratorMetadata`) also infer types and accept parameter properties.
 - Arrays need the element type: `@field(Array, { genericArguments: [OrderLine] })`. A concept class declares `static readonly valueType = Number` (or `String`, `Boolean`, `Guid`, `Date`).
+- An event property stores only the fields of its declared class. Assign a subclass instance and the subclass's own fields are lost, while the append still succeeds; the client at most logs a warning, once per event type and property path. Declare the subclass itself: `@field(CardPayment)`, or `genericArguments: [CardPayment]` for a list.
 - The class must be constructible without arguments: no validation, freezing or side effects in the constructor. Name constructor parameters after the fields they assign.
 - An unresolvable member type rejects `getEventStore(...)` with one `AggregateError` listing every such type, before anything is registered.
 

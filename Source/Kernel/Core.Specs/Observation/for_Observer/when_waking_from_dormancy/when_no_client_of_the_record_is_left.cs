@@ -13,7 +13,11 @@ public class when_no_client_of_the_record_is_left : given.a_dormant_client_obser
 {
     void Establish() => _connectedClients.IsConnected(Arg.Any<ConnectionId>()).Returns(false);
 
-    async Task Because() => await Wake();
+    async Task Because()
+    {
+        await Wake();
+        await FinishWake();
+    }
 
     [Fact] async Task should_not_be_subscribed() => (await _observer.IsSubscribed()).ShouldBeFalse();
     [Fact] void should_not_deliver_anything() => _delivered.Count.ShouldEqual(0);

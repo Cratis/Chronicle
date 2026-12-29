@@ -28,5 +28,8 @@ public class EventTypeStatisticsProjection : IKernelProjectionFor<EventTypeStati
         .IdentifiedByComposite(key => key
             .With(_ => _.EventType, "$eventContext(EventType.Id)")
             .With(_ => _.Namespace, "$eventContext(Namespace)"))
-        .FromEvery(from => from.Count(_ => _.Count));
+        .FromEvery(from => from
+            .Set(_ => _.EventType, "$eventContext(EventType.Id)")
+            .Set(_ => _.Namespace, "$eventContext(Namespace)")
+            .Count(_ => _.Count));
 }

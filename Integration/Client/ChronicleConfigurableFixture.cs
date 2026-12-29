@@ -36,7 +36,7 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
 
     internal Task ResetForLifecycleProofAsync() => ResetOutOfProcessKernelState();
 
-    const string MongoReplicaSetCommand = "mongod --replSet rs0 --bind_ip_all > /proc/1/fd/1 2>/proc/1/fd/2 & until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do sleep 0.1; done; mongosh --eval 'rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"localhost:27017\"}]})' || true; tail -f /dev/null";
+    const string MongoReplicaSetCommand = "mongod --replSet rs0 --bind_ip_all & mongod_pid=$!; until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do kill -0 \"$mongod_pid\" 2>/dev/null || { echo 'mongod exited before it was ready.' >&2; exit 1; }; sleep 0.1; done; mongosh --eval 'rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"localhost:27017\"}]})' || true; tail -f /dev/null";
 
     const string MongoDbHostName = "chronicle-mongodb";
     const string PostgreSqlHostName = "chronicle-postgres";
@@ -535,8 +535,8 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         // that drivers connecting from another container (the kernel) follow the SRV record
         // back to a name the docker DNS can resolve. Initiating with 'localhost' breaks
         // discovery from any container other than the one that owns the mongod process.
-        const string mongodStart = "mongod --replSet rs0 --bind_ip_all > /proc/1/fd/1 2>/proc/1/fd/2 & ";
-        const string waitForPing = "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do sleep 0.1; done; ";
+        const string mongodStart = "mongod --replSet rs0 --bind_ip_all & mongod_pid=$!; ";
+        const string waitForPing = "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do kill -0 \"$mongod_pid\" 2>/dev/null || { echo 'mongod exited before it was ready.' >&2; exit 1; }; sleep 0.1; done; ";
         var initiateReplicaSet = $"mongosh --eval 'rs.initiate({{_id:\"rs0\",members:[{{_id:0,host:\"{MongoDbHostName}:27017\"}}]}})' || echo \"chronicle-fixture: rs.initiate failed with exit $?\"; ";
         const string tailLoop = "tail -f /dev/null";
         var replicaSetCommand = mongodStart + waitForPing + initiateReplicaSet + tailLoop;
@@ -742,8 +742,14 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         return (await DockerContainerEvidence.Inspect(container, timeout.Token))?.ExitCode;
     }
 
+    /// <summary>
+    /// Reads far enough back to find the cause of an exit above the shutdown logging. KernelProcessExited redacts and bounds what it reports.
+    /// </summary>
+    /// <param name="container">The kernel container.</param>
+    /// <param name="cancellationToken">The evidence collection deadline.</param>
+    /// <returns>The captured log tail.</returns>
     static Task<string> ReadKernelTail(IContainer container, CancellationToken cancellationToken) =>
-        DockerContainerEvidence.ReadTail(container, 64, cancellationToken);
+        DockerContainerEvidence.ReadTail(container, 5000, 2 * 1024 * 1024, cancellationToken);
 
     static async Task WaitForOutOfProcessMongoDbPrimary(IContainer container)
     {

@@ -20,6 +20,10 @@ public sealed class SqlServerFixture : IAsyncLifetime
     const int Port = 1433;
     const int DatabaseInUse = 3702;
     const int SessionNotActive = 6106;
+    const int TimeoutExpired = -2;
+    const string SessionsUsingTheDatabase = "(s.database_id = DB_ID(@name) OR s.session_id IN (SELECT request_session_id FROM sys.dm_tran_locks WHERE resource_type = 'DATABASE' AND resource_database_id = DB_ID(@name)))";
+    static readonly TimeSpan _dropTimeout = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _queryTimeout = TimeSpan.FromSeconds(10);
     static readonly TimeSpan _prefetchTimeout = TimeSpan.FromSeconds(60);
     static readonly TimeSpan _workerStopTimeout = TimeSpan.FromSeconds(15);
     const string Password = "Chronicle4476!Test";
@@ -67,10 +71,18 @@ public sealed class SqlServerFixture : IAsyncLifetime
     /// </summary>
     /// <param name="connectionString">The connection string returned by <see cref="CreateDatabase"/>.</param>
     /// <returns>A task that completes after the database is dropped.</returns>
-    public Task DropDatabase(string connectionString)
+    public Task DropDatabase(string connectionString) => DropDatabase(connectionString, _dropTimeout);
+
+    /// <summary>
+    /// Drops a specification's database with a specific limit for each attempt.
+    /// </summary>
+    /// <param name="connectionString">The connection string returned by <see cref="CreateDatabase"/>.</param>
+    /// <param name="attemptTimeout">How long one attempt may take.</param>
+    /// <returns>A task that completes after the database is dropped.</returns>
+    internal Task DropDatabase(string connectionString, TimeSpan attemptTimeout)
     {
         var name = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
-        return Timings.Run("sql-database-drop", () => Drop(name));
+        return Timings.Run("sql-database-drop", () => Drop(name, attemptTimeout));
     }
 
     /// <summary>
@@ -233,7 +245,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
                 try
                 {
-                    await Timings.Run("sql-database-drop-background", () => Drop(name!));
+                    await Timings.Run("sql-database-drop-background", () => Drop(name!, _dropTimeout));
                 }
                 catch (Exception ex) when (!_stop.IsCancellationRequested)
                 {
@@ -248,7 +260,14 @@ public sealed class SqlServerFixture : IAsyncLifetime
         }
     }
 
-    async Task Drop(string name)
+    static DatabaseDropFailure Classify(Exception exception) => (exception as SqlException)?.Number switch
+    {
+        DatabaseInUse or SessionNotActive => DatabaseDropFailure.InUse,
+        TimeoutExpired => DatabaseDropFailure.TimedOut,
+        _ => DatabaseDropFailure.Permanent
+    };
+
+    Task Drop(string name, TimeSpan attemptTimeout)
     {
         var escaped = name.Replace("]", "]]", StringComparison.Ordinal);
 
@@ -256,33 +275,41 @@ public sealed class SqlServerFixture : IAsyncLifetime
         // A session can end between the lookup and its KILL, and SQL Server reuses the id of an ended session for the next connection
         // that opens, which may belong to another specification. Each KILL therefore re-checks the id against the login time seen
         // by the lookup, ignores its own failure, and DROP still runs.
-        var sql = $"DECLARE @k nvarchar(max) = N''; SELECT @k += N'BEGIN TRY IF EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = ' + CAST(s.session_id AS nvarchar(10)) + N' AND login_time = ''' + CONVERT(nvarchar(30), s.login_time, 126) + N''') KILL ' + CAST(s.session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH END CATCH;' FROM sys.dm_exec_sessions s WHERE s.session_id <> @@SPID AND (s.database_id = DB_ID(@name) OR s.session_id IN (SELECT request_session_id FROM sys.dm_tran_locks WHERE resource_type = 'DATABASE' AND resource_database_id = DB_ID(@name))); EXEC (@k); DROP DATABASE [{escaped}]";
-        if (await TryDrop(sql, name) || await TryDrop(sql, name))
-        {
-            return;
-        }
+        var sql = $"DECLARE @k nvarchar(max) = N''; SELECT @k += N'BEGIN TRY IF EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = ' + CAST(s.session_id AS nvarchar(10)) + N' AND login_time = ''' + CONVERT(nvarchar(30), s.login_time, 126) + N''') KILL ' + CAST(s.session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH END CATCH;' FROM sys.dm_exec_sessions s WHERE s.session_id <> @@SPID AND {SessionsUsingTheDatabase}; EXEC (@k); DROP DATABASE [{escaped}]";
+        Task Evict() => Execute(sql, name, attemptTimeout, _stop.Token);
 
         // A connection outside the pool is still open; SINGLE_USER ... ROLLBACK IMMEDIATE evicts it, at a cost of seconds.
-        Interlocked.Increment(ref _dropFallbacks);
-        await Execute($"ALTER DATABASE [{escaped}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{escaped}]", cancellationToken: _stop.Token);
+        Task ForceSingleUser()
+        {
+            Interlocked.Increment(ref _dropFallbacks);
+            return Execute($"ALTER DATABASE [{escaped}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{escaped}]", timeout: attemptTimeout, cancellationToken: _stop.Token);
+        }
+
+        return new DatabaseDrop(Classify, () => Exists(name), () => DescribeSessionsUsing(name)).Run(name, [Evict, Evict, ForceSingleUser], _stop.Token);
     }
 
-    async Task<bool> TryDrop(string sql, string name)
+    async Task<bool> Exists(string name) =>
+        await Query("SELECT CAST(DB_ID(@name) AS int)", name) is int;
+
+    async Task<string> DescribeSessionsUsing(string name) =>
+        await Query(
+            $"SELECT STRING_AGG(CONCAT(N'session ', s.session_id, N' (', s.status, N', ', s.open_transaction_count, N' open transactions, command ', ISNULL(r.command, N'none'), N', waiting for ', ISNULL(r.wait_type, N'nothing'), N')'), N'; ') FROM sys.dm_exec_sessions s LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id WHERE s.session_id <> @@SPID AND {SessionsUsingTheDatabase}",
+            name) as string ?? string.Empty;
+
+    async Task<object?> Query(string sql, string name)
     {
-        try
-        {
-            await Execute(sql, name, _stop.Token);
-            return true;
-        }
-        catch (SqlException ex) when (ex.Number is DatabaseInUse or SessionNotActive)
-        {
-            // Killed sessions may still be rolling back, or a session ended before it was killed.
-            await Task.Delay(100, _stop.Token);
-            return false;
-        }
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(_stop.Token);
+        await using var command = connection.CreateCommand();
+#pragma warning disable CA2100 // Fixed text; the database name is a parameter.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        command.CommandTimeout = (int)_queryTimeout.TotalSeconds;
+        command.Parameters.Add(new SqlParameter("@name", name));
+        return await command.ExecuteScalarAsync(_stop.Token);
     }
 
-    async Task Execute(string sql, string? name = null, CancellationToken cancellationToken = default)
+    async Task Execute(string sql, string? name = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync(cancellationToken);
@@ -290,6 +317,10 @@ public sealed class SqlServerFixture : IAsyncLifetime
 #pragma warning disable CA2100 // Only fixture-owned database identifiers, delimited and escaped by the callers.
         command.CommandText = sql;
 #pragma warning restore CA2100
+        if (timeout is not null)
+        {
+            command.CommandTimeout = (int)timeout.Value.TotalSeconds;
+        }
         if (name is not null)
         {
             command.Parameters.Add(new SqlParameter("@name", name));

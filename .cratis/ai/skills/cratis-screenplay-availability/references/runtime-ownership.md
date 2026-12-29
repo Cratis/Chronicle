@@ -16,7 +16,7 @@
 
 ## Who enforces what
 
-- **Arc** owns the availability engine. It decides each model-bound command and query request, observable queries included, at the request boundary. The order is: suspension first, then the gates from module down to the construct, then `authorize`, then validation. A context value is resolved lazily, at most once per request. A lookup failure is an error, never a denial, and so is a required value that is absent while a gate is decided. Gates and providers read the request's input as `arguments`, for a command as well as a query; an Arc host has no `command` value.
+- **Arc** owns the availability engine. It decides each model-bound command and query request, observable queries included, at the request boundary. The order is: suspension first, then the gates from module down to the construct, then `authorize`, then validation. A context value is resolved lazily, at most once per request. A lookup failure is an error, never a denial, and so, on a C# host, is a required value absent while a gate is decided. Gates and providers read the request's input as `arguments`, for a command as well as a query; an Arc host has no `command` value.
 - **Stage** renders the model's gates and provided values. It registers Showrunner GuestList as the source of audience grants and of suspensions. For the wiring in a rendered application, see Rendered application wiring in your language reference.
 - **A hand-written Arc host** registers the engine and its grant and suspension sources itself. That wiring belongs to `cratis-arc-host-application`.
 - **The event flow is not gated.** Events, projections, observers and reactors keep running while a part is closed, so reopening a part needs no replay. A reaction can `produce` into a closed slice without refusal. A command that the reaction `invokes` is checked like any other request and can be refused. A refusal never undoes earlier commits.
@@ -39,7 +39,7 @@ Test the reason as well as the status. The result field names are in your langua
 | --- | --- |
 | Closed or undecided offer, an absent `optional` value included | `403`, not authorized, reason `NotAvailable` |
 | Operator suspension | `403`, not authorized, reason `Suspended` |
-| Failed lookup, provider error, throwing body, or a required value absent while a gate is decided | `503`, retryable, still authorized |
+| Failed lookup, provider error, throwing body, or (C# host) a required value absent while a gate is decided | `503`, retryable, still authorized |
 
 Treating a transient outage as a closed offer would hide an incident. A client retries the `503` and never reads it as a refusal.
 
@@ -70,7 +70,7 @@ An operator suspends or resumes a module, feature, slice or part for a tenant, a
 - **Model and overrides.** `GET /.cratis/availability/model` is a discovery endpoint (anonymous in `Development`, otherwise behind the host's discovery authentication). It reports the declared audiences, plus the availabilities, gates, context values and personas when the host has the model's manifest, and the overrides of the current request.
   - There is no host-wide override route. A caller sends its own overrides with every request in the `x-cratis-availability-overrides` header, encoded against the model this endpoint reports; tools such as Lens do this. The host accepts them as sent only on a development host, and elsewhere only inside a rehearsal that declares `overrides` (see [Rehearsals](rehearsals.md)).
   - An enabled audience is held by the caller, and an enabled path is available whatever its gates say. A path covers everything beneath it. Disabled wins over enabled.
-- **Grant every declared audience.** The engine's grant-all switch gives every request every declared audience. It is allowed only in those same environments, and the host refuses to start with it anywhere else. A grant for an undeclared audience never matches. The setting is described under Development switch in your language reference.
+- **Grant every declared audience.** The C# engine's grant-all switch (other SDKs have none) gives every request every declared audience. It is allowed only in those same environments, and the host refuses to start with it anywhere else. C# and Elixir hosts ignore a grant for an undeclared audience; others match it. See Development switch in the C# reference.
 
 ## Provided values and Stage limits
 

@@ -31,6 +31,7 @@ public static class ComparerRows
         QuarantineEpisodeId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
         QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
         QuarantineReasonEpisodeId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+        LastConcludedReplayJob = Guid.Parse("55555555-5555-5555-5555-555555555555"),
         WebhookProbe = "probe",
         DurableSubscription = "durable",
         LastHandledEventSequenceNumber = 5,

@@ -23,25 +23,8 @@ public partial class Observer : IObserverOwnershipClaims
     bool _claimsTrusted = true;
 
     /// <inheritdoc/>
-    public async Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, EventSequenceNumber resumePosition)
-    {
-        // Catch-up never takes the observer from a replay; its job then runs unchecked, as before claims were enforced.
-        if (!CanGrantClaims() || WouldTakeFromReplay(holder))
-        {
-            return null;
-        }
-
-        ClaimEpoch? epoch = null;
-        GuardShadowClaims(() =>
-        {
-            ReportShadowDivergences(_shadowClaims.GrantObserverWide(holder, null, resumePosition));
-            epoch = _shadowClaims.ObserverWide?.Epoch;
-            if (holder == ClaimHolderKind.ObserverReplay) ResetRegisteredCatchUp();
-        });
-
-        var scope = new ObserverJobScope(holder, null);
-        return await PersistedEpochs([(scope, epoch)]) is { Count: 1 } persisted ? persisted[scope] : null;
-    }
+    public Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, EventSequenceNumber resumePosition) =>
+        GrantObserverWideBeforeStart(holder, holder == ClaimHolderKind.ObserverReplay && ObserverJobScope.HasRequestedReplayWaiting(State) ? JobId.NotSet : null, resumePosition);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition)
@@ -53,6 +36,7 @@ public partial class Observer : IObserverOwnershipClaims
         _partitionHoldsVersion++;
         if (!CanGrantClaims())
         {
+            if (holder == ClaimHolderKind.PartitionCatchUp) GuardShadowClaims(() => ClaimPartitionCatchUpsWithoutStamp(keys, resumePosition));
             await WriteStateAsync();
             return keys.ToDictionary(_ => _, _ => (ulong?)null);
         }
@@ -108,6 +92,44 @@ public partial class Observer : IObserverOwnershipClaims
 
         _partitionHoldsVersion++;
         return new PartitionJobStart(this, isReplay);
+    }
+
+    /// <summary>
+    /// Claims partitions for catch-ups whose jobs can not be stamped, for example while a live delivery suspends state writing.
+    /// </summary>
+    /// <param name="partitions">The partitions to claim.</param>
+    /// <param name="resumePosition">The position the catch-ups start from.</param>
+    /// <remarks>
+    /// Without the claim, an observer-wide catch-up takes the hold for one of its own registrations. If the partition's job
+    /// then disappears, the hold is released and its events are skipped. A claim that is already held is left as it is.
+    /// </remarks>
+    void ClaimPartitionCatchUpsWithoutStamp(Key[] partitions, EventSequenceNumber resumePosition)
+    {
+        if (_removed || IsRetired || _shadowClaims.ObserverWide?.Holder == ClaimHolderKind.ObserverReplay) return;
+        foreach (var partition in partitions.Where(_ => _shadowClaims.ClaimFor(_) is null))
+        {
+            ReportShadowDivergences(_shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, null, resumePosition));
+        }
+    }
+
+    async Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, JobId? job, EventSequenceNumber resumePosition)
+    {
+        // Catch-up never takes the observer from a replay; its job then runs unchecked, as before claims were enforced.
+        if (!CanGrantClaims() || WouldTakeFromReplay(holder))
+        {
+            return null;
+        }
+
+        ClaimEpoch? epoch = null;
+        GuardShadowClaims(() =>
+        {
+            ReportShadowDivergences(_shadowClaims.GrantObserverWide(holder, job, resumePosition));
+            epoch = _shadowClaims.ObserverWide?.Epoch;
+            if (holder == ClaimHolderKind.ObserverReplay) ResetRegisteredCatchUp();
+        });
+
+        var scope = new ObserverJobScope(holder, null);
+        return await PersistedEpochs([(scope, epoch)]) is { Count: 1 } persisted ? persisted[scope] : null;
     }
 
     bool CanGrantClaims() => _claimsTrusted && !_removed && !IsRetired && !CannotWriteState();

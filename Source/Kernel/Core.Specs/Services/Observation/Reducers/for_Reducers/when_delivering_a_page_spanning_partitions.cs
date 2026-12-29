@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Services.Observation.Reducers.for_Reducers;
 
 public class when_delivering_a_page_spanning_partitions : given.a_page_observation_stream
 {
+    const string Parent = "00-11111111111111111111111111111111-2222222222222222-01";
     Dictionary<Key, TaskCompletionSource<ReducerSubscriberResult>> _completions;
     ReducerSubscriberResult _first;
     ReducerSubscriberResult _second;
@@ -30,8 +31,8 @@ public class when_delivering_a_page_spanning_partitions : given.a_page_observati
     {
         _deliverPage(
             [
-                new((Key)"first", [], null) { Origin = Concepts.Observation.ObservationOrigin.Replay },
-                new((Key)"second", [], new ExpandoObject()) { Origin = Concepts.Observation.ObservationOrigin.Replay }
+                new((Key)"first", [], null) { Origin = Concepts.Observation.ObservationOrigin.Live, TraceParent = Parent },
+                new((Key)"second", [], new ExpandoObject()) { Origin = Concepts.Observation.ObservationOrigin.Live, TraceParent = Parent }
             ],
             _completions);
 
@@ -53,7 +54,8 @@ public class when_delivering_a_page_spanning_partitions : given.a_page_observati
     [Fact] void should_send_the_initial_state_of_a_partition_that_has_one() => _deliveries[0].Partitions.Single(_ => _.Partition == "second").InitialState.ShouldNotBeNull();
     [Fact] void should_send_no_initial_state_for_a_partition_without_one() => _deliveries[0].Partitions.Single(_ => _.Partition == "first").InitialState.ShouldBeNull();
     [Fact] void should_not_send_the_single_partition_fields() => _deliveries[0].Partition.ShouldBeNull();
-    [Fact] void should_tell_the_client_the_origin() => _deliveries[0].Origin.ShouldEqual(ObservationOrigin.Replaying);
+    [Fact] void should_tell_the_client_the_origin() => _deliveries[0].Origin.ShouldEqual(ObservationOrigin.Live);
+    [Fact] void should_send_the_delivery_parent() => _deliveries[0].TraceParent.ShouldEqual(Parent);
     [Fact] void should_settle_the_first_partition_on_its_own() => _first.ObserverResult.State.ShouldEqual(ObserverSubscriberState.Ok);
     [Fact] void should_settle_the_second_partition_on_its_own() => _second.ObserverResult.State.ShouldEqual(ObserverSubscriberState.Failed);
 }

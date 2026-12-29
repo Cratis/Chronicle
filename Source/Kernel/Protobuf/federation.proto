@@ -69,6 +69,7 @@ message FederatedEvent {
    string Subject = 10;
    string Content = 11;
    repeated string Tags = 12;
+   repeated FederatedNamedTag NamedTags = 13;
 }
 message FederatedEventBatchResponse {
    string Status = 1;
@@ -76,6 +77,10 @@ message FederatedEventBatchResponse {
    repeated FederatedEvent Events = 3;
    uint64 NextSequenceNumber = 4;
    uint64 TailSequenceNumber = 5;
+}
+message FederatedNamedTag {
+   string Name = 1;
+   string Value = 2;
 }
 message FederationBindingResponse {
    string Id = 1;
@@ -135,6 +140,8 @@ message FederationGrantInformationResponse {
    uint64 EventsDelivered = 10;
    uint64 BytesDelivered = 11;
    uint64 Throttled = 12;
+   repeated string Audiences = 13;
+   repeated string ProtectedEventTypes = 14;
 }
 message FederationIssuedCertificateResponse {
    string Serial = 1;
@@ -153,6 +160,8 @@ message FederationPolicyEntry {
    string Namespace = 3;
    bool AllPublic = 4;
    repeated string EventTypes = 5;
+   repeated string Audiences = 6;
+   repeated string ProtectedEventTypes = 7;
 }
 message FederationPolicyResponse {
    string Subject = 1;
@@ -299,6 +308,8 @@ message SetFederationGrantRequest {
    repeated string Namespaces = 4;
    bool AllPublic = 5;
    repeated string EventTypes = 6;
+   repeated string Audiences = 7;
+   repeated string ProtectedEventTypes = 8;
 }
 message SetFederationPolicyRequest {
    string Subject = 1;
@@ -307,6 +318,8 @@ message SetFederationPolicyRequest {
    string Namespace = 4;
    bool AllPublic = 5;
    repeated string EventTypes = 6;
+   repeated string Audiences = 7;
+   repeated string ProtectedEventTypes = 8;
 }
 message SuspendFederationPolicyRequest {
    string Subject = 1;

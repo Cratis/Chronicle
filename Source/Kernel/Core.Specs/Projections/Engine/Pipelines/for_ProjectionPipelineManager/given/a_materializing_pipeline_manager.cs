@@ -53,7 +53,7 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         _sharedChangesets = Substitute.For<IChangesetStorage>();
         _namespaceStorage.Changesets.Returns(_sharedChangesets);
         _sharedFutures = Substitute.For<IProjectionFutures>();
-        _sharedFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _sharedFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
         _sharedFutures.ServeFuturesFromTheFullList();
         _grainFactory = Substitute.For<IGrainFactory>();
         _grainFactory.GetGrain<IProjectionFutures>(Arg.Any<string>(), Arg.Any<string?>()).Returns(_sharedFutures);

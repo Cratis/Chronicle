@@ -34,6 +34,9 @@ public class and_all_values_are_configured : Specification
                 ["Cratis:Chronicle:Webhooks:RequestTimeoutSeconds"] = "90",
                 ["Cratis:Chronicle:Webhooks:TestTimeoutSeconds"] = "15",
                 ["Cratis:Chronicle:Sql:LiveQueryPollIntervalSeconds"] = "6",
+                ["Cratis:Chronicle:Sql:LiveQueryPush"] = "true",
+                ["Cratis:Chronicle:Sql:LiveQueryPushPollIntervalSeconds"] = "45",
+                ["Cratis:Chronicle:Sql:LiveQueryMinimumIntervalMilliseconds"] = "500",
                 ["Cratis:Chronicle:Storage:PostgreSqlEntra:Enabled"] = "true",
                 ["Cratis:Chronicle:Storage:PostgreSqlEntra:ManagedIdentityClientId"] = "managed-identity-client-id",
                 ["Cratis:Chronicle:Storage:PostgreSqlPooling:MaxPoolSize"] = "12",
@@ -81,6 +84,9 @@ public class and_all_values_are_configured : Specification
     [Fact] void should_bind_the_postgresql_connection_idle_lifetime() => _options.Storage.PostgreSqlPooling.ConnectionIdleLifetimeSeconds.ShouldEqual(25);
     [Fact] void should_bind_the_postgresql_connection_pruning_interval() => _options.Storage.PostgreSqlPooling.ConnectionPruningIntervalSeconds.ShouldEqual(4);
     [Fact] void should_bind_the_live_query_poll_interval() => _options.Sql.LiveQueryPollIntervalSeconds.ShouldEqual(6);
+    [Fact] void should_bind_live_query_push() => _options.Sql.LiveQueryPush.ShouldBeTrue();
+    [Fact] void should_bind_the_live_query_push_poll_interval() => _options.Sql.LiveQueryPushPollIntervalSeconds.ShouldEqual(45);
+    [Fact] void should_bind_the_live_query_minimum_interval() => _options.Sql.LiveQueryMinimumIntervalMilliseconds.ShouldEqual(500);
     [Fact] void should_bind_the_subscription_ready_timeout() => _options.Observers.SubscriptionReadyTimeout.ShouldEqual(8);
     [Fact] void should_bind_the_max_concurrent_registrations() => _options.Observers.MaxConcurrentRegistrations.ShouldEqual(4);
     [Fact] void should_bind_the_max_concurrent_subscriptions() => _options.Observers.MaxConcurrentSubscriptions.ShouldEqual(6);

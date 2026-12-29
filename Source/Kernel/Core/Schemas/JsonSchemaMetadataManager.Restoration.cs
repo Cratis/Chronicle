@@ -11,6 +11,7 @@ public partial class JsonSchemaMetadataManager
 {
     static JsonNode? RestoreReleasedContainerShape(JsonNode released, JsonSchema propertySchema)
     {
+        released = ReleasedFormattedText.WithoutQuotes(released, propertySchema);
         if (AuthenticatedProtectedValue.HasKind(released)) return released;
         propertySchema = propertySchema.ActualTypeSchema;
         if (released is not JsonValue scalar || !scalar.TryGetValue<string>(out var text)) return released;

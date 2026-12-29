@@ -47,4 +47,8 @@ public record RetryFailedPartitionRequest(
     /// </summary>
     [Id(8)]
     public EventSequenceNumber? ReplayUpTo { get; init; }
+
+    /// <summary>Gets the token for the retry start this run covers.</summary>
+    [Id(9)]
+    public Guid? RecoveryToken { get; init; }
 }

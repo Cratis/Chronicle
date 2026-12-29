@@ -64,6 +64,7 @@ public partial class Observer
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         KeepWhileOwed();
         await SettleStaleRecord();
+        await LookForAReplayWaitingForASubscriber();
         if (ReleaseWhenIdle()) return;
         if (!_observerExists || _removed || IsRetired)
         {
@@ -71,7 +72,8 @@ public partial class Observer
             return;
         }
 
-        if (await RelinquishOwnershipIfMoved()) return;
+        if (await RelinquishOwnershipNowIfMoved()) return;
+        ArmOwedWake();
 
         if (_webhookProbe is not null || _armWebhookProbe) await ReconcileWebhookProbe();
         var wasHeldByClient = IsHeldByClient;
@@ -80,6 +82,8 @@ public partial class Observer
         // A client found gone is recorded as seen now, which is at most a watchdog interval after it was; one still there only refreshes.
         if (wasHeldByClient) await RecordSeenByClient(force: !IsHeldByClient);
         if (!await RecoverIfStuck()) await NudgeStalledJobs();
+        await RepairOwnerlessReplays(CancellationToken.None);
+        await RecheckUnconfirmedReplayStarts();
         await FlushDebouncedProgressState();
         await ReconcileAlertsIfNeeded();
         await ReleaseWhenDormant();
@@ -113,10 +117,11 @@ public partial class Observer
     }
 
     async Task<bool> RecoveredBySettlingChecks() =>
-        await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation();
+        await CheckDeferredRouting() || await CheckTerminalCatchUp() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
-        !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing { NextEventLookupFailed: true };
+        !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing routing &&
+        (routing.NextEventLookupFailed || (routing.EventLookupThrew && !_retryRecoveryAfterQuarantine && !_isPreparingCatchup));
 
     /// <summary>
     /// Routes the observer again once the backoff after catch-up jobs that produced no work has elapsed.
@@ -135,6 +140,56 @@ public partial class Observer
         return true;
     }
 
+    /// <summary>
+    /// Repeats the check for missed events when it could not be answered on entering <see cref="Observing"/>.
+    /// </summary>
+    /// <returns>True if events were missed and the observer was routed, false otherwise.</returns>
+    /// <remarks>
+    /// The queue still holds the subscription, so the check for a stranded one does not find an event appended before it (#7007).
+    /// A lookup that keeps failing never routes; the check stays owed and is repeated once per tick.
+    /// </remarks>
+    async Task<bool> CheckOwedMissedEvents()
+    {
+        if (!CanCheckOwedMissedEvents() || await GetCurrentState() is not Observing { MissedEventsCheckOwed: true } observing)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!await observing.HasMissedEvents(State, _subscription)) return false;
+        }
+        catch (Exception ex)
+        {
+            logger.WatchdogMissedEventsCheckFailed(ex);
+            return false;
+        }
+
+        // The state may have been left, or something else may have started to drive the observer, while the lookup was awaited.
+        // Either way the position is evaluated again on the way back into observing.
+        if (!CanCheckOwedMissedEvents() || await GetCurrentState() != observing) return false;
+
+        await TransitionTo<Routing>();
+        return true;
+    }
+
+    /// <summary>
+    /// Gets whether nothing else is driving the observer past the events an owed check looks for.
+    /// </summary>
+    /// <returns>True if the check can run, false if it has to wait.</returns>
+    bool CanCheckOwedMissedEvents() =>
+        !IsQuarantined &&
+        _subscription.IsSubscribed &&
+        !State.IsReplaying &&
+        State.CatchingUpPartitions.Count == 0 &&
+        !_isPreparingCatchup &&
+        !IsBackingOffCatchUp &&
+        !IsWalkingEveryPartition &&
+        !HasCatchupOwnershipInFlight() &&
+        !IsResumingFromDormancy &&
+        !HasLiveHandoff &&
+        _liveDeliveriesInFlight == 0;
+
     async Task<bool> CheckDeferredRouting()
     {
         if (!await IsWaitingForEventLookupRetry())
@@ -143,7 +198,19 @@ public partial class Observer
         }
 
         logger.WatchdogRetryingEventLookup(State.NextEventSequenceNumber);
-        await TransitionTo<Routing>();
+        try
+        {
+            await TransitionTo<Routing>();
+        }
+        catch (Exception ex)
+        {
+            if (!await IsWaitingForEventLookupRetry()) throw;
+
+            // The next tick tries again. Nothing was recovered, so a stalled job still has to be resumed in this one.
+            logger.WatchdogRetryingEventLookupFailed(ex);
+            await NudgeStalledJobs();
+        }
+
         return true;
     }
 
@@ -275,11 +342,22 @@ public partial class Observer
             return false;
         }
 
+        if (!State.IsReplaying)
+        {
+            _replayRestarts.Reset();
+        }
+
         // Routing defers an explicitly typed replay with no event types, so a deferred replay owns no job yet.
         // An observer already in Replay can still own one, so a missing job is recovered through Routing.
         if (State.IsReplaying &&
             (_subscription.EventTypes.Count > 0 || State.SubscribesToAllEvents || State.RunningState == ObserverRunningState.Replaying))
         {
+            if (HasRequestedReplayWaiting)
+            {
+                await CheckWaitingReplay();
+                return true;
+            }
+
             // Removing jobs still drain and own their work (#5378).
             var replayJobs = await _jobsManager.GetOutstandingJobsOf<IReplayObserver>();
             if (IsQuarantined)
@@ -292,6 +370,15 @@ public partial class Observer
                 job.Request is ReplayObserverRequest req &&
                 req.ObserverKey == _observerKey &&
                 job.IsLive(now));
+
+            if (!hasRunningReplayJob && _replayRestarts.IsDue(StalledJobsTimeProvider.GetUtcNow()))
+            {
+                await HoldReplayBackAfterFailedReplays();
+                if (IsQuarantined)
+                {
+                    return false;
+                }
+            }
 
             if (hasRunningReplayJob)
             {

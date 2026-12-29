@@ -188,7 +188,7 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 
 ### Values
 
-- `<property> = <value>`: a concrete literal, object or list; expressions are not executable values. `null` is valid only for an optional read-model property (`PLAY0353`); a command or event value never takes `null`, because an optional fact is a separate event (`PLAY0350`).
+- `<property> = <value>`: a concrete literal, object or list, never an expression. `null` is only for an optional read-model property (`PLAY0353`); command and event values never take `null` (`PLAY0350`): omit an optional input; an optional fact is a separate event.
 - Structured values: write the property name on its own line, with the object's members indented beneath it. A list element is `item <value>`, or a bare `item` with an indented block. `<property> none` is an empty list, `<property> empty` an object without members, and a member named `item` is written `@item`. Screenplay has no JSON values (`PLAY0833`). Lists compare in order.
 
 ### Running
@@ -200,8 +200,8 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 
 ## Off the default path
 
-- **The decision reads state.** For a policy that `reads` a view, seed that view with a complete `given readmodel` (key included) beside the `given caller`; the view's own specifications prove its projection. For a command's own `reads`, replay the declared facts that build the view, or seed it when none builds it. Never invent events to build a view. See Stateful and authorized commands in [scenarios](references/scenarios.md).
-- **The gate needs a caller.** Use `given caller as <Persona>` when a declared persona satisfies the policy. Otherwise write an explicit `given caller`. To exercise a denial, choose a caller the gate actually denies and assert `then denied`.
+- **The decision reads state.** For a policy that `reads` a view, seed a complete `given readmodel` (key included) beside `given caller`; its own specifications prove the projection. In a graph specification, give the view's events instead. For a command's own `reads`, replay the declared facts that build the view, or seed it when none builds it. Never invent events to build a view. See Stateful and authorized commands in [scenarios](references/scenarios.md).
+- **The gate needs a caller.** Use `given caller as <Persona>` when a declared persona satisfies the policy. Otherwise write `given caller`. To exercise a denial, use a caller the gate denies and assert `then denied`.
 - **Only the values differ between scenarios.** Use a case table; see [named cases](references/named-cases.md).
 - **An outcome comparison is unclear.** See Comparing outcomes in [scenarios](references/scenarios.md).
 - **The view is built from another slice's events.** Use `when append <Event>` in the view's slice, with `for <id>` indented beneath it. A slice can append an event declared elsewhere.

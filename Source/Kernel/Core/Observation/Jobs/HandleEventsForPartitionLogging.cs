@@ -38,6 +38,9 @@ internal static partial class HandleEventsForPartitionLogging
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step for partition {Partition} successfully handled {EventCount} events, but failed handling event at event sequence number {FailedEventSequenceNumber}. Last successfully handled event sequence number is {LastHandledEventSequenceNumber}")]
     internal static partial void FailedHandlingEvents(this ILogger<HandleEventsForPartition> logger, Key partition, EventCount eventCount, EventSequenceNumber failedEventSequenceNumber, EventSequenceNumber lastHandledEventSequenceNumber);
 
+    [LoggerMessage(LogLevel.Warning, "The subscriber answered with an unknown state {State} for partition {Partition}")]
+    internal static partial void SubscriberAnsweredWithUnknownState(this ILogger<HandleEventsForPartition> logger, Key partition, ObserverSubscriberState state);
+
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step for partition {Partition} failed handling events due to disconnection. Last successfully handled event sequence number is {LastHandledEventSequenceNumber}")]
     internal static partial void EventHandlerDisconnected(this ILogger<HandleEventsForPartition> logger, Key partition, EventSequenceNumber lastHandledEventSequenceNumber);
 
@@ -70,4 +73,16 @@ internal static partial class HandleEventsForPartitionLogging
 
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step could not report a partition as failed at event sequence number {FailedAt} because the observer did not answer in time; the job runs the step again and reports it when the attempts run out ({ExceptionType})")]
     internal static partial void PartitionFailedReportTimedOut(this ILogger<HandleEventsForPartition> logger, EventSequenceNumber failedAt, string exceptionType);
+
+    [LoggerMessage(LogLevel.Warning, "The read model of partition {Partition} was not corrected by the replay, because {Reason}. Replay the whole observer to correct it")]
+    internal static partial void ReadModelNotCorrected(this ILogger<HandleEventsForPartition> logger, Key partition, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The read model of partition {Partition} was removed, but its watchers could not be told")]
+    internal static partial void FailedNotifyingRemovedReadModel(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "The observer did not answer with its current subscription. Partition {Partition} is still delivered to the address the step already has")]
+    internal static partial void KeepingAddressOfCollapsingProjection(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not build a projection to read the retry position; delivering without a known position ({ExceptionType})")]
+    internal static partial void RetryPositionProjectionUnavailable(this ILogger<HandleEventsForPartition> logger, string exceptionType);
 }

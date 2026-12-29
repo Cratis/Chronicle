@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -41,9 +42,46 @@ public class JobStateWithLastHandledEvent : JobState
     public bool HandledAllEvents { get; set; }
 
     /// <summary>
+    /// Gets or sets the partition replay step's proof that every delivery was acknowledged without resuming from a checkpoint.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the partition replay step replaced the stored read model with a rebuilt one.
+    /// </summary>
+    public bool ReadModelReplaced { get; set; }
+
+    /// <summary>
+    /// Gets or sets the event types read by the partition replay step.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the observer filters the partition replay step applied. They are empty when it applied none; null means
+    /// it was not recorded, which proves nothing.
+    /// </summary>
+    public ObserverDurableSubscriptionFilters? FiltersApplied { get; set; }
+
+    /// <summary>
     /// Gets or sets the per-partition replay steps and their successfully handled watermarks.
     /// </summary>
     public IList<ReplayPartitionStep> ReplayPartitionSteps { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the partitions left incomplete by catch-up or a replay. Null means no list was written, as with older jobs.
+    /// </summary>
+    public IList<IncompletePartition>? IncompletePartitions { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether catch-up or a replay left too many incomplete partitions to store individually and must restart.
+    /// </summary>
+    public bool IncompletePartitionsOverflowed { get; set; }
+
+    /// <summary>
+    /// Gets or sets the last event the replay was to hand out as replayed, for every partition alike. Everything after it is new.
+    /// Unavailable means it was not recorded, as with older jobs.
+    /// </summary>
+    public EventSequenceNumber ReplayEndSequenceNumber { get; set; } = EventSequenceNumber.Unavailable;
 
     /// <summary>
     /// Gets or sets a value indicating whether the replay walks the whole sequence in one step instead of one step per partition.

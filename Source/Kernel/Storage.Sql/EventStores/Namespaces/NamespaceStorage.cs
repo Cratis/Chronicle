@@ -104,5 +104,5 @@ public class NamespaceStorage(EventStoreName eventStore, IDatabase database, INa
     }
 
     /// <inheritdoc/>
-    public ISubject<IEnumerable<NamespaceState>> ObserveAll() => LiveQuery.Observe(GetAll, database, "namespaces");
+    public ISubject<IEnumerable<NamespaceState>> ObserveAll() => LiveQuery.Observe(GetAll, database, "namespaces", watch: WatchedTables.Of(() => database.EventStore(eventStore), context => context.Namespaces));
 }

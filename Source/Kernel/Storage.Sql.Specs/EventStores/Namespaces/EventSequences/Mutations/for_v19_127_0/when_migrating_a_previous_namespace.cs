@@ -48,6 +48,7 @@ public class when_migrating_a_previous_namespace : Specification
         var options = new DbContextOptionsBuilder<NamespaceDbContext>()
             .UseSqlite(_connection)
             .AddConceptAsSupport()
+            .IgnoringManyServiceProviders()
             .Options;
         _context = new NamespaceDbContext(options);
 

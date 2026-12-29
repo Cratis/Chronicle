@@ -23,6 +23,11 @@ public interface IDatabase
     TimeSpan LiveQueryPollingInterval { get; }
 
     /// <summary>
+    /// Gets how live queries are woken by a change in the database instead of only polling, or null when they only poll.
+    /// </summary>
+    LiveQueryPushOptions? LiveQueryPush => null;
+
+    /// <summary>
     /// Reads generation floors without provisioning or migration.
     /// </summary>
     /// <returns>The floors by store.</returns>

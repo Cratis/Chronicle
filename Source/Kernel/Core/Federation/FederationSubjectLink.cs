@@ -51,7 +51,19 @@ public record FederationSubjectLink(
     /// </summary>
     /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the policies.</param>
     /// <param name="status">The <see cref="IFederationStatus"/> holding the live state of the links.</param>
+    /// <param name="grainFactory">The <see cref="IGrainFactory"/> the sessions of the subjects are asked through.</param>
     /// <returns>The link state of each subject.</returns>
-    public static async Task<IEnumerable<FederationSubjectLink>> AllSubjectLinks(IFederationCertificateRegistry registry, IFederationStatus status) =>
-        (await registry.GetPolicies()).Select(policy => FederationSubjectLinkConverters.ToSubjectLink(policy.Subject, status)).ToArray();
+    public static async Task<IEnumerable<FederationSubjectLink>> AllSubjectLinks(IFederationCertificateRegistry registry, IFederationStatus status, IGrainFactory grainFactory)
+    {
+        var links = new List<FederationSubjectLink>();
+        foreach (var policy in await registry.GetPolicies())
+        {
+            // The session of a subject is open on whichever silo took its call, so this silo's own record is not the whole answer.
+            var open = status.HasSession(policy.Subject) || await grainFactory.GetGrain<IFederationSession>(policy.Subject).IsOpen();
+            var link = FederationSubjectLinkConverters.ToSubjectLink(policy.Subject, status);
+            links.Add(open ? link with { Connected = true } : link);
+        }
+
+        return links;
+    }
 }

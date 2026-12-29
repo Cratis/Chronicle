@@ -23,6 +23,18 @@ public abstract class when_rolling_out(KeyStoreHarness harness) : a_key_store(ha
     static readonly Key _key = new([1], [11]);
 
     [Fact]
+    public async Task should_only_replace_a_record_when_requested_and_keep_its_seal_valid()
+    {
+        IEncryptionKeyFenceRecords records = _harness.Storage;
+        const string id = "protocol/test";
+        await records.WriteRecord(_store, _namespace, id, "first");
+        await records.WriteRecord(_store, _namespace, id, "ignored");
+        (await records.ReadRecord(_store, _namespace, id)).ShouldEqual("first");
+        await records.WriteRecord(_store, _namespace, id, "second", replace: true);
+        (await records.ReadRecord(_store, _namespace, id)).ShouldEqual("second");
+    }
+
+    [Fact]
     public async Task should_preserve_legacy_material_identifiers_and_erasure_metadata_on_upgrade()
     {
         await Apply(false);

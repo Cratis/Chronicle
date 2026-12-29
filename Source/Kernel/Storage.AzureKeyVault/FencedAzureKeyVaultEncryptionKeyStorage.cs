@@ -250,7 +250,7 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage(
     }
 
     async Task<Address> AddressFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        AddressFor(eventStore, eventStoreNamespace, identifier, await legacy.Resolve(eventStore, eventStoreNamespace, identifier));
+        AddressFor(eventStore, eventStoreNamespace, identifier, await ResolveLocations(eventStore, eventStoreNamespace, identifier));
 
     Address AddressFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, SecretLocations locations)
     {

@@ -91,12 +91,33 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<IObserverJobRequest, bool>? IsObsolete { get; init; }
 
     /// <summary>
+    /// Gets the optional jobs from a successful storage lookup, already checked for work that would block this start.
+    /// </summary>
+    internal IImmutableList<JobState>? KnownJobs { get; init; }
+
+    /// <summary>
+    /// Gets the optional check for whether a job may still be resumed or started once the existing jobs have been looked up.
+    /// </summary>
+    internal Func<bool>? CanStart { get; init; }
+
+    /// <summary>
+    /// Gets the optional callback immediately before attempting to start a new job or resume the given job.
+    /// </summary>
+    internal Action<JobId>? OnJobStartAttempt { get; init; }
+
+    /// <summary>
+    /// Gets the optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.
+    /// </summary>
+    internal Func<JobState, bool>? IsSuperseded { get; init; }
+
+    /// <summary>
     /// Starts or resumes the job.
     /// </summary>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal async Task<JobId> Run()
     {
-        var jobs = await JobsManager.GetOutstandingJobsOf<TJob>();
+        var jobs = KnownJobs ?? await JobsManager.GetOutstandingJobsOf<TJob>();
+        if (KnownJobs is not null && CanStart?.Invoke() == false) return JobId.NotSet;
         var request = CreateRequest();
         var observerKey = request.ObserverKey;
 
@@ -105,9 +126,18 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         // nothing is forgotten here. The filter runs to completion before anything else is awaited.
         jobs = SelectJobsOfTheObserver(jobs, request);
         var now = DateTimeOffset.UtcNow;
-        jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
+        if (KnownJobs is null)
+        {
+            jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
+        }
+        else if (jobs.Any(job => job.Status == JobStatus.Removing || (!job.IsLive(now) && !(IsResumable(job) && job.StopFinalized && job.WasEverPrepared()))))
+        {
+            // The checked snapshot can age between the read and selection. Do not create another job beside it.
+            return JobId.NotSet;
+        }
 
-        var alreadyRunningJob = jobs.FirstOrDefault(job => job.IsLive(now));
+        var liveJobs = jobs.Where(job => job.IsLive(now)).ToArray();
+        var alreadyRunningJob = liveJobs.FirstOrDefault(job => !(IsSuperseded?.Invoke(job) ?? false)) ?? liveJobs.FirstOrDefault();
         if (alreadyRunningJob is not null)
         {
             return await ReportRunningJob(alreadyRunningJob, observerKey);
@@ -117,6 +147,12 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (MaxJobsToDrop > 0 && !await TryDropJobsThatCanNeverResume(pausedJobs, observerKey))
         {
             // A job that can never resume blocks the work, or may still do so after a failed delete, so nothing is started until a later lookup lists none. The caller re-arms its own retry.
+            return JobId.NotSet;
+        }
+
+        // The observer may have moved on while the jobs were looked up. Nothing is awaited between this and the resume or start.
+        if (CanStart?.Invoke() == false)
+        {
             return JobId.NotSet;
         }
 
@@ -164,11 +200,13 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     {
         Logger.FoundStoppedJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResume();
+        if (KnownJobs is not null && CanStart?.Invoke() == false) return JobId.NotSet;
 
         // Resuming can refuse - the observer is no longer subscribed, the job was never prepared. Reporting
         // the job's id anyway told the caller something is driving catch-up forward when nothing is: the job
         // stays Stopped, never finalizes, and never reports back. The observer is then left preparing catch-up
         // until the watchdog quarantines it, and every retry finds the same stopped job and refuses again.
+        OnJobStartAttempt?.Invoke(pausedJob.Id);
         if (await JobsManager.Resume(pausedJob.Id))
         {
             return pausedJob.Id;
@@ -176,7 +214,10 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
 
         Logger.CouldNotResumeJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResumeRefused();
-        await RemoveRefusedJobThatNeverPrepared(pausedJob, observerKey);
+        if (KnownJobs is null)
+        {
+            await RemoveRefusedJobThatNeverPrepared(pausedJob, observerKey);
+        }
         return JobId.NotSet;
     }
 
@@ -192,8 +233,12 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (StampBeforeStart is not null)
         {
             request = await StampBeforeStart(request);
+
+            // Storing the stamp was awaited, so the observer may have moved on since the last check.
+            if (CanStart?.Invoke() == false) return JobId.NotSet;
         }
 
+        OnJobStartAttempt?.Invoke(JobId.NotSet);
         var startResult = await JobsManager.Start<TJob, TRequest>(request);
         if (startResult is not null && startResult.TryGetResult(out var jobId))
         {

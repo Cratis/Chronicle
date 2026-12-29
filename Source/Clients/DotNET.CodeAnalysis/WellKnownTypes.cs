@@ -224,6 +224,11 @@ public static class WellKnownTypes
     public const string SinkAttributeName = "Cratis.Chronicle.Sinks.SinkAttribute";
 
     /// <summary>
+    /// The full name of the ExternalServiceSink attribute, which stores a read model in an external HTTP or gRPC service.
+    /// </summary>
+    public const string ExternalServiceSinkAttributeName = "Cratis.Chronicle.Sinks.ExternalServiceSinkAttribute";
+
+    /// <summary>
     /// The full name of the ReadModel attribute.
     /// </summary>
     public const string ReadModelAttributeName = "Cratis.Arc.Queries.ModelBound.ReadModelAttribute";

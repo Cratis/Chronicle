@@ -79,7 +79,7 @@ public class a_jobs_manager : Specification
             concludedJobs: concludedJobs,
             maxJobsToDrop: maxJobsToDrop);
 
-    protected async Task StartOrResumeWith(Func<CatchUpObserverRequest, Task<CatchUpObserverRequest>>? stampBeforeStart = null, Func<IObserverJobRequest, bool>? isObsolete = null) =>
+    protected async Task StartOrResumeWith(Func<CatchUpObserverRequest, Task<CatchUpObserverRequest>>? stampBeforeStart = null, Func<IObserverJobRequest, bool>? isObsolete = null, Func<bool>? canStart = null) =>
         _result = await _jobsManager.StartOrResumeObserverJobReportingDrops<ICatchUpObserver, CatchUpObserverRequest>(
             NullLogger.Instance,
             () => _request,
@@ -92,7 +92,8 @@ public class a_jobs_manager : Specification
             maxJobsToDrop: 0,
             onJobsDropped: null,
             stampBeforeStart: stampBeforeStart,
-            isObsolete: isObsolete);
+            isObsolete: isObsolete,
+            canStart: canStart);
 
     static Task Record(Action record)
     {

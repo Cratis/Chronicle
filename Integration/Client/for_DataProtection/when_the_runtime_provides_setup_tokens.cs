@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Xml.Linq;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Contracts.Validation;
@@ -24,8 +25,15 @@ public class when_the_runtime_provides_setup_tokens(ChronicleFixture fixture) : 
         var tokens = Services.GetRequiredService<IInitialAdminSetupTokens>();
         var user = new UserId(Guid.NewGuid());
         _companionValid = tokens.IsValid(user, tokens.Issue(user));
-        _companionPersisted = (await Services.GetRequiredService<IGrainFactory>()
-            .GetGrain<IDataProtectionKeys>("chronicle-data-protection").GetAllKeys()).Any();
+
+        // The host caches its key ring across facts, while a storage reset removes the persisted keys, so validating a
+        // token does not prove a write. Create a key of our own and look for exactly that key; the repository writes it synchronously.
+        var now = DateTimeOffset.UtcNow;
+        var keyId = Services.GetRequiredService<IKeyManager>().CreateNewKey(now, now.AddDays(90)).KeyId;
+        var persistedKeys = await Services.GetRequiredService<IGrainFactory>()
+            .GetGrain<IDataProtectionKeys>("chronicle-data-protection").GetAllKeys();
+        _companionPersisted = persistedKeys.Any(xml => Guid.TryParse(XElement.Parse(xml).Attribute("id")?.Value, out var id) && id == keyId);
+
         _companionGrainBacked = Services.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository is GrainBasedXmlRepository;
         if (ChronicleFixture.Options.Mode != ChronicleRuntimeMode.OutOfProcess) return;
 

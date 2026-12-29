@@ -109,7 +109,9 @@ public class against_the_live_observer
         grains.GetGrain<INamespaces>(Arg.Any<string>()).Returns(namespaces);
         var observer = Substitute.For<IObserver>();
         grains.GetGrain<IObserver>(Arg.Any<string>()).Returns(observer);
-        var readiness = new EventStoreSubscriptionReadiness(target, new(target, history.Serializer, null), new(grains, "target"));
+        var storage = Substitute.For<IStorage>();
+        storage.GetEventStores().Returns(["target", "source"]);
+        var readiness = new EventStoreSubscriptionReadiness(target, new(target, history.Serializer, null), new(grains, storage, "target"));
         var installation = ObserverSubscription.Unsubscribed with
         {
             ObserverId = new ObserverId("subscription->target"),

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using System.Linq.Expressions;
 using System.Reactive.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Arc.Connections;
@@ -30,7 +31,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Cratis.Chronicle.Storage.Sql.Sinks.ChildCollectionRemovals;
-using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnCoercion;
 using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnDocuments;
 using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnSearch;
 
@@ -88,6 +88,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     Task<bool>? _readLayout;
     bool _layoutResolvedForRead;
     LegacyCompositeKey? _compositeKey;
+    string? _shortenableReplayTableName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Sink"/> class.
@@ -194,19 +195,26 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// seeing the previous state until the replay is promoted.
     /// </remarks>
     /// <exception cref="ReplayNotAdmitted">Replay routing was refused for the table.</exception>
-    string ActiveTableName => _replayingTables.StateFor(_eventStoreName, _namespace, _tableName) switch
+    string ActiveTableName => _replayingTables.RoutingFor(_eventStoreName, _namespace, _tableName) switch
     {
-        ReplayingTables.ReplayState.Refused => throw new ReplayNotAdmitted(_tableName),
-        ReplayingTables.ReplayState.Replaying => ReplayTableNameFor(_tableName),
+        { State: ReplayingTables.ReplayState.Refused } => throw new ReplayNotAdmitted(_tableName),
+        { ReplayTable: { } replayTable } => replayTable,
         _ => _tableName
     };
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The number counts microseconds on every database, as the sink compares stored times everywhere. PostgreSQL stores
+    /// no more than that; SQL Server and SQLite store finer digits, which are left out here too.
+    /// </remarks>
+    public long KeptTime(object time) => JsonColumnSearch.KeptMicroseconds(time);
 
     /// <inheritdoc/>
     public async Task<ExpandoObject?> FindOrDefault(Key key)
     {
         var id = GetIdString(key);
         await using var scope = await OpenActiveScope();
-        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         return entity is null ? null : MaterializeExpando(entity);
     }
 
@@ -215,7 +223,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     {
         var id = GetIdString(key);
         await using var scope = await OpenScope(_tableName);
-        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         return entity is null ? null : MaterializeInstance(entity);
     }
 
@@ -307,7 +315,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task RemoveEntry(DbContextScope<ReadModelDbContext> scope, string id)
     {
-        var toRemove = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(id));
+        var toRemove = await FindForWrite(scope.DbContext, id);
         if (toRemove is not null)
         {
             scope.DbContext.Entries.Remove(toRemove);
@@ -360,7 +368,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // FromEvery-style PropertiesChanged, we must not upsert a phantom row keyed on the
         // joined value (e.g. a User's GroupId becoming a fake Group). Only update if the row
         // already exists.
-        return await scope.DbContext.Entries.AnyAsync(BuildIdPredicate(id));
+        return await scope.DbContext.Entries.AnyAsync(BuildIdPredicate(scope.DbContext, id));
     }
 
     bool IsSkippedByWatermark(EntityEntry<DynamicReadModelEntity> entry, SinkWriteMode mode, EventSequenceNumber eventSequenceNumber)
@@ -386,7 +394,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // to the freshly-loaded entity, and try the save again. This matches MongoDB's
             // upsert semantics — the second write becomes an UPDATE atop the first.
             entry.State = EntityState.Detached;
-            var reloaded = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(write.Id));
+            var reloaded = await FindForWrite(scope.DbContext, write.Id);
             if (reloaded is null)
             {
                 throw;
@@ -420,6 +428,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task BeginReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         await EnsureReplayEntryIsOwned();
 
         // Replay writes go to a shadow table (replay-{tableName}); the primary table is left
@@ -427,20 +437,31 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // the swap in EndReplay. PrepareInitialRun routes through ActiveTableName, which now
         // resolves to the replay name.
         await NamePrimaryKeyAfterPrimaryTable();
-        _replayingTables.Begin(_eventStoreName, _namespace, _tableName);
+        _replayingTables.Begin(_eventStoreName, _namespace, _tableName, await ReplayTableName());
         await PrepareInitialRun();
         await EnsureIndexes();
         await BeginBulk();
     }
 
     /// <inheritdoc/>
+    /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task ResumeReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         await EnsureReplayEntryIsOwned();
 
         // Re-enter replay mode after an interruption without wiping the replay table — it
         // already contains the work the previous run produced before it was paused.
-        _replayingTables.Begin(_eventStoreName, _namespace, _tableName);
+        var replayTable = await ReplayTableName();
+        if (await GetReplayTableState(context, replayTable) == ReplayTableState.Missing)
+        {
+            // Refused rather than left alone: a write that arrives while the replay is held would otherwise land in the live table.
+            _replayingTables.Refuse(_eventStoreName, _namespace, _tableName);
+            throw new ReplayTableIsMissing(_tableName, replayTable);
+        }
+
+        _replayingTables.Begin(_eventStoreName, _namespace, _tableName, replayTable);
         await EnsureIndexes();
         await BeginBulk();
     }
@@ -448,11 +469,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     /// <exception cref="ReplayTableBecameEmpty">The rebuilt table lost its rows before a promotion attempt.</exception>
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
+    /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
+        ReadModelDefinition[] registered;
         try
         {
-            await EnsureReplayTableIsOwned();
+            registered = await EnsureReplayTableIsOwned();
         }
         catch (ReplayTableBelongsToAnotherReadModel)
         {
@@ -464,11 +489,27 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             throw;
         }
 
+        // Promoting opens the replay table, which would create it and publish it as an empty rebuild.
+        var replayTable = await ReplayTableName();
+        var state = await GetReplayTableState(context, replayTable);
+        if (state != ReplayTableState.Available)
+        {
+            _replayingTables.End(_eventStoreName, _namespace, _tableName);
+            if (state == ReplayTableState.Completed)
+            {
+                // The winning silo can have a different revert name, so protect this occurrence too.
+                await PerformRenameSwap(context, registered, alreadyCompleted: true);
+                return _noFailedPartitions;
+            }
+
+            throw new ReplayTableIsMissing(_tableName, replayTable);
+        }
+
         await EnsureDestinationAvailable(context.RevertContainerName);
         var failedPartitions = await EndBulk();
         try
         {
-            await PerformRenameSwap(context);
+            await PerformRenameSwap(context, registered);
         }
         finally
         {
@@ -481,12 +522,18 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task LeaveReplay()
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         _replayingTables.End(_eventStoreName, _namespace, _tableName);
         await EndBulk();
     }
 
     /// <inheritdoc/>
-    public Task Remove(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: false);
+    public Task Remove(ReadModelContainerName containerName)
+    {
+        Volatile.Write(ref _claimsReadyTable, null);
+        return RemoveContainer(containerName, refuseReplayBackup: false);
+    }
 
     /// <inheritdoc/>
     public Task RemoveForRehearsalDiscard(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: true);
@@ -494,25 +541,40 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using var scope = await OpenScope(ActiveTableName);
+        var table = ActiveTableName;
+        await using var scope = await OpenScope(table);
+
         var context = scope.DbContext;
-        var database = context.Database;
-        await database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            context.ChangeTracker.Clear();
-            await using var transaction = await database.BeginTransactionAsync();
-
-            // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
-            if (await HasAppliedPositionsTable(context))
+        var positions = PositionsOf(context, table);
+        await context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            async () =>
             {
-                await RootJoinPositionsFor(context, context.TableName).ExecuteDeleteAsync();
-                await DeleteAppliedPositions(context, _readModelIdentifier);
-            }
+                context.ChangeTracker.Clear();
+                if (HasPostgreSqlDateTimeKey(context))
+                {
+                    // Deleting row by row would send each key as read, so delete them in the database.
+                    await context.Entries.ExecuteDeleteAsync();
+                }
+                else
+                {
+                    context.Entries.RemoveRange(context.Entries);
+                    await context.SaveChangesAsync();
+                }
 
-            context.Entries.RemoveRange(context.Entries);
-            await context.SaveChangesAsync();
-            await transaction.CommitAsync();
-        });
+                // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The
+                // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing. The
+                // first such write also creates the table, so look for it only now. A statement on a missing table would abort.
+                if (await HasAppliedPositionsTable(context))
+                {
+                    await RootJoinPositionsFor(context, table).ExecuteDeleteAsync();
+                    await positions.Clear();
+                    if (string.Equals(table, _tableName, StringComparison.Ordinal))
+                    {
+                        await positions.ClearFromEarlierReleases();
+                    }
+                }
+            },
+            () => Task.FromResult(false));
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -524,27 +586,34 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await using var scope = await OpenScope(_tableName);
         await scope.DbContext.EnsureReplayPromotions();
         var database = scope.DbContext.Database;
-        var physicalName = PrimaryKeyNames.TableIdentifier(database.GetDatabaseType(), containerName.Value);
+        var databaseType = database.GetDatabaseType();
         var revertName = containerName.Value;
+        var truncatedName = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
+        var protectsMarkerlessTable = await RevertNameReachesReadModelTable(databaseType, revertName, truncatedName);
         await database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await database.BeginTransactionAsync();
-            var belongsToAnotherReplay = await scope.DbContext.ReplayPromotions
-                .AnyAsync(promotion => promotion.BackupTableName == physicalName && promotion.RevertContainerName != revertName);
+
+            // A promotion records where it put its backup. Without a record it is where the database truncates the name to.
+            var recorded = await scope.DbContext.ReplayPromotions
+                .Where(promotion => promotion.RevertContainerName == revertName)
+                .Select(promotion => promotion.BackupTableName)
+                .ToListAsync();
+            var physicalName = recorded.Find(name => name is not null) ?? truncatedName;
+            var backupNameWasReused = recorded.Count > 0 && recorded.TrueForAll(name => name is null);
+
+            // A replay that produced nothing has no backup, and a markerless name can reach a read model table.
+            var reachesReadModelTable = recorded.Count == 0 && protectsMarkerlessTable;
+            var belongsToAnotherReplay = await BelongsToAnotherReplay(scope.DbContext, physicalName, revertName);
             if (belongsToAnotherReplay && refuseReplayBackup)
             {
                 throw new UnverifiedReplayBackup(_tableName, physicalName);
             }
 
-            // Never try a missing table inside the drop transaction, and do not create one only to clear it.
-            var hasPositions = await HasAppliedPositionsTable(scope.DbContext);
-            if (!belongsToAnotherReplay)
+            var removesTable = !belongsToAnotherReplay && !backupNameWasReused && !reachesReadModelTable;
+            if (removesTable)
             {
-                await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
-                if (hasPositions)
-                {
-                    await RootJoinPositionsFor(scope.DbContext, containerName.Value).ExecuteDeleteAsync();
-                }
+                await DropContainerTable(scope, databaseType, physicalName);
             }
 
             // Retention calls Remove for each unique logical revert name, even after the read model's
@@ -553,14 +622,39 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            // Only removing the primary forgets the positions of its document writes.
-            if (hasPositions && string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            // Probe the catalog after the drop, so a first write that committed before it is seen. A statement on a missing ledger would abort.
+            if (removesTable && await HasAppliedPositionsTable(scope.DbContext))
             {
-                await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+                await ClearDroppedTablePositions(scope.DbContext, physicalName, revertName, truncatedName);
             }
 
             await transaction.CommitAsync();
         });
+    }
+
+    static Task<bool> BelongsToAnotherReplay(ReadModelDbContext context, string physicalName, string revertName) =>
+        context.ReplayPromotions.AnyAsync(promotion => promotion.BackupTableName == physicalName
+            && promotion.RevertContainerName != revertName && promotion.RevertContainerName != ReplayPromotion.TableClaimPrefix);
+
+    static async Task DropContainerTable(DbContextScope<ReadModelDbContext> scope, DatabaseType databaseType, string physicalName)
+    {
+        await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
+        if (databaseType == DatabaseType.PostgreSql)
+        {
+            var claimId = ReplayPromotion.TableClaimFor(physicalName).Id;
+            await scope.DbContext.ReplayPromotions.Where(promotion => promotion.Id == claimId).ExecuteDeleteAsync();
+        }
+    }
+
+    async Task<bool> RevertNameReachesReadModelTable(DatabaseType databaseType, string revertName, string truncatedName)
+    {
+        if (revertName != _tableName && truncatedName == PrimaryKeyNames.TableIdentifier(databaseType, _tableName))
+        {
+            return true;
+        }
+
+        return truncatedName != revertName && _registeredReadModels is not null
+            && ReplayTableNames.PhysicalOwnerOf(_tableName, truncatedName, await _registeredReadModels()) is not null;
     }
 
     async Task EnsureReplayEntryIsOwned()
@@ -576,21 +670,58 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
     }
 
-    async Task EnsureReplayTableIsOwned()
+    async Task<ReadModelDefinition[]> EnsureReplayTableIsOwned()
     {
-        if (_registeredReadModels is null) return;
+        if (_registeredReadModels is null) return [];
 
-        var registered = await _registeredReadModels();
-        var owner = ReplayContainerNames.OwnerOfReplayName(_tableName, _readModelIdentifier, registered);
+        var registered = (await _registeredReadModels()).ToArray();
+        var owner = ReplayContainerNames.OwnerOfReplayName(_tableName, _readModelIdentifier, registered)
+            ?? await FindPhysicalReplayOwner(registered);
         if (owner is not null)
         {
-            var replayTable = ReplayTableNameFor(_tableName);
+            var replayTable = await ReplayTableName();
             _logger.RefusedReplayOfTableOwnedByAnotherReadModel(_readModelIdentifier, replayTable, owner.Identifier);
             throw new ReplayTableBelongsToAnotherReadModel(replayTable, _readModelIdentifier, owner.Identifier, owner.ContainerName);
         }
+
+        return registered;
     }
 
-    static string ReplayTableNameFor(string baseName) => ReplayContainerNames.ReplayFor(baseName);
+    async Task<ReadModelDefinition?> FindPhysicalReplayOwner(ReadModelDefinition[] registered)
+    {
+        // A short replay name can still land on a long model's shortened replay name.
+        var replayName = ReplayTableNames.For(DatabaseType.PostgreSql, _tableName);
+        var candidates = replayName == ReplayContainerNames.ReplayFor(_tableName)
+            ? registered.Where(model => !ReplayTableNames.FitsEveryDatabase(ReplayContainerNames.ReplayFor(model.ContainerName.Value)))
+            : registered;
+        var owner = ReplayTableNames.PhysicalOwnerOf(_tableName, replayName, candidates);
+        if (owner is null)
+        {
+            return null;
+        }
+
+        // Resolve the provider only if there is a possible PostgreSQL-specific collision.
+        await using var scope = await OpenScope(_tableName);
+        return scope.DbContext.Database.GetDatabaseType() == DatabaseType.PostgreSql ? owner : null;
+    }
+
+    async Task<string> ReplayTableName()
+    {
+        // Only a name PostgreSQL would truncate depends on the database, so only that one needs a connection to decide.
+        var logicalName = ReplayContainerNames.ReplayFor(_tableName);
+        if (ReplayTableNames.FitsEveryDatabase(logicalName))
+        {
+            return logicalName;
+        }
+
+        if (_shortenableReplayTableName is null)
+        {
+            await using var scope = await OpenScope(_tableName);
+            _shortenableReplayTableName = ReplayTableNames.For(scope.DbContext.Database.GetDatabaseType(), _tableName);
+        }
+
+        return _shortenableReplayTableName;
+    }
 
     /// <summary>
     /// Opens a fresh scope routed at <see cref="ActiveTableName"/>. Caller owns the scope and
@@ -607,7 +738,23 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     async Task<DbContextScope<ReadModelDbContext>> OpenScope(string table, ConnectionPurpose purpose = ConnectionPurpose.Runtime)
     {
         await EnsureLayout();
-        return await _database.ReadModelTable(_eventStoreName, _namespace, table, _columns, purpose, ProvenanceTarget);
+        var scope = await _database.ReadModelTable(_eventStoreName, _namespace, table, _columns, purpose, ProvenanceTarget);
+        if (purpose != ConnectionPurpose.Runtime || !HasPostgreSqlDateTimeKey(scope.DbContext))
+        {
+            return scope;
+        }
+
+        try
+        {
+            // The time zone of the session is read from an open connection. Open it here once, so that nothing blocks on it later.
+            await scope.DbContext.Database.OpenConnectionAsync();
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -640,7 +787,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             var keyValue = ContainsChildValue(candidate.Json, pathSegments, childValue) ? candidate.Key : null;
             if (keyValue is not null)
             {
-                return new Option<Key>(new Key(keyValue, ArrayIndexers.NoIndexers));
+                return new Option<Key>(new Key(KeyFromStored(scope.DbContext, keyValue), ArrayIndexers.NoIndexers));
             }
         }
 
@@ -688,7 +835,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var candidates = await CandidateDocuments(scope.DbContext, column, keyColumn, childRemoved.Key, RemovalIdentityPath(removal));
         return [.. candidates
             .Where(candidate => HoldsChild(candidate.Json, removal) && candidate.Key is not null)
-            .Select(candidate => new Key(candidate.Key!, ArrayIndexers.NoIndexers))];
+            .Select(candidate => new Key(KeyFromStored(scope.DbContext, candidate.Key!), ArrayIndexers.NoIndexers))];
     }
 
     static bool ContainsChildValue(DynamicReadModelEntity entry, ProjectedColumn rootColumn, IPropertyPathSegment[] pathSegments, object childValue) =>
@@ -728,7 +875,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public IObservable<IEnumerable<ExpandoObject>> ObserveInstances(ReadModelContainerName? occurrence, int skip, int take, ReadModelInstanceVisibility visibility)
     {
         // Watch notifies projection changes, but misses reducer writes, removals, and the replay
-        // rename swap. Poll stored state like other SQL live queries to observe all of these changes.
+        // rename swap. Read stored state like other SQL live queries to observe all of these changes: woken by a
+        // change to the table when the database listens for them, and polling otherwise.
         // The table is resolved on every poll rather than once for the subscription, so a subscription
         // never stays bound to a table a replay promotion has renamed away.
         async Task<IEnumerable<ObservedPage>> ReadPage()
@@ -741,7 +889,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return [new ObservedPage(totalCount, entries)];
         }
 
-        return LiveQuery.Observe(ReadPage, _database, "read-model-instances", ObservedPageComparer.Instance)
+        async Task<WatchedTable?> TableToWatch()
+        {
+            await using var scope = await OpenQueriedTable(occurrence);
+            return scope is null ? null : WatchedTable.For(scope.DbContext, scope.DbContext.Entries.EntityType);
+        }
+
+        return LiveQuery.Observe(ReadPage, _database, "read-model-instances", ObservedPageComparer.Instance, TableToWatch)
             .Select(pages => pages.Single().Entries.Select(MaterializeInstance).ToArray().AsEnumerable())
             .Catch<IEnumerable<ExpandoObject>, Exception>(error =>
                 Observable.Throw<IEnumerable<ExpandoObject>>(new FailedToObserveReadModelInstances(TypeId, _readModelIdentifier, QueriedTableNameFor(occurrence), error)));
@@ -838,9 +992,16 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
-        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath);
+        var useStoredKeys = HasPostgreSqlDateTimeKey(scope.DbContext);
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath, tracking: !useStoredKeys);
+        var matching = entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue));
+        if (useStoredKeys)
+        {
+            matching = TrackByStoredKey(scope.DbContext, matching).AsEnumerable();
+        }
+
         var modified = false;
-        foreach (var entry in entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue)))
+        foreach (var entry in matching)
         {
             ApplyChangesToEntity(scope.DbContext.Entries.Entry(entry), joined.Changes, ambientIndexers);
             AdvanceLastHandledSequenceNumber(scope.DbContext.Entries.Entry(entry), eventSequenceNumber);
@@ -862,7 +1023,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var removal = new ChildRemoval(childRemoved.ChildrenProperty.Segments.ToArray(), childRemoved.IdentifiedByProperty, childRemoved.Key);
-        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal));
+        var useStoredKeys = HasPostgreSqlDateTimeKey(scope.DbContext);
+        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal), tracking: !useStoredKeys);
+        if (useStoredKeys)
+        {
+            entries = TrackByStoredKey(scope.DbContext, entries.Where(entry => HoldsChild(entry[column.Name] as string, removal)));
+        }
+
         var modified = false;
         foreach (var entry in entries)
         {
@@ -908,7 +1075,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task<EntityEntry<DynamicReadModelEntity>> GetOrAttachEntity(DbContextScope<ReadModelDbContext> scope, string id, Key key)
     {
-        var existing = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(id));
+        var existing = await FindForWrite(scope.DbContext, id);
         if (existing is not null)
         {
             return scope.DbContext.Entries.Entry(existing);
@@ -924,7 +1091,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // raw ExpandoObject can't be coerced and EF would fail with InvalidCastException at
             // INSERT.
             var keyValue = key.Value is ExpandoObject ? id : key.Value;
-            fresh[keyColumn.Name] = CoerceForColumn(keyColumn, keyValue);
+            fresh[keyColumn.Name] = KeyColumnValues.For(keyColumn, keyValue, scope.DbContext.Database.GetDatabaseType());
         }
 
         scope.DbContext.Entries.Add(fresh);
@@ -1068,21 +1235,54 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         return JsonSerializer.Deserialize<ExpandoObject>(subjectsValue, ReadModelDbContext.JsonSerializerOptions);
     }
 
-    System.Linq.Expressions.Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(string id)
+    Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(ReadModelDbContext context, string id) =>
+        LookupById(context, id).Predicate;
+
+    (Expression<Func<DynamicReadModelEntity, bool>> Predicate, object? Key) LookupById(ReadModelDbContext context, string id)
     {
         var keyColumn = _columns.FirstOrDefault(c => c.IsKey);
         if (keyColumn is null)
         {
-            return _ => false;
+            return (_ => false, null);
         }
 
         var name = keyColumn.Name;
-        if (keyColumn.ClrType == typeof(Guid) && Guid.TryParse(id, out var guid))
+        var type = Nullable.GetUnderlyingType(keyColumn.ClrType) ?? keyColumn.ClrType;
+        if (type != typeof(string) &&
+            KeyColumnValues.For(keyColumn, id, context.Database.GetDatabaseType()) is { } value &&
+            type.IsInstanceOfType(value))
         {
-            return e => (Guid)e[name]! == guid;
+            if (value is DateTime dateTime)
+            {
+                CheckRepeatedHour(context, keyColumn, dateTime);
+            }
+
+            return (KeyEquals(keyColumn, value), value);
         }
 
-        return e => (string)e[name]! == id;
+        return (e => (string)e[name]! == id, null);
+    }
+
+    static Expression<Func<DynamicReadModelEntity, bool>> KeyEquals(ProjectedColumn keyColumn, object value)
+    {
+        var entry = Expression.Parameter(typeof(DynamicReadModelEntity), "entry");
+        var property = Expression.Call(typeof(EF), nameof(EF.Property), [keyColumn.ClrType], entry, Expression.Constant(keyColumn.Name));
+        var parameter = (Expression)typeof(Sink).GetMethod(nameof(Captured), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(keyColumn.ClrType)
+            .Invoke(null, [value])!;
+        return Expression.Lambda<Func<DynamicReadModelEntity, bool>>(Expression.Equal(property, parameter), entry);
+    }
+
+    /// <summary>
+    /// Get a value as a captured variable, which EF Core, unlike a constant, sends as a parameter with the column's type mapping.
+    /// </summary>
+    /// <param name="value">The value to capture.</param>
+    /// <typeparam name="T">The type of the column.</typeparam>
+    /// <returns>The expression reading the captured variable.</returns>
+    static Expression Captured<T>(T value)
+    {
+        Expression<Func<T>> capture = () => value;
+        return capture.Body;
     }
 
     bool EntryMatchesJoin(DynamicReadModelEntity entity, ProjectedColumn rootColumn, IPropertyPathSegment[] segments, object joinValue)
@@ -1138,7 +1338,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return string.Join('_', parts);
         }
 
-        return key.Value.ToString() ?? string.Empty;
+        return KeyColumnValues.ToText(_columns.FirstOrDefault(c => c.IsKey), key.Value);
     }
 
     sealed record PendingWrite(string Id, Change[] Changes, EventSequenceNumber SequenceNumber, ArrayIndexers ArrayIndexers);

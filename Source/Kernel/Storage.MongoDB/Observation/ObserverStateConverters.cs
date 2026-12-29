@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+
 namespace Cratis.Chronicle.Storage.MongoDB.Observation;
 
 /// <summary>
@@ -33,6 +35,7 @@ public static class ObserverStateConverters
             QuarantineReasonEpisodeId = state.QuarantineReasonEpisodeId,
             WebhookProbe = state.WebhookProbe,
             WebhookRetirement = state.WebhookRetirement,
+            LastConcludedReplayJob = state.LastConcludedReplayJob?.Value,
 
             DurableSubscription = state.DurableSubscription,
             LastHandledEventSequenceNumber = state.LastHandledEventSequenceNumber,
@@ -84,6 +87,7 @@ public static class ObserverStateConverters
             QuarantineReasonEpisodeId = state.QuarantineReasonEpisodeId,
             WebhookProbe = state.WebhookProbe,
             WebhookRetirement = state.WebhookRetirement,
+            LastConcludedReplayJob = state.LastConcludedReplayJob is { } jobId ? (JobId)jobId : null,
 
             DurableSubscription = state.DurableSubscription,
             NextEventSequenceNumber = state.NextEventSequenceNumber,

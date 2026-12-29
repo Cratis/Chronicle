@@ -87,6 +87,13 @@ public partial class Observer
             return true;
         }
 
+        if (_resumingFromDormancy)
+        {
+            // The job would be waited for inside the activation it asks a question of (#7043); the resume stops here instead.
+            QueueMissedDelivery(partition, events[0].Context.SequenceNumber);
+            return true;
+        }
+
         // From the moment the partition is marked as catching up until its job is started, the handover owns
         // catch-up. The watchdog interleaves with this call and must not rescue in that window.
         _catchUpHandoversInFlight++;
@@ -122,6 +129,7 @@ public partial class Observer
             // A refused start leaves no job to deliver the batch, so it is delivered live instead.
             var error = startResult?.TryGetError(out var startError) is true ? startError : default;
             LogLiveBatchHandOverRefused(logger, partition, error);
+            ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
             ReleaseCatchUpHold(partition);
             if (await DrainCatchUpPartitionReplay(partition, sequenceNumber)) return true;
             await WriteStateAsync();
