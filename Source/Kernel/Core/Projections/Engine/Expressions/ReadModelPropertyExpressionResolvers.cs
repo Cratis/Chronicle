@@ -39,11 +39,19 @@ public partial class ReadModelPropertyExpressionResolvers(
         _resolvers.Any(_ => _.CanResolve(targetProperty, expression));
 
     /// <inheritdoc/>
-    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
+    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
+        Resolve(targetProperty, targetPropertySchema, expression, isIdentity: false);
+
+    internal PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression, bool isIdentity)
     {
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(targetProperty, expression));
         ThrowIfUnsupportedModelPropertyExpression(targetProperty, expression, resolver);
-        return resolver!.Resolve(targetProperty, targetPropertySchema, expression);
+        return resolver switch
+        {
+            SetExpressionResolver set when isIdentity => set.ResolveIdentity(targetProperty, targetPropertySchema, expression),
+            SetOnceExpressionResolver setOnce when isIdentity => setOnce.ResolveIdentity(targetProperty, targetPropertySchema, expression),
+            _ => resolver!.Resolve(targetProperty, targetPropertySchema, expression)
+        };
     }
 
     void ThrowIfUnsupportedModelPropertyExpression(PropertyPath targetProperty, string expression, IReadModelPropertyExpressionResolver? resolver)

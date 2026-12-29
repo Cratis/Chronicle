@@ -212,6 +212,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         // Only relevant when the same event is also handled by a descendant (self-referential) child projection —
         // i.e. it can target a node at this level or deeper. For such events, resolve to the node's actual
         // location via its creation event so a keyed UPDATE reaches the existing node at whatever depth it lives.
+        UnusableTemporalKey? unusableOwnCreationKey = null;
         if (IsEventHandledByDescendantProjection(projection, @event.Context.EventType.Id))
         {
             var viaOwnCreationEvent = await TryResolveViaCreationEventSource(
@@ -223,7 +224,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 sink,
                 returnParentEvent: false);
 
-            if (viaOwnCreationEvent?.KeyResolverResult is UnusableTemporalKey invalidCreationKey) return invalidCreationKey;
+            unusableOwnCreationKey = viaOwnCreationEvent?.KeyResolverResult as UnusableTemporalKey;
 
             // Only take over when the node lives in a collection strictly deeper than this projection's own.
             if (viaOwnCreationEvent?.KeyResolverResult is ResolvedKey resolvedViaCreation &&
@@ -283,9 +284,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var parentEventResult = await FindParentEvent(@event, parentKey, parentProjection, parentEventTypeIds, eventSequenceStorage, sink, projection, identifiedByProperty, key);
-        if (parentEventResult.KeyResolverResult is not null)
+        if (parentEventResult.KeyResolverResult is { } parentResult)
         {
-            return parentEventResult.KeyResolverResult;
+            return parentResult is ResolvedKey ? parentResult : unusableOwnCreationKey ?? parentResult;
         }
 
         var parentEvent = parentEventResult.ParentEvent!;
@@ -294,7 +295,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var resolvedParentKeyResult = await ResolveParentKeyFromEvent(parentProjection, parentEvent, eventSequenceStorage, sink);
         if (resolvedParentKeyResult is not ResolvedKey resolvedParent)
         {
-            return resolvedParentKeyResult;
+            return unusableOwnCreationKey ?? resolvedParentKeyResult;
         }
 
         var resolvedParentKey = resolvedParent.Key;

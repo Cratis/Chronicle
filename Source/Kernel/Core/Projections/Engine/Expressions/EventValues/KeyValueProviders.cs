@@ -19,6 +19,14 @@ internal static class KeyValueProviders
     internal static ValueProvider<AppendedEvent> ResolveKey(this IEventValueProviderExpressionResolvers resolvers, JsonSchemaProperty property, string expression) =>
         resolvers is EventValueProviderExpressionResolvers typed ? typed.ResolveKey(property, expression) : resolvers.Resolve(property, expression);
 
+    /// <summary>Resolve a mapped identity like a key without putting a key failure in the state.</summary>
+    /// <param name="resolvers">The registered expression resolvers.</param>
+    /// <param name="property">The target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The mapped identity value provider.</returns>
+    internal static ValueProvider<AppendedEvent> ResolveMappedIdentity(this IEventValueProviderExpressionResolvers resolvers, JsonSchemaProperty property, string expression) =>
+        resolvers is EventValueProviderExpressionResolvers typed ? typed.ResolveMappedIdentity(property, expression) : resolvers.Resolve(property, expression);
+
     /// <summary>Identifies targets for which a present value must convert before a key can be built.</summary>
     internal static bool IsTemporalKeyType(Type? targetType)
     {

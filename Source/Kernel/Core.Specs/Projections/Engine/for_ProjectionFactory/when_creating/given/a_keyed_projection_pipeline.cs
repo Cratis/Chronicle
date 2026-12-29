@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Configuration;
@@ -28,18 +29,18 @@ public class a_keyed_projection_pipeline : a_projection_with_payload_every_mappi
     protected IProjectionFutures _futures;
     protected IProjectionPipeline _pipeline;
 
-    protected Task Start(ReadModelDefinition? storageModel = null)
+    protected Task Start(ReadModelDefinition? storageModel = null, IEnumerable<EventTypeSchema>? eventTypeSchemas = null)
     {
         _sink = new InMemorySink(storageModel ?? _readModel, new TypeFormats());
-        return StartWithSink(_sink, Substitute.For<IReadModelsCompliance>());
+        return StartWithSink(_sink, Substitute.For<IReadModelsCompliance>(), eventTypeSchemas);
     }
 
-    protected async Task StartWithSink(ISink sink, IReadModelsCompliance compliance)
+    protected async Task StartWithSink(ISink sink, IReadModelsCompliance compliance, IEnumerable<EventTypeSchema>? eventTypeSchemas = null)
     {
         _futures = Substitute.For<IProjectionFutures>();
         _futures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
         _futures.ServeFuturesFromTheFullList();
-        _projection = await _factory.Create(_eventStore, _namespace, _definition, _readModel, []);
+        _projection = await _factory.Create(_eventStore, _namespace, _definition, _readModel, eventTypeSchemas ?? []);
         _pipeline = await CreatePipeline(sink, compliance);
         _futures.ClearReceivedCalls();
     }

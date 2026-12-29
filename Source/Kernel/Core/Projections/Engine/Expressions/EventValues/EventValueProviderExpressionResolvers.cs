@@ -52,9 +52,12 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
     internal ValueProvider<AppendedEvent> ResolveKey(JsonSchemaProperty targetSchemaProperty, string expression) =>
         Resolve(targetSchemaProperty, expression, isKey: true);
 
+    internal ValueProvider<AppendedEvent> ResolveMappedIdentity(JsonSchemaProperty targetSchemaProperty, string expression) =>
+        Resolve(targetSchemaProperty, expression, isKey: true, fallBackToPropertyConversion: true);
+
     internal Type? TargetTypeFor(JsonSchemaProperty property) => property.GetTargetTypeForJsonSchemaProperty(typeFormats);
 
-    ValueProvider<AppendedEvent> Resolve(JsonSchemaProperty targetSchemaProperty, string expression, bool isKey)
+    ValueProvider<AppendedEvent> Resolve(JsonSchemaProperty targetSchemaProperty, string expression, bool isKey, bool fallBackToPropertyConversion = false)
     {
         if (TemplateExpression.IsTemplate(expression))
         {
@@ -63,7 +66,14 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
 
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
         ThrowIfUnsupportedEventValueExpression(targetSchemaProperty, expression, resolver);
-        return e => Convert(targetSchemaProperty, resolver!.Resolve(expression)(e), isKey, resolver is EventContentExpressionResolver ? expression : null);
+        return e =>
+        {
+            var value = resolver!.Resolve(expression)(e);
+            var converted = Convert(targetSchemaProperty, value, isKey, resolver is EventContentExpressionResolver ? expression : null);
+            return fallBackToPropertyConversion && converted is UnresolvableKey
+                ? Convert(targetSchemaProperty, value)
+                : converted;
+        };
     }
 
     static bool TryGetWrappedScalarValue(IDictionary<string, object> input, JsonSchemaProperty schemaProperty, ITypeFormats typeFormats, out object? value)
@@ -247,6 +257,13 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
             ? schemaProperty.Item!.GetFlattenedProperties()
             : schemaProperty.GetFlattenedProperties();
 
+        var copy = new ExpandoObject();
+        var fields = (IDictionary<string, object>)copy;
+        foreach (var (name, value) in expandoObject)
+        {
+            fields.Add(name, value);
+        }
+
         foreach (var property in properties)
         {
             // A value does not necessarily carry every property declared by the schema. Only convert
@@ -260,11 +277,11 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
                     return converted;
                 }
 
-                expandoObject[property.Name] = converted;
+                fields[property.Name] = converted;
             }
         }
 
-        return expandoObject;
+        return copy;
     }
 
     object ConvertCollection(JsonSchemaProperty schemaProperty, object input, bool isKey)

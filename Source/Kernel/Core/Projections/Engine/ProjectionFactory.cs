@@ -1398,10 +1398,15 @@ public class ProjectionFactory(
             MarkBasePropertyAsDynamic(projection, propertyPath, propertyPathString);
         }
 
+        var identityPath = projection.ChildrenPropertyPath + projection.IdentifiedByProperty;
+        var isIdentity = projection.IdentifiedByProperty.IsSet &&
+            (propertyPath == identityPath || propertyPathString.StartsWith(identityPath.Path + ".", StringComparison.Ordinal));
         return ResolvedCollectionPath.Mapper(
             projection,
             propertyPath,
-            path => propertyMapperExpressionResolvers.Resolve(path, schemaProperty, expression));
+            path => isIdentity && propertyMapperExpressionResolvers is ReadModelPropertyExpressionResolvers typed
+                ? typed.Resolve(path, schemaProperty, expression, isIdentity: true)
+                : propertyMapperExpressionResolvers.Resolve(path, schemaProperty, expression));
     }
 
     void ResolveEventsForProjection(Projection projection, IProjection[] childProjections, ProjectionDefinition projectionDefinition, PropertyPath actualIdentifiedByProperty, bool hasParent)

@@ -116,8 +116,8 @@ internal static class PropertyValueConversion
 
     static object? PrepareDocumentMember(JsonSchema schema, Type target, object value)
     {
-        // A document can contain legacy keys that the resolver deliberately did not coerce. Unreadable
-        // non-key values have already become null, and valid non-key timestamps are already UTC.
+        // Preserve legacy key text and timestamps. Document members may also come from reducers,
+        // initial state or older stored data, not just from projection value providers.
         if (target == typeof(DateTime) && value is DateTime)
         {
             return value;
