@@ -30,7 +30,7 @@ public class when_converting_flat_composite_keys : given.a_mongodb_converter
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema>
             {
-                [ReadModelGeneration.First] = JsonSchema.FromJson("""{"type":"object","properties":{"customerId":{"type":"string"},"orderNumber":{"type":"integer","format":"int32"}}}""")
+                [ReadModelGeneration.First] = JsonSchema.FromJson("""{"type":"object","properties":{"customerId":{"type":"string"},"orderNumber":{"type":"integer","format":"int32"},"personId":{"type":"string","format":"guid"},"issuedAt":{"type":"string","format":"date-time"}}}""")
             },
             []);
         _converter = new(_expandoObjectConverter, new TypeFormats(), _model, _logger);
@@ -59,6 +59,22 @@ public class when_converting_flat_composite_keys : given.a_mongodb_converter
         var identity = SinkCacheKey.For(_converter.ToBsonValue(_key));
         identity.ShouldEqual(SinkCacheKey.For(_converter.ToBsonValue(Key(42, "customer", reverse: true))));
         identity.ShouldNotEqual(SinkCacheKey.For(_converter.ToBsonValue(Key(43, "customer"))));
+    }
+
+    [Theory]
+    [InlineData("personId", "not-a-guid")]
+    [InlineData("personId", "")]
+    [InlineData("issuedAt", "not-a-timestamp")]
+    [InlineData("issuedAt", "")]
+    void should_keep_the_bson_text_of_an_unreadable_legacy_part(string property, string value)
+    {
+        var parts = new ExpandoObject();
+        ((IDictionary<string, object?>)parts)[property] = value;
+        ((IDictionary<string, object?>)parts)["orderNumber"] = 42;
+
+        var id = _converter.ToBsonValue(new FlatCompositeKey(parts, ArrayIndexers.NoIndexers));
+
+        id.AsBsonDocument[property].ShouldEqual(new BsonString(value));
     }
 
     static FlatCompositeKey Key(int number, string customer, bool reverse = false)
