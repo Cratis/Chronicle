@@ -268,7 +268,7 @@ internal class ConstraintReindexAdmissionCoordinator(
             .Concat(outcome.Deferred.Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Blocker.Id}' is rebuilding an earlier definition.")))
             .Concat(outcome.Refused.Select(_ => new ConstraintReindexWaiting(_.Change.Name, RefusalBy(_.Blocker))))
             .ToArray();
-        var rebuiltBy = outcome.Reused.Select(_ => new ConstraintReindexJob(_.Change.Name, _.Job.Id)).ToList();
+        var rebuiltBy = outcome.Reused.ConvertAll(_ => new ConstraintReindexJob(_.Change.Name, _.Job.Id));
         if (startedJob is not null)
         {
             rebuiltBy.AddRange(outcome.ToStart.Select(_ => new ConstraintReindexJob(_.Name, startedJob)));
