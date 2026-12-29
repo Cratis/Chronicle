@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// <summary>
 /// A catch-up can conclude while a live delivery suspends observer state writes.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class when_a_queued_replay_handover_write_is_suspended : given.an_observer_with_its_jobs
 {
     /// <summary>

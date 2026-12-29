@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// <summary>
 /// A predecessor cannot report success while its queued successor's handover still needs to be stored.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class when_a_queued_replay_handover_write_fails : given.an_observer_with_its_jobs
 {
     /// <summary>

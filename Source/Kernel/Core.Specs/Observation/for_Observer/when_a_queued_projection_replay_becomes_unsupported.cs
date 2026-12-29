@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// <summary>
 /// A change to the projection's sink can invalidate a replay while it waits behind catch-up.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class when_a_queued_projection_replay_becomes_unsupported : given.an_observer_with_its_jobs
 {
     /// <summary>

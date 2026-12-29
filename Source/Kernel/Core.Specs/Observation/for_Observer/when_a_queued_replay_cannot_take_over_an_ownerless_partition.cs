@@ -10,6 +10,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// <summary>
 /// Repair of an interrupted reactor replay must not discard a replay explicitly queued behind it.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class when_a_queued_replay_cannot_take_over_an_ownerless_partition : given.an_observer_with_an_ownerless_partition_replay
 {
     /// <inheritdoc/>
