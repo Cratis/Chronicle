@@ -97,6 +97,15 @@ public class ProtectedCustomerReducer : IReducerFor<ProtectedCustomerState>
 }
 
 /// <summary>
+/// A projected read model with personal information, which cannot be stored in a service Chronicle does not own.
+/// </summary>
+/// <param name="Name">The name of the customer.</param>
+/// <param name="Age">The age of the customer.</param>
+[ExternalServiceSink(CustomersService.Name, "Put", Remove = "Delete", Read = "Get")]
+[FromEvent<CustomerRegistered>]
+public record ProtectedCustomerProjection([property: PII] string Name, int Age);
+
+/// <summary>
 /// The names the customers service is known by.
 /// </summary>
 public static class CustomersService

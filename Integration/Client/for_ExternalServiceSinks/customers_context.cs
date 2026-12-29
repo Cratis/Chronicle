@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reducers;
 
@@ -41,6 +42,8 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     public InProcessExternalService Service { get; private set; } = default!;
 
     public override IEnumerable<Type> EventTypes => [typeof(CustomerRegistered), typeof(CustomerRenamed), typeof(CustomerRemoved)];
+
+    public ReadModelKind Kind => kind;
 
     public ObserverId ObserverId => kind == ReadModelKind.Projection ? _projection!.Id.Value : _reducer!.Id.Value;
 
@@ -128,6 +131,22 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
         }
     }
 
+    /// <summary>
+    /// Tries to register a read model that cannot be stored in the service.
+    /// </summary>
+    /// <returns>The reason registering it is refused.</returns>
+    public async Task<string> ReasonRegisteringProtectedReadModelIsRefused()
+    {
+        var error = kind == ReadModelKind.Projection
+            ? await Catch.Exception(EventStore.Projections.Register<ProtectedCustomerProjection>)
+            : await Catch.Exception(async () =>
+            {
+                await EventStore.ReadModels.Register<ProtectedCustomerState>();
+                await EventStore.Reducers.Register<ProtectedCustomerReducer, ProtectedCustomerState>();
+            });
+        return error?.ToString() ?? string.Empty;
+    }
+
     public async Task<EventSequenceNumber> Append(object @event)
     {
         var result = await EventStore.EventLog.Append(Source, @event);
@@ -171,13 +190,11 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
         return root.EnumerateObject().FirstOrDefault(_ => string.Equals(_.Name, name, StringComparison.OrdinalIgnoreCase)).Value is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
     }
 
-    public async Task Replay()
-    {
-        var job = kind == ReadModelKind.Projection
-            ? await EventStore.Projections.Replay(_projection!.Id)
-            : await EventStore.Reducers.Replay(_reducer!.Id);
-        await EventStore.WaitTillReplayed(job);
-    }
+    public Task<JobId> RequestReplay() => kind == ReadModelKind.Projection
+        ? EventStore.Projections.Replay(_projection!.Id)
+        : EventStore.Reducers.Replay(_reducer!.Id);
+
+    public async Task Replay() => await EventStore.WaitTillReplayed(await RequestReplay());
 
     public async Task<bool> IsObserverReplayable()
     {
