@@ -30,7 +30,31 @@ public static class SinkTypeExtensions
     /// Convert the declaration of an external service sink to its contract.
     /// </summary>
     /// <param name="attribute">The <see cref="ExternalServiceSinkAttribute"/>.</param>
+    /// <param name="readModelType">The read model type, which can declare further services with <see cref="ExternalServiceSinkThenAttribute"/>.</param>
     /// <returns>The contract the kernel receives.</returns>
+    public static Contracts.Sinks.ExternalServiceSinkConfiguration ToContract(this ExternalServiceSinkAttribute attribute, Type readModelType)
+    {
+        var contract = attribute.ToContract();
+        contract.Then =
+        [
+            .. readModelType.GetCustomAttributes<ExternalServiceSinkThenAttribute>()
+                .OrderBy(_ => _.Order)
+                .Select(_ => new Contracts.Sinks.ExternalServiceSinkTarget
+                {
+                    Service = _.Service.Trim(),
+                    Upsert = _.Upsert.Trim(),
+                    Remove = string.IsNullOrWhiteSpace(_.Remove) ? null : _.Remove.Trim(),
+                    Read = string.IsNullOrWhiteSpace(_.Read) ? null : _.Read.Trim()
+                })
+        ];
+        return contract;
+    }
+
+    /// <summary>
+    /// Converts the attribute to the contract, without the further services declared with <see cref="ExternalServiceSinkThenAttribute"/>.
+    /// </summary>
+    /// <param name="attribute">The <see cref="ExternalServiceSinkAttribute"/>.</param>
+    /// <returns>The contract.</returns>
     public static Contracts.Sinks.ExternalServiceSinkConfiguration ToContract(this ExternalServiceSinkAttribute attribute) =>
         new()
         {

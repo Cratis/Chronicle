@@ -21,4 +21,65 @@ public interface IHttpOperationBuilder
     /// </summary>
     /// <returns>The builder continuation.</returns>
     IHttpOperationBuilder WithoutBody();
+
+    /// <summary>
+    /// Sends a JSON Patch (RFC 6902) of what differs between the state the service holds and the desired state, instead of the read model.
+    /// Only the top level properties are compared. Use it with an HTTP verb such as PATCH.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithPatchBody();
+
+    /// <summary>
+    /// Sends a JSON Merge Patch (RFC 7386) of what differs between the state the service holds and the desired state, instead of the read model.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithMergePatchBody();
+
+    /// <summary>
+    /// Sends a read model property under another name in the request body.
+    /// </summary>
+    /// <param name="serviceName">The name the service expects.</param>
+    /// <param name="readModelProperty">The name of the read model property.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder RenameProperty(string serviceName, string readModelProperty);
+
+    /// <summary>
+    /// Leaves a read model property out of the request body, such as one the service owns.
+    /// </summary>
+    /// <param name="readModelProperty">The name of the read model property.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder OmitProperty(string readModelProperty);
+
+    /// <summary>
+    /// Adds a property with a fixed value to the request body.
+    /// </summary>
+    /// <param name="serviceName">The name the service expects.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithValue(string serviceName, string value);
+
+    /// <summary>
+    /// Adds a property to the request body whose value is read from an environment variable of the Chronicle server when the request is built,
+    /// so a secret is neither stored in the definition nor recorded in an event.
+    /// </summary>
+    /// <param name="serviceName">The name the service expects.</param>
+    /// <param name="environmentVariable">The name of the environment variable.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable);
+
+    /// <summary>
+    /// Says where in the response the instance is, or the list that holds it, as a dot separated path such as <c language="csharp">items</c>.
+    /// </summary>
+    /// <param name="path">The path in the response.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder SelectFromResponse(string path);
+
+    /// <summary>
+    /// Picks the instance out of a list in the response: the item whose property equals the value. The value is text or a placeholder such as
+    /// <c language="csharp">{member}</c> for a part of the key. When no item matches, the instance is absent.
+    /// </summary>
+    /// <param name="responseProperty">The property of the items in the response.</param>
+    /// <param name="valueOrPlaceholder">The value, or a placeholder.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder MatchResponse(string responseProperty, string valueOrPlaceholder);
 }

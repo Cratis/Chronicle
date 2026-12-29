@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
@@ -54,8 +55,7 @@ public class ExternalServiceSink(
 {
     static readonly TimeSpan _definitionLifetime = TimeSpan.FromSeconds(30);
 
-    IExternalServiceTransport? _transport;
-    DateTimeOffset _transportCreated;
+    readonly Dictionary<string, (IExternalServiceTransport Transport, DateTimeOffset Created)> _transports = [];
     bool _replaying;
 
     /// <inheritdoc/>
@@ -90,36 +90,40 @@ public class ExternalServiceSink(
     /// <inheritdoc/>
     public async Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
     {
-        var keyText = key.Value?.ToString() ?? string.Empty;
+        var instance = ExternalServiceKey.From(key);
+        var keyText = instance.Text;
         var source = changeset.Incoming;
-        var call = new ExternalServiceCall(
-            eventStore,
-            PublicationIdentity.For(eventStore.Value, @namespace.Value, ObserverName(), keyText, eventSequenceNumber.Value.ToString()),
-            source.Context.CorrelationId.ToString());
 
         try
         {
             if (changeset.HasBeenRemoved())
             {
-                return await Remove(key, keyText, eventSequenceNumber, call);
+                return await Remove(key, instance, eventSequenceNumber, source.Context.CorrelationId.ToString());
             }
 
             if (!changeset.HasChanges) return [];
 
             var schema = definition.GetTargetSchema();
             var content = expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema);
-            var transport = await Transport();
 
-            // Nothing is written when the service already holds this state; that is also what ends an echo.
-            var current = await transport.Read(configuration.Read!, keyText, call, CancellationToken.None);
-            if (current is not null && ExternalServiceState.AreEquivalent(content, current)) return [];
-
-            if (!breaker.TryRecordWrite(configuration.Service.Value, keyText, source.Context.Causation, $"{eventStore}/{@namespace}"))
+            // The services are written in the order they are declared, so a resource is there before what depends on it.
+            foreach (var (target, index) in configuration.Targets.Select((target, index) => (target, index)))
             {
-                return [Failed(key, eventSequenceNumber, $"The writes to '{configuration.Service}' for '{keyText}' keep coming back as captured changes, so the partition is parked by the circuit breaker.")];
+                var call = CallFor(instance, eventSequenceNumber, source.Context.CorrelationId.ToString(), index);
+                var transport = await Transport(target.Service);
+
+                // Nothing is written when the service already holds this state; that is also what ends an echo.
+                var current = await transport.Read(target.Read!, instance, call, CancellationToken.None);
+                if (current is not null && ExternalServiceState.AreEquivalent(content, current)) continue;
+
+                if (!breaker.TryRecordWrite(target.Service.Value, keyText, source.Context.Causation, $"{eventStore}/{@namespace}"))
+                {
+                    return [Failed(key, eventSequenceNumber, $"The writes to '{target.Service}' for '{keyText}' keep coming back as captured changes, so the partition is parked by the circuit breaker.")];
+                }
+
+                await transport.Upsert(target.Upsert, instance, content, call, CancellationToken.None, current);
             }
 
-            await transport.Upsert(configuration.Upsert, keyText, content, call, CancellationToken.None);
             return [];
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -186,36 +190,50 @@ public class ExternalServiceSink(
         return Task.CompletedTask;
     }
 
-    async Task<IEnumerable<FailedPartition>> Remove(Key key, string keyText, EventSequenceNumber eventSequenceNumber, ExternalServiceCall call)
+    ExternalServiceCall CallFor(ExternalServiceKey instance, EventSequenceNumber eventSequenceNumber, string correlationId, int index)
     {
-        if (string.IsNullOrWhiteSpace(configuration.Remove))
+        // The first service keeps the identity it always had; each further service has its own, so the services never share a key.
+        var observer = index == 0 ? ObserverName() : $"{ObserverName()}/{configuration.Targets[index].Service}";
+        return new(eventStore, PublicationIdentity.For(eventStore.Value, @namespace.Value, observer, instance.Text, eventSequenceNumber.Value.ToString()), correlationId);
+    }
+
+    async Task<IEnumerable<FailedPartition>> Remove(Key key, ExternalServiceKey instance, EventSequenceNumber eventSequenceNumber, string correlationId)
+    {
+        var refused = configuration.Targets.FirstOrDefault(_ => string.IsNullOrWhiteSpace(_.Remove));
+        if (refused is not null)
         {
-            return [Failed(key, eventSequenceNumber, $"Removal is refused: the sink for '{configuration.Service}' has no remove operation.")];
+            return [Failed(key, eventSequenceNumber, $"Removal is refused: the sink for '{refused.Service}' has no remove operation.")];
         }
 
-        var transport = await Transport();
-        await transport.Remove(configuration.Remove, keyText, call, CancellationToken.None);
+        // The last service goes first, so what depends on another resource is gone before the resource it depends on.
+        for (var index = configuration.Targets.Count - 1; index >= 0; index--)
+        {
+            var target = configuration.Targets[index];
+            var transport = await Transport(target.Service);
+            await transport.Remove(target.Remove!, instance, CallFor(instance, eventSequenceNumber, correlationId, index), CancellationToken.None);
+        }
+
         return [];
     }
 
     async Task<JsonObject?> ReadBack(Key key)
     {
-        var transport = await Transport();
-        var keyText = key.Value?.ToString() ?? string.Empty;
+        var target = configuration.Targets[0];
+        var transport = await Transport(target.Service);
         var call = new ExternalServiceCall(eventStore, string.Empty, string.Empty);
-        return await transport.Read(configuration.Read!, keyText, call, CancellationToken.None);
+        return await transport.Read(target.Read!, ExternalServiceKey.From(key), call, CancellationToken.None);
     }
 
-    async Task<IExternalServiceTransport> Transport()
+    async Task<IExternalServiceTransport> Transport(ExternalServiceName name)
     {
         var now = DateTimeOffset.UtcNow;
-        if (_transport is not null && now - _transportCreated < _definitionLifetime) return _transport;
+        if (_transports.TryGetValue(name.Value, out var cached) && now - cached.Created < _definitionLifetime) return cached.Transport;
 
-        var service = await transports.Find(eventStore, configuration.Service);
-        ExternalServiceSinkValidator.EnsureAgainst(definition, service);
-        _transport = transports.Create(eventStore, service);
-        _transportCreated = now;
-        return _transport;
+        var service = await transports.Find(eventStore, name);
+        ExternalServiceSinkValidator.EnsureAgainst(definition, service, configuration.Targets.First(_ => _.Service == name));
+        var transport = transports.Create(eventStore, service);
+        _transports[name.Value] = (transport, now);
+        return transport;
     }
 
     string ObserverName() => $"{definition.ObserverType}/{definition.ObserverIdentifier}/{definition.Identifier}";

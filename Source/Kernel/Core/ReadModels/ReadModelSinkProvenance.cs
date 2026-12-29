@@ -75,11 +75,9 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
         // legacy producer evidence from other event stores in a shared database must not refuse the kernel's own startup.
         if (SystemStoreAccess.IsSystem(eventStore)) return;
 
-        if (SinkProvenanceExemptions.IsNonDatabase(definition.Sink.Type))
-        {
-            if (!SinkProvenanceExemptions.AllowsPublicReads(definition.Sink.Type)) throw Unavailable();
-            return;
-        }
+        // A sink with no database has nothing to mark and nothing to inventory. Whether it may be read publicly is decided
+        // where a public read is admitted (ReadModelPublicReadGuard); registering it and writing to it must not depend on that.
+        if (SinkProvenanceExemptions.IsNonDatabase(definition.Sink.Type)) return;
 
         try
         {
