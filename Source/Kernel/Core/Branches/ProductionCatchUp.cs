@@ -70,7 +70,7 @@ public static class ProductionCatchUp
     /// <param name="key">The <see cref="ObserverKey"/> of the rehearsal's observer.</param>
     /// <param name="partition">The partition about to be handled.</param>
     /// <param name="watermark">The watermark.</param>
-    /// <returns>True when production's observer has handled everything up to the watermark, and has not failed the partition.</returns>
+    /// <returns>True when production's observer has handled everything up to the watermark and owes no catch-up or recovery for the partition.</returns>
     public static async Task<bool> HasCaughtUp(IGrainFactory grainFactory, IStorage storage, ObserverKey key, Key partition, EventSequenceNumber watermark)
     {
         var scope = BranchScope.FromNamespace(key.Namespace)!;

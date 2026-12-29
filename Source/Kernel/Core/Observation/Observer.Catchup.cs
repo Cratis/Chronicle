@@ -124,11 +124,18 @@ public partial class Observer
 
         InvalidateLagGauge();
         await WriteStateAsync();
+        var job = _catchUpSkipRound is null && jobId != JobId.NotSet ? await ReadConcludingCatchUpJob(jobId) : null;
         if (!CanRegisterCatchUp(jobId, ownershipEpoch))
         {
             await UndoRefusedCatchUpRegistration(registrationVersion, added);
             await RefuseCatchUpRegistration(jobId, ownershipEpoch);
             return false;
+        }
+
+        if (_catchUpSkipRound is null && registrationVersion == _catchUpRegistrationVersion && job?.Request is CatchUpObserverRequest request)
+        {
+            BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
+            RecordCatchUpSkips(job.IncompletePartitions?.Select(_ => _.Partition) ?? []);
         }
 
         _refusedCatchUpJobs.Clear();
@@ -542,7 +549,8 @@ public partial class Observer
         var keepsClaimedHolds = !_claimsTrusted || claim is { Holder: ClaimHolderKind.ObserverCatchUp };
 
         var job = storedConclusion;
-        if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet)
+        var needsStoredConclusion = jobId != JobId.NotSet && (!lastScannedEventSequenceNumber.IsActualValue || skipRound is null);
+        if (needsStoredConclusion)
         {
             if (CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
 
@@ -568,7 +576,7 @@ public partial class Observer
 
             // Without an epoch, an older job's late callback may deliver again after reactivation; this activation still deduplicates it.
             if (storedConclusion is null && claim is null && request is { OwnershipEpoch: not null } && IsObsolete(request)) return null;
-            if (job?.IncompletePartitionsOverflowed != false)
+            if (!lastScannedEventSequenceNumber.IsActualValue && job?.IncompletePartitionsOverflowed != false)
             {
                 if (job is null) logger.CatchUpConclusionJobNotFound(jobId, _observerKey);
                 var from = request?.FromEventSequenceNumber ?? fallback;
@@ -582,11 +590,11 @@ public partial class Observer
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         var incomplete = job?.IncompletePartitions;
-        var retainClaimDuringSettlement = !lastScannedEventSequenceNumber.IsActualValue &&
-            job is { IncompletePartitionsOverflowed: false } && incomplete is { Count: > 0 };
+        var retainClaimDuringSettlement = job is { IncompletePartitionsOverflowed: false } && incomplete is { Count: > 0 }
+            || lastScannedEventSequenceNumber.IsActualValue && skipRound?.Skips.Values.Any(_ => _.HandedOut) == true;
         if (retainClaimDuringSettlement) _terminalCatchUpFence = claim;
         else if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
-        if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
+        if (needsStoredConclusion && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
 
         // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
         // if routing has not seen the loss yet. The wide job may only release its own registrations. Without a claim
@@ -628,15 +636,16 @@ public partial class Observer
                 return null;
             }
 
-            if (incomplete is { Count: > 0 })
-            {
-                var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber)!;
-                skipRound = AddIncompleteCatchUpPartitions(jobId, from, incomplete);
-            }
-            else if (job.IncompletePartitions is null)
+            if (job.IncompletePartitions is null)
             {
                 logger.CatchUpConclusionHasNoIncompletePartitions(jobId, _observerKey);
             }
+        }
+
+        if (job is { IncompletePartitionsOverflowed: false } && incomplete is { Count: > 0 })
+        {
+            var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber)!;
+            skipRound = AddIncompleteCatchUpPartitions(jobId, from, incomplete);
         }
 
         // A stale report changes nothing the newer catch-up owns. Only a catch-up whose every step completed reports a scanned
@@ -1169,7 +1178,7 @@ public partial class Observer
 
         var jobSteps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
         var scope = await CatchUpDeliveryScope.Read(jobSteps, job.Id);
-        if (scope.WalkingEveryPartition || scope.Partitions.Any())
+        if (_catchUpSkipRound is null || scope.WalkingEveryPartition || scope.Partitions.Any())
         {
             await RegisterCatchingUpPartitions(job.Id, request.OwnershipEpoch, scope.Partitions, scope.WalkingEveryPartition);
         }

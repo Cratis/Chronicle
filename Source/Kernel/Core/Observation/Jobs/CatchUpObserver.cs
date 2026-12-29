@@ -73,7 +73,15 @@ public class CatchUpObserver(
     {
         _incompleteStepProgress.Clear();
         var jobSteps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
-        await RegisterScope(await CatchUpDeliveryScope.Read(jobSteps, JobId));
+        var scope = await CatchUpDeliveryScope.Read(jobSteps, JobId);
+        await RegisterScope(scope);
+        if (scope.WalkingEveryPartition)
+        {
+            var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
+            RememberSkippedPartitions(await observer.GetFailedPartitionKeys());
+            await WriteIncompletePartitions();
+        }
+
         await catchupServiceClient.ResumeCatchupFor(State.ObserverDetails);
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
@@ -102,7 +110,7 @@ public class CatchUpObserver(
         }
         else if (!State.LastScannedEventSequenceNumber.IsActualValue)
         {
-            State.IncompletePartitions = [];
+            State.IncompletePartitions ??= [];
             State.IncompletePartitionsOverflowed = false;
             await WriteIncompletePartitions();
         }
@@ -197,6 +205,7 @@ public class CatchUpObserver(
         if (walkingEveryPartition)
         {
             await RegisterScope(new([], true), preparingSteps: true);
+            RememberSkippedPartitions(await observer.GetFailedPartitionKeys());
             return CreateStepsFor(request, [], true, EventSequenceNumber.Max);
         }
 
@@ -238,19 +247,35 @@ public class CatchUpObserver(
         if (State.IncompletePartitionsOverflowed)
         {
             logger.CatchUpIncompletePartitionLimitExceeded(Request.ObserverKey, partitions.Count);
-            State.IncompletePartitions = null;
+            // Keep the exclusions even when there are too many incomplete steps to report individually.
         }
         else
         {
-            var incomplete = new List<IncompletePartition>(partitions.Count);
+            var incomplete = (State.IncompletePartitions ?? []).ToDictionary(_ => _.Partition);
             foreach (var step in partitions)
             {
-                incomplete.Add(await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress));
+                var progress = await IncompletePartitionSteps.Read(steps, JobId, step, _incompleteStepProgress);
+                incomplete[progress.Partition] = progress;
             }
-            State.IncompletePartitions = incomplete;
+
+            State.IncompletePartitions = [.. incomplete.Values];
         }
 
         await WriteIncompletePartitions();
+    }
+
+    /// <summary>
+    /// Stores the exclusions before dispatch, so a walk on another activation leaves the same work for settlement.
+    /// </summary>
+    /// <param name="partitions">The keys excluded by the observer.</param>
+    void RememberSkippedPartitions(IEnumerable<Key> partitions)
+    {
+        var incomplete = State.IncompletePartitions ??= [];
+        var known = incomplete.Select(_ => _.Partition).ToHashSet();
+        foreach (var partition in partitions.Where(known.Add))
+        {
+            incomplete.Add(new(partition, EventSequenceNumber.Unavailable, Request.FromEventSequenceNumber));
+        }
     }
 
     async Task WriteIncompletePartitions()
@@ -269,8 +294,8 @@ public class CatchUpObserver(
 
     async Task<(List<Key> Keys, int Enumerated, int FailedSkipped, ObserverReaderScope ReaderScope)> KeysToCatchUp(IObserver observer, CatchUpObserverRequest request)
     {
-        var failedPartitions = await observer.GetFailedPartitionKeys();
-        var failedPartitionSet = failedPartitions.ToHashSet();
+        var failedPartitionSet = (await observer.GetFailedPartitionKeys()).ToHashSet();
+        RememberSkippedPartitions(failedPartitionSet);
 
         var eventStoreStorage = storage.GetEventStore(JobKey.Scope);
         var observerKeyIndexes = eventStoreStorage.GetNamespace(JobKey.Namespace).ObserverKeyIndexes;

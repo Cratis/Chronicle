@@ -419,12 +419,9 @@ public partial class HandleEventsForObserver(
             var replaying = currentState.EventObservationState == EventObservationState.Replay;
             using var events = new BoundedEventCursor(storageEvents, deliversPages && replaying ? int.MaxValue : maximumEventsPerCall);
 
-            // A failed partition belongs to the retry job working on it. Reading the set once, before the walk,
-            // keeps this step from asking the observer per batch; a partition that starts failing while the walk
-            // is running is caught by the failure path below instead.
-            HashSet<Key> failedPartitions = currentState.SkipFailedPartitions
-                ? [.. await _observer.GetFailedPartitionKeys()]
-                : [];
+            // Use exactly the exclusions saved before dispatch. A new snapshot here could omit work the job never
+            // recorded for settlement. Partitions that fail during the walk still take the failure path below.
+            var failedPartitions = currentState.SkipFailedPartitions ? await ReadCatchUpExclusions(currentState) : [];
 
             var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
             var maximumPageSize = _options.Value.ReadModels.MaxBatchSize;
@@ -1472,6 +1469,27 @@ public partial class HandleEventsForObserver(
         {
             logger.CancelledAfterHandlingEvents(lastHandledSequenceNumber);
         }
+    }
+
+    /// <summary>
+    /// Reads the walk's saved exclusions, or asks the observer for a job prepared before exclusions were saved.
+    /// </summary>
+    /// <param name="state">The running step's state.</param>
+    /// <returns>The partitions to skip in this walk.</returns>
+    async Task<HashSet<Key>> ReadCatchUpExclusions(HandleEventsForObserverState state)
+    {
+        var jobs = storage.GetEventStore(state.ObserverKey.EventStore).GetNamespace(state.ObserverKey.Namespace).Jobs;
+        var read = await jobs.Read<JobStateWithLastHandledEvent>(state.Id.JobId);
+        if (read.TryGetResult(out var job))
+        {
+            if (job.IncompletePartitions is { } exclusions) return exclusions.Select(_ => _.Partition).ToHashSet();
+        }
+        else if (!read.TryGetError(out var error) || error != JobError.NotFound)
+        {
+            read.RethrowError();
+        }
+
+        return [.. await _observer.GetFailedPartitionKeys()];
     }
 
     IEventSequenceStorage GetEventSequenceStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>
