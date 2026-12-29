@@ -13,7 +13,7 @@ public class and_the_queue_no_longer_holds_the_subscription_while_a_partition_is
 {
     void Establish() => Failure.IsQuarantined = true;
 
-    Task Because() => RecoverAndDeliver(() => _observer.RunWatchdogAsync());
+    Task Because() => RecoverAndDeliver(_observer.RunWatchdogAsync);
 
     [Fact] void should_restore_the_queue_subscription() => _queueHoldsSubscription.ShouldBeTrue();
     [Fact] void should_deliver_only_the_healthy_partitions_events_in_order() => ShouldHaveDeliveredOnlyHealthyEvents();

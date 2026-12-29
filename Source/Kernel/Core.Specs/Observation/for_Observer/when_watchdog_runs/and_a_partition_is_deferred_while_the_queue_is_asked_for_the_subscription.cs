@@ -36,7 +36,7 @@ public class and_a_partition_is_deferred_while_the_queue_is_asked_for_the_subscr
 
     async Task Because()
     {
-        await RecoverAndDeliver(() => _observer.RunWatchdogAsync());
+        await RecoverAndDeliver(_observer.RunWatchdogAsync);
         _startedRetryDuringRepair = StartedRequests<RetryFailedPartitionRequest>().Any();
         _deliveredDuringRepair = [.. _receivedByHealthyClient];
         var deferred = _failedPartitionsStorage.State.Partitions.Single(_ => _.Partition == _deferredPartition);

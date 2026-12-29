@@ -22,9 +22,9 @@ public partial class Observer
     /// own is normal — a live delivery in flight looks exactly the same — so the queue is asked whether it still
     /// holds the subscription, and only its answer distinguishes a stranded observer from a busy one. That question
     /// comes first because it is the one that rules out the common healthy case, leaving the job scan off the path a
-    /// busy observer takes. A failed or deferred partition does not prevent repair. An outstanding retry does: if it
-    /// finishes between choosing a catch-up start position and reading the exclusions, catch-up can repeat its delivery.
-    /// The next watchdog tick can repair the queue once the retry no longer owns work.
+    /// busy observer takes. A failed or deferred partition does not prevent repair outside catch-up backoff. An outstanding
+    /// retry does: if it finishes between choosing a catch-up start position and reading the exclusions, catch-up can repeat
+    /// its delivery. The next watchdog tick can repair the queue once the retry no longer owns work.
     /// </remarks>
     async Task CheckStrandedSubscription()
     {
@@ -62,8 +62,11 @@ public partial class Observer
         return !await HasRunningCatchupJob(includePartitionRetries: true) && !QueueRepairMustWait();
     }
 
+    // A queue rejoin with failed partitions must not supersede the backoff that settled the last zero-work lap.
+    // The watchdog already routes when that deadline expires.
     bool QueueRepairMustWait() =>
-        IsQuarantined || State.IsReplaying || State.CatchingUpPartitions.Count > 0 || _isPreparingCatchup;
+        IsQuarantined || State.IsReplaying || State.CatchingUpPartitions.Count > 0 || _isPreparingCatchup ||
+        (IsBackingOffCatchUp && Failures.HasFailedPartitions);
 
     /// <summary>
     /// Recovers an observer left believing it is preparing catch-up when nothing is going to finish that preparation.
