@@ -10,24 +10,46 @@ namespace Cratis.Chronicle.Observation.Webhooks.for_Webhook.when_the_definition_
 
 public class and_authorization_is_added_while_a_replay_is_pending : given.a_webhook_grain_with_replay_on_definition_change
 {
-    IObserver _observer;
+    List<string> _replayed;
 
     async Task Establish()
     {
+        _replayed = [];
         _namespacesGrain.GetAll().Returns([new("namespace")]);
-        _observer = Substitute.For<IObserver>();
-        _observer.ReplayForDefinitionChange(Arg.Any<DefinitionChangeReplayRequest>()).Returns(call =>
-            new DefinitionChangeReplay(DefinitionChangeReplayOutcome.Started, JobId.New(), call.Arg<DefinitionChangeReplayRequest>().ChangeId));
-        _silo.AddProbe(_ => _observer);
+        var observer = Substitute.For<IObserver>();
+        observer.ReplayForDefinitionChange(Arg.Any<DefinitionChangeReplayRequest>()).Returns(call =>
+        {
+            var request = call.Arg<DefinitionChangeReplayRequest>();
+            _replayed.Add(request.ChangeId);
+            return new DefinitionChangeReplay(DefinitionChangeReplayOutcome.Started, JobId.New(), request.ChangeId);
+        });
+        _silo.AddProbe(_ => observer);
         await _grain.SetDefinition(_definition);
-
-        var comparer = (IWebhookDefinitionComparer)_silo.ServiceProvider.GetService(typeof(IWebhookDefinitionComparer))!;
-        comparer.Compare(Arg.Any<WebhookKey>(), Arg.Any<WebhookDefinition>(), Arg.Any<WebhookDefinition>())
-            .Returns(new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Different, new(false, false, false, true, false, false, false, false) { AuthorizationAdded = true }));
-        await _grain.SetDefinition(_definition with { Target = _definition.Target with { Authorization = new BasicAuthorization("user", "value") } });
+        await SetAuthorization(new BasicAuthorization("user", "value"), true);
     }
 
-    async Task Because() => await _silo.TimerRegistry.FireAllAsync();
+    [Fact]
+    async Task should_still_replay_for_the_earlier_change()
+    {
+        await _silo.TimerRegistry.FireAllAsync();
+        _replayed.ShouldContainOnly(DefinitionChangeIdentity.For(_definition));
+    }
 
-    [Fact] async Task should_still_replay_once() => await _observer.Received(1).ReplayForDefinitionChange(Arg.Any<DefinitionChangeReplayRequest>());
+    [Fact]
+    async Task should_replay_only_for_a_later_change_of_the_authorization()
+    {
+        var latest = await SetAuthorization(new BasicAuthorization("user", "other"), false);
+        await _silo.TimerRegistry.FireAllAsync();
+        _replayed.ShouldContainOnly(DefinitionChangeIdentity.For(latest));
+    }
+
+    async Task<WebhookDefinition> SetAuthorization(WebhookAuthorization authorization, bool added)
+    {
+        var comparer = (IWebhookDefinitionComparer)_silo.ServiceProvider.GetService(typeof(IWebhookDefinitionComparer))!;
+        comparer.Compare(Arg.Any<WebhookKey>(), Arg.Any<WebhookDefinition>(), Arg.Any<WebhookDefinition>())
+            .Returns(new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Different, new(false, false, false, true, false, false, false, false) { AuthorizationAdded = added }));
+        var definition = _definition with { Target = _definition.Target with { Authorization = authorization } };
+        await _grain.SetDefinition(definition);
+        return definition;
+    }
 }

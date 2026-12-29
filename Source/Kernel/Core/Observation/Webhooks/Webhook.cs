@@ -38,6 +38,8 @@ public class Webhook(
     readonly ObserverManager<INotifyWebhookDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     WebhookDefinition? _unfinishedChangeBaseline;
     WebhookDefinition? _lastNotifiedDefinition;
+    WebhookDefinition? _latestReplayDefinition;
+    string? _latestReplayCoveredIdentity;
 
     /// <inheritdoc/>
     public async Task SetDefinition(WebhookDefinition definition)
@@ -68,6 +70,13 @@ public class Webhook(
             await _definitionObservers.Notify(notifier => notifier.OnWebhookDefinitionsChanged());
             if (compareResult.Result != WebhookDefinitionCompareResult.Different || compareResult.ChangedProperties is { AffectsDeliveredEvents: false } and ({ SigningChanged: true } or { AuthorizationAdded: true }))
             {
+                // Added authorization schedules no replay, so the latest one covers this definition too when it covered the previous one.
+                if (_latestReplayCoveredIdentity is not null && compareResult.ChangedProperties?.AuthorizationAdded == true &&
+                    _latestReplayCoveredIdentity == ReplayIdentity(previousState))
+                {
+                    _latestReplayCoveredIdentity = ReplayIdentity(definition);
+                }
+
                 _unfinishedChangeBaseline = null;
                 return;
             }
@@ -79,6 +88,8 @@ public class Webhook(
             if (options.Value.Observers.ReplayOnDefinitionChange)
             {
                 var changeId = DefinitionChangeIdentity.For(definition);
+                _latestReplayDefinition = definition;
+                _latestReplayCoveredIdentity = ReplayIdentity(definition);
                 this.ScheduleInSeparateTurn(() => ReplayForAllNamespaces(key, namespaceNames, definition, changeId));
             }
             else
@@ -125,24 +136,6 @@ public class Webhook(
     /// <remarks>A signing-only update schedules no replay, so it must not supersede the one pending for the delivered definition.</remarks>
     static string ReplayIdentity(WebhookDefinition definition) =>
         DefinitionChangeIdentity.For(definition with { Signing = WebhookSigningMode.None });
-
-    /// <summary>
-    /// Checks whether a pending replay is superseded by the definition that is now stored.
-    /// </summary>
-    /// <param name="pending">The <see cref="WebhookDefinition"/> the replay is pending for.</param>
-    /// <param name="current">The <see cref="WebhookDefinition"/> that is now stored.</param>
-    /// <returns>True if it is superseded; false otherwise.</returns>
-    /// <remarks>Adding authorization to a webhook that had none schedules no replay, so it must not supersede the one pending.</remarks>
-    static bool IsReplaySuperseded(WebhookDefinition pending, WebhookDefinition current)
-    {
-        // A removed webhook has no target.
-        if (current.Target is not null && pending.Target.Authorization.IsT3)
-        {
-            current = current with { Target = current.Target with { Authorization = pending.Target.Authorization } };
-        }
-
-        return ReplayIdentity(current) != ReplayIdentity(pending);
-    }
 
     static TimeSpan ReplayBackoff(int attempt) =>
         TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
@@ -214,6 +207,17 @@ public class Webhook(
         }
     }
 
+    /// <summary>
+    /// Checks whether a pending replay is superseded by the definition that is now stored.
+    /// </summary>
+    /// <param name="pending">The <see cref="WebhookDefinition"/> the replay is pending for.</param>
+    /// <returns>True if it is superseded; false otherwise.</returns>
+    bool IsReplaySuperseded(WebhookDefinition pending)
+    {
+        var coveredIdentity = ReferenceEquals(pending, _latestReplayDefinition) ? _latestReplayCoveredIdentity : ReplayIdentity(pending);
+        return ReplayIdentity(State) != coveredIdentity;
+    }
+
     async Task ReplayForAllNamespaces(WebhookKey key, IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, string changeId)
     {
         foreach (var @namespace in namespaces)
@@ -225,7 +229,7 @@ public class Webhook(
     async Task ReplayWhenSubscribed(WebhookKey key, EventStoreNamespaceName @namespace, WebhookDefinition definition, string changeId, int attempt)
     {
         // A later definition has been set: it scheduled its own replay, which covers this change too.
-        if (IsReplaySuperseded(definition, State))
+        if (IsReplaySuperseded(definition))
         {
             return;
         }
