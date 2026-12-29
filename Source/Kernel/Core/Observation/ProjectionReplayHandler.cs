@@ -382,6 +382,28 @@ public class ProjectionReplayHandler(
         return [binding.Pipeline];
     }
 
+    /// <summary>
+    /// Ends the session of an earlier pipeline that no replay on this silo owns.
+    /// </summary>
+    /// <remarks>
+    /// A replay that failed while it was opened, or a catch-up that never ended, leaves one. The writes of a bulk window belong
+    /// to the live read model, so its failures are recorded. Those of a replay describe a discarded container and are not.
+    /// </remarks>
+    /// <param name="observerDetails">The observer whose session is ended.</param>
+    /// <param name="pipeline">The pipeline that holds the session.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task EndSessionLeftOpen(ObserverDetails observerDetails, IProjectionPipeline pipeline)
+    {
+        if (pipeline.IsReplaying())
+        {
+            await Abandon(pipeline);
+            return;
+        }
+
+        await ProjectionBulkFailures.Record(grainFactory, observerDetails, await pipeline.EndBulk());
+        await pipeline.LeaveReplay();
+    }
+
     async Task<ProjectionPipelineBinding?> AcquireBinding(ObserverKey key, bool preferCurrent)
     {
         if (!preferCurrent) return await ProjectionPipelineLookup.GetFor(projections, projectionPipelineManager, key);
@@ -427,6 +449,10 @@ public class ProjectionReplayHandler(
             }
 
             var binding = owner?.Binding ?? await AcquireBinding(key, preferCurrent: reservation is not null);
+
+            // No replay owns this session, so it was left open. A new replay must not take over its pipeline.
+            var leftOpen = operation == ReplayOperation.Begin && reservation is null && binding?.Pipeline.IsPinned() == true ? binding.Pipeline : null;
+            if (leftOpen is not null) binding = await AcquireBinding(key, preferCurrent: true);
             if (binding is null)
             {
                 logger.ProjectionMissing(key);
@@ -462,6 +488,8 @@ public class ProjectionReplayHandler(
                     if (!await TryEndSupersededReplay(reservation, binding, operation)) return ICanHandleReplayForObserver.Error.Failed;
                     _localReplays.Release(key, reservation);
                 }
+
+                if (leftOpen is not null && !ReferenceEquals(leftOpen, binding.Pipeline)) await EndSessionLeftOpen(observerDetails, leftOpen);
 
                 owner = new(binding, observerDetails.ReplayJobId ?? replayContext.ReplayJobId);
                 if (!_localReplays.Reserve(key, owner)) return ICanHandleReplayForObserver.Error.Failed;
