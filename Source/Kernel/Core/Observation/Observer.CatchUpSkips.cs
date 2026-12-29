@@ -122,7 +122,7 @@ public partial class Observer
         }
         catch (Exception exception) when (exception is not OperationCanceledException && ObservationOnlyFailures.CanBeContained(exception))
         {
-            // Registration knows its scope and a complete conclusion knows its scanned position without this optional list.
+            // Registration knows its scope without this list, and a complete conclusion only gets here when its in-memory round has the exclusions.
             logger.CatchUpExclusionsCouldNotBeRead(jobId, _observerKey, exception);
             return null;
         }

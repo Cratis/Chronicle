@@ -556,7 +556,11 @@ public partial class Observer
             var fallback = skipRound?.From ?? claim?.ResumePosition ?? _preparingCatchUpFrom ?? EventSequenceNumber.First;
             try
             {
-                job ??= needsIncompleteConclusion ? await ReadConcludingCatchUpJob(jobId) : await TryReadCatchUpExclusions(jobId);
+                // Without an in-memory round, only the stored list knows which partitions were left out. Failing keeps the claim,
+                // so the terminal job is settled later instead of the cursor passing events nobody owns.
+                job ??= needsIncompleteConclusion || skipRound is null
+                    ? await ReadConcludingCatchUpJob(jobId)
+                    : await TryReadCatchUpExclusions(jobId);
             }
             catch (Exception) when (!CatchUpConclusionSuperseded(jobId, registrationVersion) && claim == _shadowClaims.ObserverWide)
             {
