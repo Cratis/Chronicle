@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
 
@@ -13,16 +14,46 @@ public class a_date_or_time : given.a_sink
     [InlineData("date", "1990-01-02T12:00:00")]
     [InlineData("time", "03:04:05")]
     [InlineData("time", "0001-01-01T03:04:05")]
-    public async Task should_read_both_wire_forms_as_typed_values(string format, string text)
+    [InlineData("date", "1990-01-02T00:00:00.0000000Z")]
+    [InlineData("date", "1990-01-02T00:00:00+02:00")]
+    [InlineData("time", "0001-01-01T03:04:05.0000000Z")]
+    [InlineData("time", "03:04:05Z")]
+    public async Task should_read_every_wire_form_as_typed_values(string format, string text)
     {
-        var schema = JsonSchema.FromJson($$$$"""{"type":"object","properties":{"value":{"type":"string","format":"{{{{format}}}}"}}}""");
+        var property = $$$$"""{"type":"string","format":"{{{{format}}}}"}""";
+        var item = $$$$"""{"type":"object","properties":{"value":{{{{property}}}}}}""";
+        var schema = JsonSchema.FromJson($$$$"""
+            {"type":"object","properties":{
+                "value":{{{{property}}}},
+                "optional":{"oneOf":[{"type":"null"},{{{{item}}}}]},
+                "items":{"type":"array","items":{{{{item}}}}}
+            }}
+            """);
         var transport = new given.recording_transport();
-        transport.Stored["customer-1"] = JsonNode.Parse($$$$"""{"Value":"{{{{text}}}}"}""")!.AsObject();
+        transport.Stored["customer-1"] = JsonNode.Parse($$$$"""
+            {"Value":"{{{{text}}}}","optional":{"value":"{{{{text}}}}"},"items":[{"value":"{{{{text}}}}"}]}
+            """)!.AsObject();
         var sink = CreateSink(schema, transport);
         object expected = format == "date" ? new DateOnly(1990, 1, 2) : new TimeOnly(3, 4, 5);
 
-        var found = await sink.FindOrDefault("customer-1");
+        var found = (IDictionary<string, object?>)(await sink.FindOrDefault("customer-1"))!;
 
-        ((IDictionary<string, object?>)found!)["value"].ShouldEqual(expected);
+        found["value"].ShouldEqual(expected);
+        ValueOf(found["optional"]).ShouldEqual(expected);
+        ValueOf(((IEnumerable)found["items"]!).Cast<object>().Single()).ShouldEqual(expected);
     }
+
+    [Fact]
+    public async Task should_refuse_text_that_is_no_date()
+    {
+        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string","format":"date"}}}""");
+        var transport = new given.recording_transport();
+        transport.Stored["customer-1"] = new JsonObject { ["value"] = "tomorrow" };
+
+        var error = await Catch.Exception(async () => await CreateSink(schema, transport).FindOrDefault("customer-1"));
+
+        error.ShouldBeOfExactType<FormatException>();
+    }
+
+    static object? ValueOf(object? instance) => ((IDictionary<string, object?>)instance!)["value"];
 }

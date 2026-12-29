@@ -78,7 +78,11 @@ public class ExternalServiceSink(
     public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
         var state = await ReadBack(key);
-        return state is null ? null : expandoObjectConverter.ToExpandoObject(state, definition.GetTargetSchema());
+        if (state is null) return null;
+
+        var schema = definition.GetTargetSchema();
+        ExternalServiceDates.RemoveTimeZones(state, schema);
+        return expandoObjectConverter.ToExpandoObject(state, schema);
     }
 
     /// <inheritdoc/>
@@ -114,7 +118,11 @@ public class ExternalServiceSink(
 
             // Nothing is written when the service already holds this state; that is also what ends an echo.
             var current = await transport.Read(configuration.Read!, keyText, call, CancellationToken.None);
-            if (current is not null && ExternalServiceState.AreEquivalent(content, current)) return [];
+            if (current is not null)
+            {
+                ExternalServiceDates.RemoveTimeZones(current, schema);
+                if (ExternalServiceState.AreEquivalent(content, current)) return [];
+            }
 
             if (!breaker.TryRecordWrite(configuration.Service.Value, keyText, source.Context.Causation, $"{eventStore}/{@namespace}"))
             {
