@@ -271,6 +271,30 @@ public class ProjectionReplayHandler(
         await pipeline.LeaveReplay();
     }
 
+    /// <summary>
+    /// Takes the pipeline of a superseded replay out of replay mode, when the new replay uses another one.
+    /// </summary>
+    /// <remarks>
+    /// Nothing else ends that session. While it is open its pipeline is preferred over the current one, so a later replay would
+    /// rebuild the read model with the old definition. The two pipelines can share a sink, so this must happen before the new
+    /// replay opens it. A resumed replay may already have results in that sink, from this silo or another, and ending the old
+    /// session could change them, so it is refused instead. A new replay clears them anyway.
+    /// </remarks>
+    /// <param name="superseded">The reservation of the superseded replay.</param>
+    /// <param name="binding">The pipeline of the new replay.</param>
+    /// <param name="operation">How the new replay is opened.</param>
+    /// <returns>Whether the new replay can take over.</returns>
+    static async Task<bool> TryEndSupersededReplay(LocalProjectionReplays.Owner superseded, ProjectionPipelineBinding binding, ReplayOperation operation)
+    {
+        var pipeline = superseded.Binding.Pipeline;
+        var isLeftOpen = !ReferenceEquals(pipeline, binding.Pipeline) && pipeline.IsPinned();
+        if (isLeftOpen && operation == ReplayOperation.Resume) return false;
+
+        await superseded.StopDeliveries();
+        if (isLeftOpen) await Abandon(pipeline);
+        return true;
+    }
+
     static bool OtherReplay(ObserverDetails observer, ReplayContext context) =>
         observer.ReplayJobId is Guid caller && context.ReplayJobId is Guid job && caller != job;
 
@@ -397,8 +421,8 @@ public class ProjectionReplayHandler(
                     return Result<ICanHandleReplayForObserver.Error>.Success();
                 }
 
+                // The reservation is kept until the new owner takes over. If the takeover fails, the next one still finds this pipeline.
                 await reservation.StopDeliveries();
-                _localReplays.Release(key, reservation);
                 owner = null;
             }
 
@@ -433,9 +457,9 @@ public class ProjectionReplayHandler(
             if (OtherReplay(observerDetails, replayContext)) return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
             if (opening && owner is null)
             {
-                if (operation == ReplayOperation.Resume && reservation is not null)
+                if (reservation is not null)
                 {
-                    await reservation.StopDeliveries();
+                    if (!await TryEndSupersededReplay(reservation, binding, operation)) return ICanHandleReplayForObserver.Error.Failed;
                     _localReplays.Release(key, reservation);
                 }
 
