@@ -39,6 +39,9 @@ public class an_observer_with_a_failed_partition_and_a_queue_subscription : an_o
             return new AppendedEventsQueueSubscription(_observerKey, 0);
         });
         await Resubscribe();
+
+        // Drain the recovery sweep from subscribing before introducing a failure that is still waiting for its reminder.
+        await LetTheObserverSettle();
         _appendedEventsQueues.ClearReceivedCalls();
         _jobsManager.ClearReceivedCalls();
 

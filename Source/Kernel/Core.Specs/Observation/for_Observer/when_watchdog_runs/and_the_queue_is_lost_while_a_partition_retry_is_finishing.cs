@@ -12,7 +12,9 @@ public class and_the_queue_is_lost_while_a_partition_retry_is_finishing : an_obs
     bool _subscribedAfterSiloCheck;
     bool _subscribedAfterWatchdogCheck;
 
-    // The retry can advance the cursor through 3, but B still needs its missed event from the catch-up.
+    /// <summary>
+    /// Gets the event still owed to the healthy partition after the retry advances the cursor through 3.
+    /// </summary>
     protected override EventSequenceNumber MissedHealthyEvent => 4UL;
 
     void Establish() => ListRetryAsRunningWhenStarted();
