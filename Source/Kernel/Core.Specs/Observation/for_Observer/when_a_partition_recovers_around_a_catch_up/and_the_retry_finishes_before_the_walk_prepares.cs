@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.for_Observer.given;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_a_partition_recovers_around_a_catch_up;
@@ -23,6 +24,12 @@ public class and_the_retry_finishes_before_the_walk_prepares : given.a_failing_p
     /// <summary>The walk leaves out the events the retry has already read.</summary>
     [Fact]
     public void should_leave_the_recovered_partition_out_of_the_walk() => _skippedByWalk.ShouldContain((Key)Partition);
+
+    /// <summary>Operator retry does not treat a key owed by catch-up as a new failure.</summary>
+    /// <returns>Awaitable task.</returns>
+    [Fact]
+    public async Task should_not_start_another_retry_for_the_recovered_partition() =>
+        (await _observer.TryStartRecoverJobForFailedPartition((Key)Partition)).ShouldEqual(PartitionRecoveryOutcome.PartitionNotFound);
 
     /// <summary>The walk passes later events; only those beyond the retry's reach need another read.</summary>
     /// <returns>Awaitable task.</returns>
