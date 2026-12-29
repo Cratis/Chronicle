@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -73,7 +74,10 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         UnverifiedProxy = 25,
         IdentityTicketWithoutAuthority = 26,
         ExpiredIdentityTicketWithoutAuthority = 27,
-        AlteredIdentityTicketWithoutAuthority = 28
+        AlteredIdentityTicketWithoutAuthority = 28,
+        IdentityTicketWithFaultedPolicyLookup = 29,
+        IdentityTicketWithUnfinishedPolicyLookup = 30,
+        NonAdministratorIdentityTicket = 31
     }
 
     protected async Task<Outcome> Call(Caller caller, string? route = null)
@@ -82,7 +86,7 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         var proxy = caller is Caller.Proxy or Caller.ProxyWithBadBearer or Caller.ProxyWithLeftoverCookie or Caller.UnverifiedProxy;
         await using var app = await StartHost(external, proxy, caller);
         using var client = ClientFor(app);
-        var path = route ?? (caller is Caller.NonAdministratorCookie or Caller.NonAdministratorToken ? AdministratorOperation : Operation);
+        var path = route ?? (caller is Caller.NonAdministratorCookie or Caller.NonAdministratorToken or Caller.NonAdministratorIdentityTicket ? AdministratorOperation : Operation);
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         var token = await BearerFor(caller, app.Services, client);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -167,6 +171,15 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
             });
         }
 
+        if (caller == Caller.IdentityTicketWithFaultedPolicyLookup)
+        {
+            UsePolicyLookupDuringRequests(builder.Services, Task.FromException<AuthorizationPolicy?>(new InvalidOperationException("Policy lookup unavailable.")));
+        }
+        if (caller == Caller.IdentityTicketWithUnfinishedPolicyLookup)
+        {
+            UsePolicyLookupDuringRequests(builder.Services, new TaskCompletionSource<AuthorizationPolicy?>().Task);
+        }
+
         var app = builder.Build();
         app.UseExceptionHandler();
         app.UseRouting();
@@ -189,6 +202,7 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         Caller.ExpiredAccessToken => await an_internal_authority.IssueToken(services, UserId, WellKnownAudiences.Chronicle, TimeSpan.FromMinutes(-10)),
         Caller.AlteredAccessToken => Alter(await ExchangeAccessToken(client)),
         Caller.IdentityTicket or Caller.ExpiredIdentityTicket or Caller.ExternalIdentityTicket or Caller.UnreadableIdentityTicket => await SignInWithTicket(client),
+        Caller.IdentityTicketWithFaultedPolicyLookup or Caller.IdentityTicketWithUnfinishedPolicyLookup or Caller.NonAdministratorIdentityTicket => await SignInWithTicket(client),
         Caller.AlteredIdentityTicket => Alter(await SignInWithTicket(client)),
         Caller.TruncatedIdentityTicket => (await SignInWithTicket(client))[..64],
         Caller.LongBearer => new string('x', 16 * 1024),
@@ -201,6 +215,21 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         Caller.ForeignJwt => an_external_authority.IssueToken(TimeSpan.FromHours(1), "https://foreign.example"),
         _ => null
     };
+
+    // The authorization middleware gets its provider while the pipeline is built and keeps the real one, so only the
+    // lookup that chooses the authentication scheme is affected.
+    static void UsePolicyLookupDuringRequests(IServiceCollection services, Task<AuthorizationPolicy?> lookup) =>
+        services.AddHttpContextAccessor().AddTransient<IAuthorizationPolicyProvider>(provider =>
+        {
+            if (provider.GetRequiredService<IHttpContextAccessor>().HttpContext is null)
+            {
+                return ActivatorUtilities.CreateInstance<DefaultAuthorizationPolicyProvider>(provider);
+            }
+
+            var policies = Substitute.For<IAuthorizationPolicyProvider>();
+            policies.GetFallbackPolicyAsync().Returns(lookup);
+            return policies;
+        });
 
     static bool WithoutAuthority(Caller caller) =>
         caller is Caller.IdentityTicketWithoutAuthority or Caller.ExpiredIdentityTicketWithoutAuthority or Caller.AlteredIdentityTicketWithoutAuthority;

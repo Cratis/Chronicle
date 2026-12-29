@@ -25,6 +25,9 @@ public class when_the_kernel_authenticates_http_callers : given.a_kernel_authent
     [InlineData(Caller.LongBearer, HttpStatusCode.Unauthorized, InvalidBearer)]
     [InlineData(Caller.ForeignIdentityTicket, HttpStatusCode.Unauthorized, InvalidBearer)]
     [InlineData(Caller.IdentityRefreshToken, HttpStatusCode.Unauthorized, InvalidBearer)]
+    [InlineData(Caller.IdentityTicketWithFaultedPolicyLookup, HttpStatusCode.Unauthorized, InvalidBearer)]
+    [InlineData(Caller.IdentityTicketWithUnfinishedPolicyLookup, HttpStatusCode.Unauthorized, InvalidBearer)]
+    [InlineData(Caller.NonAdministratorIdentityTicket, HttpStatusCode.Forbidden, "")]
     [InlineData(Caller.StaleCookie, HttpStatusCode.Unauthorized, null)]
     [InlineData(Caller.CookieWithBadBearer, HttpStatusCode.Unauthorized, InvalidBearer)]
     [InlineData(Caller.NonAdministratorCookie, HttpStatusCode.Forbidden, null)]
@@ -60,13 +63,5 @@ public class when_the_kernel_authenticates_http_callers : given.a_kernel_authent
 
         result.Status.ShouldEqual(HttpStatusCode.OK);
         result.Subject.ShouldEqual(subject);
-    }
-
-    [Fact]
-    async Task should_not_run_the_operation_when_the_ticket_reader_throws()
-    {
-        var result = await Call(Caller.UnreadableIdentityTicket);
-
-        result.OperationRan.ShouldBeFalse();
     }
 }
