@@ -62,6 +62,19 @@ public class ConstraintReindexAdmission(IStorage storage, ILogger<ConstraintRein
     }
 
     /// <inheritdoc/>
+    public async Task<Result<ConstraintReindexAdmitted, string>> Admit(ReindexConstraintsRequest request)
+    {
+        try
+        {
+            return await _coordinator.Admit(request);
+        }
+        finally
+        {
+            ArmOrDisarmPoll();
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task JobEnded(JobId jobId, ReindexConstraintsRequest request)
     {
         await _coordinator.JobEnded(jobId, request);

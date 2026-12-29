@@ -36,7 +36,7 @@ internal static class ConstraintReindexAdmissionDecision
             var same = Array.Find(active, job => change.Revision is not null && RevisionOf(job, change.Name) == change.Revision && !mayHaveIndexedAnother(job.Id, change.Name));
             if (same is not null)
             {
-                outcome.Reused.Add(same.Id);
+                outcome.Reused.Add((change, same));
             }
             else if (active.Length > 0)
             {

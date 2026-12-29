@@ -4,6 +4,7 @@
 extern alias KernelConcepts;
 extern alias KernelCore;
 
+using Cratis.Chronicle.Storage.Events.Constraints;
 using KernelConstraintConcepts = KernelConcepts::Cratis.Chronicle.Concepts.Events.Constraints;
 using KernelConstraints = KernelCore::Cratis.Chronicle.Events.Constraints;
 
@@ -30,4 +31,8 @@ internal sealed class InProcessConstraintsGrain : KernelConstraints::IConstraint
     /// <inheritdoc/>
     public Task<KernelConstraintConcepts::ConstraintsVersion> GetVersion() =>
         Task.FromResult(KernelConstraintConcepts::ConstraintsVersion.NotSet);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyCollection<ConstraintReindexObligationId>> GetOwedReindexes() =>
+        Task.FromResult<IReadOnlyCollection<ConstraintReindexObligationId>>([]);
 }

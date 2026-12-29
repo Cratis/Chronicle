@@ -80,6 +80,9 @@ public sealed class EventStoreStorage(
     public Chronicle.Storage.Generations.IGenerationInitializationStorage GenerationInitialization { get; internal set; } = new Generations.GenerationInitializationStorage();
 
     /// <inheritdoc/>
+    public IConstraintReindexObligationStorage ConstraintReindexObligations { get; } = new ConstraintReindexObligationStorage();
+
+    /// <inheritdoc/>
     public Chronicle.Storage.Registrations.IRegistrationIntentStorage RegistrationIntents { get; } = new Registrations.RegistrationIntentStorage();
 
     /// <inheritdoc/>
