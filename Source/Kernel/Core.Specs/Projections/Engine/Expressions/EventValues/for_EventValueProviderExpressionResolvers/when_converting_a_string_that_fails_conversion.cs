@@ -24,7 +24,7 @@ public class when_converting_a_string_that_fails_conversion : given.an_appended_
 
     void Because() => _result = _resolvers.Resolve(new JsonSchemaProperty { Type = JsonObjectType.String, Format = "guid" }, "Payload")(@event);
 
-    [Fact] void should_leave_the_value_unconverted() => _result.ShouldEqual(Value);
+    [Fact] void should_clear_the_value() => _result.ShouldBeNull();
     [Fact] void should_log_that_the_value_was_left_unconverted() => LogCalls().Any().ShouldBeTrue();
     [Fact] void should_not_include_the_value_in_the_log() => LogCalls().SelectMany(call => call.GetArguments()).Any(argument => argument?.ToString()?.Contains(Value) == true).ShouldBeFalse();
 

@@ -60,7 +60,21 @@ internal static class PropertyValueConversion
         }
     }
 
-    internal static object? PrepareForWrite(JsonSchema? schema, ITypeFormats formats, object? value)
+    internal static object? PrepareForWrite(JsonSchema? schema, ITypeFormats formats, object? value) =>
+        PrepareForWrite(schema, formats, value, isDocumentMember: false);
+
+    internal static object? PrepareForWrite(Type? targetType, object? value)
+    {
+        if (targetType is null || value is null) return value;
+
+        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        return (value is string && type != typeof(string)) ||
+            type == typeof(DateTime) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
+                ? TryConvert(targetType, value, out var converted) ? converted : null
+                : value;
+    }
+
+    static object? PrepareForWrite(JsonSchema? schema, ITypeFormats formats, object? value, bool isDocumentMember)
     {
         if (schema is null || value is null || ConverterSchemas.HasProtectedValueMetadata(schema) || schema.IsDictionary) return value;
         schema = ConverterSchemas.ResolveNullable(schema);
@@ -73,7 +87,7 @@ internal static class PropertyValueConversion
             foreach (var (name, member) in (IDictionary<string, object?>)document)
             {
                 members[name] = properties.TryGetValue(name, out var property)
-                    ? PrepareForWrite(property, formats, member)
+                    ? PrepareForWrite(property, formats, member, isDocumentMember: true)
                     : member;
             }
 
@@ -94,19 +108,29 @@ internal static class PropertyValueConversion
             JsonObjectType.Number => typeof(double),
             _ => null
         };
-        return PrepareForWrite(target, value);
+
+        return isDocumentMember && target is not null
+            ? PrepareDocumentMember(schema, target, value)
+            : PrepareForWrite(target, value);
     }
 
-    internal static object? PrepareForWrite(Type? targetType, object? value)
+    static object? PrepareDocumentMember(JsonSchema schema, Type target, object value)
     {
-        if (targetType is null || value is null) return value;
+        // A document can contain legacy keys that the resolver deliberately did not coerce. Unreadable
+        // non-key values have already become null, and valid non-key timestamps are already UTC.
+        if (target == typeof(DateTime) && value is DateTime)
+        {
+            return value;
+        }
 
-        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return (value is string && type != typeof(string)) ||
-            type == typeof(DateTime) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-                ? TryConvert(targetType, value, out var converted) ? converted : null
-                : value;
+        return target == typeof(Guid) || target == typeof(DateTime) || (value is string && PreservesLegacyScalarText(schema, target))
+            ? TryConvert(target, value, out var converted) ? converted : value
+            : PrepareForWrite(target, value);
     }
+
+    // String schemas with a scalar format use the legacy key parser, which can return the raw text.
+    static bool PreservesLegacyScalarText(JsonSchema schema, Type target) =>
+        schema.Type == JsonObjectType.String && !target.IsEnum && (Type.GetTypeCode(target) is TypeCode.Boolean or >= TypeCode.SByte and <= TypeCode.Decimal);
 
     static object? TryConvertTemporal(Type target, object value)
     {

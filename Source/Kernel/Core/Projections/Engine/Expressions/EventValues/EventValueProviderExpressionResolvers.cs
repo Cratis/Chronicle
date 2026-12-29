@@ -146,7 +146,7 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
 
         if (input is ExpandoObject)
         {
-            return ConvertObject(schemaProperty, (input as IDictionary<string, object>)!, isKey, sourceProperty);
+            return ConvertObject(schemaProperty, (input as IDictionary<string, object>)!, targetType, isKey, sourceProperty);
         }
 
         if (targetType is null)
@@ -159,6 +159,11 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
             return KeyValueProviders.CheckTemporalKey(targetType, input, sourceProperty ?? schemaProperty.Name)!;
         }
 
+        if (!isKey)
+        {
+            return ConvertPropertyValue(schemaProperty, targetType, input);
+        }
+
         if (input is string text)
         {
             if (targetType == typeof(string))
@@ -166,34 +171,44 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
                 return text;
             }
 
-            if (!isKey && text.Length == 0)
-            {
-                return null!;
-            }
-
-            if (isKey)
-            {
-                return schemaProperty.Type == JsonObjectType.String
-                    ? ConvertLegacyKeyText(schemaProperty, targetType, text)
-                    : DecimalValues.ConvertTo(targetType, text);
-            }
-
-            if (PropertyValueConversion.TryConvert(targetType, text, out var converted))
-            {
-                return converted!;
-            }
-
-            logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, text.GetType().Name);
-            return text;
+            return schemaProperty.Type == JsonObjectType.String
+                ? ConvertLegacyKeyText(schemaProperty, targetType, text)
+                : DecimalValues.ConvertTo(targetType, text);
         }
 
-        if ((!isKey || input is DateTimeOffset) && (KeyValueProviders.IsTemporalKeyType(targetType) || targetType == typeof(DateTime)) &&
+        if (input is DateTimeOffset && (KeyValueProviders.IsTemporalKeyType(targetType) || targetType == typeof(DateTime)) &&
             PropertyValueConversion.TryConvert(targetType, input, out var temporal))
         {
             return temporal!;
         }
 
         return DecimalValues.ConvertTo(targetType, input);
+    }
+
+    object ConvertPropertyValue(JsonSchemaProperty schemaProperty, Type targetType, object input)
+    {
+        var isProtected = ConverterSchemas.HasProtectedValueMetadata(schemaProperty);
+        if (isProtected && input is not string)
+        {
+            return (KeyValueProviders.IsTemporalKeyType(targetType) || targetType == typeof(DateTime)) &&
+                PropertyValueConversion.TryConvert(targetType, input, out var temporal)
+                    ? temporal!
+                    : DecimalValues.ConvertTo(targetType, input);
+        }
+
+        if (PropertyValueConversion.TryConvert(targetType, input, out var converted))
+        {
+            return converted!;
+        }
+
+        var preservesText = isProtected || ConverterSchemas.EnumerationOf(ConverterSchemas.ResolveNullable(schemaProperty)) is not null;
+        if (preservesText && input is string { Length: 0 })
+        {
+            return null!;
+        }
+
+        logger.EventValueLeftUnconverted(schemaProperty.Name, targetType.Name, input.GetType().Name);
+        return preservesText && input is string ? input : null!;
     }
 
     object ConvertLegacyKeyText(JsonSchemaProperty schemaProperty, Type targetType, string text)
@@ -216,11 +231,16 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         return text;
     }
 
-    object ConvertObject(JsonSchemaProperty schemaProperty, IDictionary<string, object> expandoObject, bool isKey, string? sourceProperty)
+    object ConvertObject(JsonSchemaProperty schemaProperty, IDictionary<string, object> expandoObject, Type? targetType, bool isKey, string? sourceProperty)
     {
         if (TryGetWrappedScalarValue(expandoObject, schemaProperty, typeFormats, out var conceptValue))
         {
             return Convert(schemaProperty, conceptValue!, isKey, sourceProperty);
+        }
+
+        if (!isKey && targetType is not null && !typeFormats.IsComplexFormat(schemaProperty.Format) && !ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+        {
+            return ConvertPropertyValue(schemaProperty, targetType, expandoObject);
         }
 
         var properties = schemaProperty.IsArray

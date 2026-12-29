@@ -161,7 +161,8 @@ to a typed non-text property clears the stored value to null.
 
 If a supplied `DateOnly`, `TimeOnly`, `DateTimeOffset`, or `TimeSpan` key value cannot be
 converted, Chronicle skips the event rather than writing under a default key. This also
-applies to individual parts of a composite key.
+applies to individual parts of a composite key. `Guid` and `DateTime` keys, including
+parts of composite keys, keep unreadable text as supplied.
 
 ## Text templates
 
