@@ -26,32 +26,52 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
     /// </summary>
     /// <param name="event">The <see cref="AppendedEvent"/>.</param>
     /// <returns>The <see cref="GraphChangeset"/>, empty when the projection does nothing for the event.</returns>
-    public async Task<GraphChangeset> Build(AppendedEvent @event)
+    public async Task<GraphChangeset> Build(AppendedEvent @event) => (await BuildWithKeyResult(@event)).Changeset;
+
+    internal async Task<(GraphChangeset Changeset, UnresolvableKey? Unresolvable)> BuildWithKeyResult(AppendedEvent @event)
     {
+        UnresolvableKey? unresolvable = null;
+        object? ResolveKey(ValueProvider<AppendedEvent>? provider, AppendedEvent occurrence)
+        {
+            var value = provider?.Invoke(occurrence);
+            if (value is UnresolvableKey invalid)
+            {
+                unresolvable ??= invalid;
+                return null;
+            }
+
+            value = GraphValues.Normalize(value);
+            return value is null or string { Length: 0 } ? null : value;
+        }
+
         var operations = new List<GraphOperation>();
         var mappings = plan.GetMappingsFor(@event.Context.EventType);
-        if (mappings is null) return new(owner, operations);
+        if (mappings is null) return (new(owner, operations), null);
 
         foreach (var node in mappings.Nodes)
         {
-            foreach (var occurrence in Occurrences(node.ForEach, @event)) await AddNode(node, occurrence, operations);
+            foreach (var occurrence in Occurrences(node.ForEach, @event)) await AddNode(node, occurrence, operations, ResolveKey);
+            if (unresolvable is not null) return (new(owner, []), unresolvable);
         }
 
         foreach (var edge in mappings.Edges)
         {
-            foreach (var occurrence in Occurrences(edge.ForEach, @event)) await AddEdge(edge, occurrence, operations);
+            foreach (var occurrence in Occurrences(edge.ForEach, @event)) await AddEdge(edge, occurrence, operations, ResolveKey);
+            if (unresolvable is not null) return (new(owner, []), unresolvable);
         }
 
         foreach (var removal in mappings.EdgeRemovals)
         {
-            foreach (var occurrence in Occurrences(removal.ForEach, @event)) AddEdgeRemoval(removal, occurrence, operations);
+            foreach (var occurrence in Occurrences(removal.ForEach, @event)) AddEdgeRemoval(removal, occurrence, operations, ResolveKey);
+            if (unresolvable is not null) return (new(owner, []), unresolvable);
         }
 
         foreach (var removal in mappings.NodeRemovals)
         {
-            foreach (var occurrence in Occurrences(removal.ForEach, @event)) AddNodeRemoval(removal, occurrence, operations);
+            foreach (var occurrence in Occurrences(removal.ForEach, @event)) AddNodeRemoval(removal, occurrence, operations, ResolveKey);
+            if (unresolvable is not null) return (new(owner, []), unresolvable);
         }
-        return new(owner, operations);
+        return (new(owner, operations), null);
     }
 
     /// <summary>
@@ -86,12 +106,6 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
         }
     }
 
-    static object? ResolveKey(ValueProvider<AppendedEvent>? provider, AppendedEvent @event)
-    {
-        var value = GraphValues.Normalize(provider?.Invoke(@event));
-        return value is null or string { Length: 0 } ? null : value;
-    }
-
     static Dictionary<string, object?> ResolveProperties(
         IReadOnlyList<string> names,
         IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> mappers,
@@ -106,9 +120,9 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
         return names.ToDictionary(name => name, name => GraphValues.Normalize(values.TryGetValue(name, out var value) ? value : null));
     }
 
-    async Task AddNode(GraphNodeMapping mapping, AppendedEvent @event, List<GraphOperation> operations)
+    async Task AddNode(GraphNodeMapping mapping, AppendedEvent @event, List<GraphOperation> operations, Func<ValueProvider<AppendedEvent>?, AppendedEvent, object?> resolveKey)
     {
-        if (ResolveKey(mapping.Key, @event) is not { } key) return;
+        if (resolveKey(mapping.Key, @event) is not { } key) return;
 
         var node = new NodeReference(mapping.Label, key);
         var current = mapping.ReadsCurrentState ? (await sink.FindNode(owner, node))?.Properties : null;
@@ -123,9 +137,9 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
         operations.Add(new UpsertNode(node, properties));
     }
 
-    async Task AddEdge(GraphEdgeMapping mapping, AppendedEvent @event, List<GraphOperation> operations)
+    async Task AddEdge(GraphEdgeMapping mapping, AppendedEvent @event, List<GraphOperation> operations, Func<ValueProvider<AppendedEvent>?, AppendedEvent, object?> resolveKey)
     {
-        if (Edge(mapping.Type, mapping.SourceLabel, mapping.TargetLabel, mapping.SourceKey, mapping.TargetKey, mapping.Identity, @event) is not { } edge) return;
+        if (Edge(mapping.Type, mapping.SourceLabel, mapping.TargetLabel, mapping.SourceKey, mapping.TargetKey, mapping.Identity, @event, resolveKey) is not { } edge) return;
 
         var current = mapping.ReadsCurrentState ? (await sink.FindEdge(owner, edge))?.Properties : null;
         var properties = ResolveProperties(mapping.PropertyNames, mapping.Properties, current, @event);
@@ -133,17 +147,17 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
         operations.Add(new UpsertEdge(edge, properties));
     }
 
-    void AddEdgeRemoval(GraphEdgeRemoval removal, AppendedEvent @event, List<GraphOperation> operations)
+    void AddEdgeRemoval(GraphEdgeRemoval removal, AppendedEvent @event, List<GraphOperation> operations, Func<ValueProvider<AppendedEvent>?, AppendedEvent, object?> resolveKey)
     {
-        if (Edge(removal.Type, removal.SourceLabel, removal.TargetLabel, removal.SourceKey, removal.TargetKey, removal.Identity, @event) is { } edge)
+        if (Edge(removal.Type, removal.SourceLabel, removal.TargetLabel, removal.SourceKey, removal.TargetKey, removal.Identity, @event, resolveKey) is { } edge)
         {
             operations.Add(new DeleteEdge(edge));
         }
     }
 
-    void AddNodeRemoval(GraphNodeRemoval removal, AppendedEvent @event, List<GraphOperation> operations)
+    void AddNodeRemoval(GraphNodeRemoval removal, AppendedEvent @event, List<GraphOperation> operations, Func<ValueProvider<AppendedEvent>?, AppendedEvent, object?> resolveKey)
     {
-        if (ResolveKey(removal.Key, @event) is { } key)
+        if (resolveKey(removal.Key, @event) is { } key)
         {
             operations.Add(new DeleteNode(new(removal.Label, key), removal.Detach));
         }
@@ -156,11 +170,12 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
         ValueProvider<AppendedEvent> sourceKey,
         ValueProvider<AppendedEvent> targetKey,
         ValueProvider<AppendedEvent>? identity,
-        AppendedEvent @event)
+        AppendedEvent @event,
+        Func<ValueProvider<AppendedEvent>?, AppendedEvent, object?> resolveKey)
     {
-        if (ResolveKey(sourceKey, @event) is not { } source || ResolveKey(targetKey, @event) is not { } target) return null;
+        if (resolveKey(sourceKey, @event) is not { } source || resolveKey(targetKey, @event) is not { } target) return null;
 
-        var identityValue = identity is null ? null : ResolveKey(identity, @event);
+        var identityValue = identity is null ? null : resolveKey(identity, @event);
         return identity is not null && identityValue is null ? null : new(type, new(sourceLabel, source), new(targetLabel, target), identityValue);
     }
 }

@@ -79,6 +79,15 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             return context;
         }
 
+        var childJoinTargets = context.ChildJoinMappings.Select(mapping => (Mapping: mapping, Result: mapping.TargetResultFor(context))).ToArray();
+        var unusable = childJoinTargets.Select(join => join.Result.Failure).OfType<UnusableTemporalKey>().FirstOrDefault();
+        if (unusable is not null)
+        {
+            _logger.TemporalKeyUnusable(projection.ReadModel.Identifier, context.EventType.Id, context.EventSequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+            context.MarkTemporalKeyUnusable();
+            return context;
+        }
+
         GuardFencedFutures(projection, context);
 
         if (context.RetryPosition is { } stored && context.HasMainChanges && projection.IsEventSourceKeyed &&
@@ -97,7 +106,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         await ApplyPendingFutureSaves(context, pendingSavesToFold);
         if (context.ChildJoinMappings.Count > 0 && !HasFailedOwnPartition(context.FailedPartitions, context.Changeset, context.Key))
         {
-            await SaveChildJoinParents(projection, context);
+            await SaveChildJoinParents(projection, context, childJoinTargets.Select(join => (join.Mapping, join.Result.Target)));
         }
 
         return context;

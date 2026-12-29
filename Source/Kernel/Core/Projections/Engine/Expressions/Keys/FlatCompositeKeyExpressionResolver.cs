@@ -37,7 +37,7 @@ public class FlatCompositeKeyExpressionResolver(IEventValueProviderExpressionRes
                 throw new InvalidFlatCompositeKeyExpression(expression, $"part '{part.Property}' must be a scalar property of the read model");
             }
 
-            return (part.Property, Provider: resolvers.Resolve(schemaProperty, part.Expression));
+            return (part.Property, Provider: resolvers.ResolveKey(schemaProperty, part.Expression));
         }).ToArray();
 
         return keyResolvers.FlatComposite(providers);

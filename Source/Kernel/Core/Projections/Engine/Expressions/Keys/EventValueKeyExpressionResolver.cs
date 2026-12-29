@@ -30,6 +30,6 @@ public class EventValueKeyExpressionResolver(IEventValueProviderExpressionResolv
         {
             Type = JsonObjectType.String
         };
-        return keyResolvers.FromEventValueProvider(resolvers.Resolve(schemaProperty, expression));
+        return keyResolvers.FromEventValueProvider(resolvers.ResolveKey(schemaProperty, expression));
     }
 }

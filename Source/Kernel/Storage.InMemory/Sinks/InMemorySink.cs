@@ -46,6 +46,8 @@ public partial class InMemorySink(
     readonly Dictionary<string, ulong> _rewindAppliedPositions = [];
     readonly Subject<object> _changeSubject = new();
     readonly Lock _collectionLock = new();
+    readonly JsonSchema _writeSchema = readModel.GetSchemaForLatestGeneration();
+    readonly ITypeFormats _writeTypeFormats = typeFormats;
     readonly Type? _keyTargetType = readModel.GetSchemaForLatestGeneration().GetTargetTypeForPropertyPath("id", typeFormats);
     bool _isReplaying;
 

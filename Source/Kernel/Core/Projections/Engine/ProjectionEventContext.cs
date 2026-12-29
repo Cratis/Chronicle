@@ -34,6 +34,8 @@ public record ProjectionEventContext(
     readonly Dictionary<KeyResolver, KeyResolverResult> _resolvedKeys = [];
     List<Key>? _affectedParentKeys;
     bool _isKeyUnresolvable;
+
+    internal bool IsTemporalKeyUnusable { get; private set; }
     bool _hasNoEveryEventKeyValue;
 
     /// <summary>
@@ -216,6 +218,12 @@ public record ProjectionEventContext(
     /// Marks the root key as permanently unresolvable. Subsequent pipeline steps skip all processing.
     /// </summary>
     public void MarkKeyUnresolvable() => _isKeyUnresolvable = true;
+
+    internal void MarkTemporalKeyUnusable()
+    {
+        MarkKeyUnresolvable();
+        IsTemporalKeyUnusable = true;
+    }
 
     /// <summary>
     /// Tries to get the <see cref="KeyResolverResult"/> already resolved by a <see cref="KeyResolver"/> within this context.

@@ -22,6 +22,8 @@ internal sealed record ChildJoinMappings(
     IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers,
     Func<AppendedEvent, ArrayIndexer?>? Target = null)
 {
+    internal Func<AppendedEvent, (ArrayIndexer? Target, UnresolvableKey? Failure)>? ResolveTarget { get; init; }
+
     /// <summary>
     /// Locates the containing ancestor instances of the matched child in a root, once per ancestor.
     /// </summary>
@@ -45,21 +47,25 @@ internal sealed record ChildJoinMappings(
             .Select(match => new ArrayIndexers(match.Indexers));
     }
 
+    internal ArrayIndexer? TargetFor(ProjectionEventContext context) => TargetResultFor(context).Target;
+
     /// <summary>
     /// Resolves a join's child key from the result already produced while handling the event.
     /// </summary>
     /// <param name="context">The event's projection context.</param>
-    /// <returns>The join's target array indexer, or null if the child key wasn't resolved.</returns>
-    internal ArrayIndexer? TargetFor(ProjectionEventContext context)
+    /// <returns>The join target or its key failure.</returns>
+    internal (ArrayIndexer? Target, UnresolvableKey? Failure) TargetResultFor(ProjectionEventContext context)
     {
-        if (Target is not null)
-        {
-            return Target(context.Event);
-        }
+        if (ResolveTarget is not null) return ResolveTarget(context.Event);
+        if (Target is not null) return (Target(context.Event), null);
+        if (!context.TryGetResolvedKey(Child.GetKeyResolverFor(context.EventType), out var result)) return (null, null);
 
-        return context.TryGetResolvedKey(Child.GetKeyResolverFor(context.Event.Context.EventType), out var result) && result is ResolvedKey resolved
-            ? resolved.Key.ArrayIndexers.All.LastOrDefault()
-            : null;
+        return result switch
+        {
+            UnresolvableKey failure => (null, failure),
+            ResolvedKey resolved => (resolved.Key.ArrayIndexers.All.LastOrDefault(), null),
+            _ => (null, null)
+        };
     }
 
     /// <summary>

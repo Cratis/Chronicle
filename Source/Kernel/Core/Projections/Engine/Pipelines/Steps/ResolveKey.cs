@@ -48,6 +48,13 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
         }
 
         // Handle permanently unresolvable key - all resolution strategies exhausted with no parent found
+        if (keyResult is UnusableTemporalKey unusable)
+        {
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, context.EventType.Id, context.EventSequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+            context.MarkTemporalKeyUnusable();
+            return context;
+        }
+
         if (keyResult is UnresolvableKey)
         {
             logger.KeyUnresolvable(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
@@ -55,7 +62,7 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
             return context;
         }
 
-        var resolvedKey = (keyResult as ResolvedKey)!;
+        if (keyResult is not ResolvedKey resolvedKey) return context;
         var key = resolvedKey.Key;
         key = EnsureCorrectTypeForArrayIndexersOnKey(projection, key);
 

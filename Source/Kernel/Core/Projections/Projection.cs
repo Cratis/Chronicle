@@ -362,6 +362,8 @@ public class Projection(
             var keyResolver = projection.GetKeyResolverFor(@event.Context.EventType);
             var keyResult = await keyResolver(eventSequenceStorage, NullSink.Instance, @event);
 
+            if (SkipUnresolvableKey(projection, @event, keyResult)) continue;
+
             // Skip events without a key, and deferred keys: they need parent data that's not yet available
             if (keyResult is not ResolvedKey resolved)
             {
@@ -379,7 +381,7 @@ public class Projection(
 
             SeedFlatCompositeKey(context, state);
 
-            await HandleEventFor(projection, context, NullSink.Instance, eventSequenceStorage);
+            if (await HandleEventFor(projection, context, NullSink.Instance, eventSequenceStorage) is not null) continue;
 
             var shouldMaterialize = ShouldMaterializeReadModel(hasReadModel, key, [.. changeset.Changes], CreatesInstance(projection, context));
             if (changeset.HasBeenRemoved())
@@ -430,6 +432,7 @@ public class Projection(
         {
             var keySink = new FoldParentHistorySink(eventSequenceStorage);
             var keyResult = await projection.GetKeyResolverFor(@event.Context.EventType)(eventSequenceStorage, keySink, @event);
+            if (SkipUnresolvableKey(projection, @event, keyResult)) continue;
             if (keyResult is not ResolvedKey resolved)
             {
                 continue;
@@ -446,7 +449,7 @@ public class Projection(
                 continue;
             }
 
-            await HandleEventFor(projection, context, keySink, eventSequenceStorage);
+            if (await HandleEventFor(projection, context, keySink, eventSequenceStorage) is not null) continue;
             SeedAtCreation(projection, context);
             VerifyFlatCompositeKey(context);
             result = ApplySingleReadModelChanges(projection, context, result);
@@ -518,7 +521,8 @@ public class Projection(
             projection,
             eventSequenceStorage,
             sink,
-            (key, @event) => ProjectInMemory(projection, eventSequenceStorage, sink, initialize, key, @event));
+            (key, @event) => ProjectInMemory(projection, eventSequenceStorage, sink, initialize, key, @event),
+            logger);
         foreach (var @event in events)
         {
             await projectionEvents.Project(@event);
@@ -542,7 +546,7 @@ public class Projection(
             return;
         }
 
-        await HandleEventFor(projection, context, sink, eventSequenceStorage);
+        if (await HandleEventFor(projection, context, sink, eventSequenceStorage) is not null) return;
         SeedAtCreation(projection, context);
         VerifyFlatCompositeKey(context);
 
@@ -571,7 +575,17 @@ public class Projection(
         ReadModelSubjects.TrackChanges(state, changes, @event);
     }
 
-    async Task HandleEventFor(EngineProjection projection, ProjectionEventContext context, ISink sink, IEventSequenceStorage eventSequenceStorage)
+    bool SkipUnresolvableKey(EngineProjection projection, AppendedEvent @event, KeyResolverResult result)
+    {
+        if (result is UnusableTemporalKey unusable)
+        {
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, @event.Context.EventType.Id, @event.Context.SequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+        }
+
+        return result is UnresolvableKey;
+    }
+
+    async Task<UnresolvableKey?> HandleEventFor(EngineProjection projection, ProjectionEventContext context, ISink sink, IEventSequenceStorage eventSequenceStorage)
     {
         context = context with { Key = InMemoryChildKeys.Bind(context.Key, context.Changeset.InitialState) };
         if (projection.Accepts(context.Event.Context.EventType))
@@ -588,6 +602,12 @@ public class Projection(
             {
                 var childKeyResolver = child.GetKeyResolverFor(context.Event.Context.EventType);
                 var childKeyResult = await childKeyResolver(eventSequenceStorage, sink, context.Event);
+                if (SkipUnresolvableKey(child, context.Event, childKeyResult))
+                {
+                    if (childKeyResult is UnusableTemporalKey unusable) return unusable;
+                    continue;
+                }
+
                 if (childKeyResult is ResolvedKey childResolvedKey)
                 {
                     var childContext = context with
@@ -595,13 +615,15 @@ public class Projection(
                         Key = childResolvedKey.Key,
                         OperationType = child.GetOperationTypeFor(context.Event.Context.EventType)
                     };
-                    await HandleEventFor(child, childContext, sink, eventSequenceStorage);
+                    if (await HandleEventFor(child, childContext, sink, eventSequenceStorage) is { } failure) return failure;
                     continue;
                 }
             }
 
-            await HandleEventFor(child, context, sink, eventSequenceStorage);
+            if (await HandleEventFor(child, context, sink, eventSequenceStorage) is { } descendantFailure) return descendantFailure;
         }
+
+        return null;
     }
 
     /// <summary>

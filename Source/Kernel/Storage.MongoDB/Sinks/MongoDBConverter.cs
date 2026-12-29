@@ -6,6 +6,7 @@ using System.Dynamic;
 using System.Text;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sinks;
@@ -183,6 +184,12 @@ public class MongoDBConverter(
     {
         var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
+    }
+
+    internal BsonValue ToBsonValueForWrite(object? input, PropertyPath path)
+    {
+        var schema = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(path);
+        return schema is null ? ToBsonValue(input!) : ToBsonValue(PropertyValueConversion.PrepareForWrite(schema, typeFormats, input), schema);
     }
 
     /// <inheritdoc/>

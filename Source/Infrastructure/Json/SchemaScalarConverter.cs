@@ -30,7 +30,24 @@ static class SchemaScalarConverter
         }
 
         var schema = ConverterSchemas.ResolveNullable(schemaProperty);
-        return ConverterSchemas.TypeOf(schema) switch
+        var type = ConverterSchemas.TypeOf(schema);
+        if (value is string text)
+        {
+            var targetType = type switch
+            {
+                JsonObjectType.Boolean => typeof(bool),
+                JsonObjectType.Integer when ConverterSchemas.EnumerationOf(schema) is null => typeof(int),
+                JsonObjectType.Number => typeof(double),
+                _ => null
+            };
+            if (targetType is not null)
+            {
+                if (!PropertyValueConversion.TryConvert(targetType, text, out var converted) || converted is null) return null;
+                value = converted;
+            }
+        }
+
+        return type switch
         {
             JsonObjectType.String => JsonValue.Create<string>(value is string actualString ? actualString : value.ToString()!),
             JsonObjectType.Boolean => JsonValue.Create<bool>(value is bool actualBool ? actualBool : bool.Parse(value.ToString()!)),

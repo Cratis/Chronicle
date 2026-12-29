@@ -22,9 +22,10 @@ public partial class SaveChanges
     /// <param name="projection">The root projection.</param>
     /// <param name="context">The event context with the requested mappings.</param>
     /// <returns>A task that completes after the matching parents are processed.</returns>
-    async Task SaveChildJoinParents(IProjection projection, ProjectionEventContext context)
+    /// <param name="targets">The resolved child join targets.</param>
+    async Task SaveChildJoinParents(IProjection projection, ProjectionEventContext context, IEnumerable<(ChildJoinMappings Mapping, ArrayIndexer? Target)> targets)
     {
-        var parents = await FindChildJoinParents(context);
+        var parents = await FindChildJoinParents(targets);
         foreach (var (key, updates) in parents)
         {
             if (!await SaveChildJoinParent(projection, context, key, updates)) break;
@@ -34,15 +35,15 @@ public partial class SaveChanges
     /// <summary>
     /// Looks up the holders once per distinct child join target and groups their updates by root key.
     /// </summary>
-    /// <param name="context">The event and its requested ancestor mappings.</param>
+    /// <param name="targets">The resolved child join targets.</param>
     /// <returns>The updates grouped by the matched root key.</returns>
-    async Task<Dictionary<Key, List<ChildJoinUpdate>>> FindChildJoinParents(ProjectionEventContext context)
+    async Task<Dictionary<Key, List<ChildJoinUpdate>>> FindChildJoinParents(IEnumerable<(ChildJoinMappings Mapping, ArrayIndexer? Target)> targets)
     {
         var parents = new Dictionary<Key, List<ChildJoinUpdate>>();
         var matchesByTarget = new Dictionary<ArrayIndexer, IReadOnlyCollection<Key>>();
-        foreach (var mappings in context.ChildJoinMappings)
+        foreach (var (mappings, indexer) in targets)
         {
-            if (mappings.TargetFor(context) is not { } target) continue;
+            if (indexer is not { } target) continue;
             if (!matchesByTarget.TryGetValue(target, out var matches))
             {
                 var lookup = new ChildRemovedFromAll(target.ArrayProperty, target.IdentifierProperty, target.Identifier, ArrayIndexers.NoIndexers);
