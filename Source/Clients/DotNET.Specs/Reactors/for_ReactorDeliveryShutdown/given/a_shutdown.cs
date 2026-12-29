@@ -18,13 +18,13 @@ public class a_shutdown : Specification
 
     protected void Stop() => _shutdown.Dispose();
 
-    protected void StartHandling(TimeSpan? timeLeft) =>
-        _ = _shutdown.Track(DeadlineIn(timeLeft), () => _shutdown.Run(_ => _handlersMayFinish.Task, CancellationToken.None));
+    protected void StartHandling(TimeSpan? timeLeft, bool streamIsOpen = true) =>
+        _ = _shutdown.Track(DeadlineIn(timeLeft), () => _shutdown.Run(_ => _handlersMayFinish.Task, CancellationToken.None), () => streamIsOpen);
 
-    protected void Queue(TimeSpan timeLeft) => _ = _shutdown.Track(DeadlineIn(timeLeft), () => _handlersMayFinish.Task);
+    protected void Queue(TimeSpan timeLeft) => _ = _shutdown.Track(DeadlineIn(timeLeft), () => _handlersMayFinish.Task, () => true);
 
     protected Task Handle(TimeSpan timeLeft, Func<Task> handler) =>
-        _shutdown.Track(DeadlineIn(timeLeft), () => _shutdown.Run(_ => handler(), CancellationToken.None));
+        _shutdown.Track(DeadlineIn(timeLeft), () => _shutdown.Run(_ => handler(), CancellationToken.None), () => true);
 
     DateTimeOffset? DeadlineIn(TimeSpan? timeLeft) => _clock.GetUtcNow() + timeLeft;
 }

@@ -878,7 +878,10 @@ public partial class Reducers : IReducers
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
                 var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
-                return TrackDelivery(attempt.StaleAt, () => isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+                return TrackDelivery(
+                    attempt.StaleAt,
+                    () => isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt),
+                    () => !scheduler.IsStopped).ToObservable();
 
                 Task Reject(DeliveryRejection rejection)
                 {
@@ -1137,8 +1140,8 @@ public partial class Reducers : IReducers
     Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, long stream, CancellationToken cancellationToken) =>
         _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), stream, cancellationToken);
 
-    Task TrackDelivery(DateTimeOffset? deadline, Func<Task> schedule) =>
-        DeliveryShutdown is { } shutdown ? shutdown.Track(deadline, schedule) : schedule();
+    Task TrackDelivery(DateTimeOffset? deadline, Func<Task> schedule, Func<bool> isAwaited) =>
+        DeliveryShutdown is { } shutdown ? shutdown.Track(deadline, schedule, isAwaited) : schedule();
 
     Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
         DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);

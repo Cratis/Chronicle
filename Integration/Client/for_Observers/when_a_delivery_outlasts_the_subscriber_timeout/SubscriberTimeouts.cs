@@ -17,9 +17,9 @@ public static class SubscriberTimeouts
     public const string RunningReducerStore = "running-client-with-a-reducer";
 
     /// <summary>
-    /// The subscriber timeout: as long as the time a stopping client gives its handlers when no delivery has a deadline.
+    /// The subscriber timeout: shorter than the five seconds a stopping client gives its handlers when no delivery has a deadline.
     /// </summary>
-    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(4);
 
     /// <summary>
     /// Gets the kernel configuration, as environment variables.

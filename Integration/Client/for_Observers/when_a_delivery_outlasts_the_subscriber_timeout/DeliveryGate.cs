@@ -19,5 +19,9 @@ public class DeliveryGate
         return _opened.Task;
     }
 
-    public Task WaitTillEntered() => _entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+    public async Task<bool> IsEnteredWithin(TimeSpan duration)
+    {
+        await Task.WhenAny(_entered.Task, Task.Delay(duration));
+        return _entered.Task.IsCompleted;
+    }
 }
