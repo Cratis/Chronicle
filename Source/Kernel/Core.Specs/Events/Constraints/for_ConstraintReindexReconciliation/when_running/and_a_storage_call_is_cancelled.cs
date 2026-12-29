@@ -41,8 +41,15 @@ public class and_a_storage_call_is_cancelled : given.two_event_stores
     async Task Because()
     {
         await _lifecycleObserver.OnStart(CancellationToken.None);
-        _sweptAgain = await Task.WhenAny(_reconciled.Task, Task.Delay(TimeSpan.FromSeconds(30))) == _reconciled.Task;
-        await _lifecycleObserver.OnStop(CancellationToken.None);
+        try
+        {
+            await _reconciled.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
+            _sweptAgain = true;
+        }
+        finally
+        {
+            await _lifecycleObserver.OnStop(CancellationToken.None);
+        }
     }
 
     [Fact] void should_reconcile_on_a_later_sweep() => _sweptAgain.ShouldBeTrue();
