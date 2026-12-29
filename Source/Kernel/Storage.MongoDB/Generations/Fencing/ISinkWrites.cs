@@ -27,6 +27,11 @@ public interface ISinkWrites
     bool IsInBatch { get; }
 
     /// <summary>
+    /// Gets whether the current batch attempt shares a transaction, rather than committing each write separately.
+    /// </summary>
+    internal bool HasActiveTransaction => false;
+
+    /// <summary>
     /// Runs a group of writes atomically within the configured cap; larger fenced groups use retry-safe capped transactions.
     /// </summary>
     /// <typeparam name="T">The type of result.</typeparam>
@@ -53,6 +58,18 @@ public interface ISinkWrites
     /// <param name="options">The options.</param>
     /// <returns>The <see cref="UpdateResult"/>.</returns>
     Task<UpdateResult> UpdateOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options);
+
+    /// <summary>
+    /// Updates one document and returns the projected result.
+    /// </summary>
+    /// <param name="collection">The collection to write.</param>
+    /// <param name="filter">The filter.</param>
+    /// <param name="update">The update.</param>
+    /// <param name="options">The options.</param>
+    /// <returns>The projected document, or null when no document matched.</returns>
+    /// <exception cref="NotSupportedException">The executor does not support atomic claims.</exception>
+    Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        throw new NotSupportedException("This write executor does not support atomic read model claims.");
 
     /// <summary>
     /// Updates every matching document.

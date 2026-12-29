@@ -15,7 +15,7 @@ internal static class SinkClaims
     /// <summary>
     /// The name of the column that holds the claims.
     /// </summary>
-    internal const string Column = "__claims";
+    internal const string Column = WellKnownProperties.Claims;
 
     /// <summary>
     /// Checks whether writes in a mode can be claimed.

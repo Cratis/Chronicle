@@ -10,7 +10,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_ReadModelChangeStreams.when
 /// A database on a replica set holding a populated container, with the change stream that observes it open.
 /// </summary>
 /// <param name="connectionString">The connection string of the replica set.</param>
-public abstract class a_watched_container(string connectionString) : Specification
+/// <param name="hideClaims">Whether the collection owns claim bookkeeping.</param>
+public abstract class a_watched_container(string connectionString, bool hideClaims = false) : Specification
 {
     protected const string ContainerName = "observed";
     static readonly TimeSpan _deadline = TimeSpan.FromSeconds(30);
@@ -26,7 +27,7 @@ public abstract class a_watched_container(string connectionString) : Specificati
         _client = new MongoClient(connectionString);
         _database = _client.GetDatabase(_databaseName);
         await _database.GetCollection<BsonDocument>(ContainerName).InsertOneAsync(new BsonDocument("_id", "existing"));
-        _cursor = await _database.WatchAsync(ReadModelChangeStreams.ChangesTo(ContainerName));
+        _cursor = await _database.WatchAsync(ReadModelChangeStreams.ChangesTo(ContainerName, hideClaims));
     }
 
     void Destroy()
