@@ -69,6 +69,10 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     }
 
     /// <inheritdoc/>
+    public Task DiscardUnusablePendingKey(string reason, string? identitySerial) =>
+        Pending is { } pending && pending.Reason != reason && _identity?.Serial == identitySerial ? ClearPendingKey(_stagingId!) : Task.CompletedTask;
+
+    /// <inheritdoc/>
     public Task ClearPendingKey(string stagingId)
     {
         if (_stagingId == stagingId)
