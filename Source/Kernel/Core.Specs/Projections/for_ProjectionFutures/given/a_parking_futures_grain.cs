@@ -96,13 +96,10 @@ public class a_parking_futures_grain : Specification
     {
         var content = new ExpandoObject();
         ((IDictionary<string, object?>)content)[RedactionEventContent.OriginalEventTypeField] = (originalEventType ?? future.Event.Context.EventType.Id).Value;
-        var redaction = WithContext(future, context => context with
-        {
-            EventType = new(GlobalEventTypes.Redaction, 1),
-            EventSourceId = eventSourceId ?? context.EventSourceId
-        });
-        Append(redaction with { Event = redaction.Event with { Content = content } }, eventSequenceId);
+        Redact(future, content, eventSourceId, eventSequenceId);
     }
+
+    protected void RedactWithoutOriginalEventType(ProjectionFuture future) => Redact(future, new ExpandoObject());
 
     protected void Erase(EncryptionKeyIdentifier identifier, bool newKeyAllowed = false) =>
         _keys.GetErasureForRelease(FuturesTelemetry.Key.EventStore, FuturesTelemetry.Key.Namespace, identifier)
@@ -183,6 +180,16 @@ public class a_parking_futures_grain : Specification
     }
 
     void Destroy() => _telemetry.Dispose();
+
+    void Redact(ProjectionFuture future, ExpandoObject content, EventSourceId? eventSourceId = null, EventSequenceId? eventSequenceId = null)
+    {
+        var redaction = WithContext(future, context => context with
+        {
+            EventType = new(GlobalEventTypes.Redaction, 1),
+            EventSourceId = eventSourceId ?? context.EventSourceId
+        });
+        Append(redaction with { Event = redaction.Event with { Content = content } }, eventSequenceId);
+    }
 
     IEventSequenceStorage EventsOf(EventSequenceId eventSequenceId)
     {

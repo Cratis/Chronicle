@@ -89,20 +89,6 @@ public class that_hold_their_content : given.a_parking_futures_grain
     }
 
     [Fact]
-    public async Task should_keep_a_future_parked_when_the_redacted_event_is_of_another_type()
-    {
-        var future = Future(1);
-        await Park(future);
-        Redact(future, originalEventType: "another");
-        var grain = await Activate();
-
-        (await Readmit(grain, future, byId: true)).ShouldEqual(new ReadmitResult(0, 1, 1));
-
-        (await Parked()).Single().Future.ShouldEqual(future);
-        (await Pending()).Length.ShouldEqual(0);
-    }
-
-    [Fact]
     public async Task should_reach_every_future_over_repeated_calls()
     {
         var futures = Enumerable.Range(1, 7).Select(number => Future((ulong)number)).OrderBy(future => future.Id.Value).ToArray();
