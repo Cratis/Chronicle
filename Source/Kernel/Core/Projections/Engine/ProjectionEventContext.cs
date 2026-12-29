@@ -205,17 +205,7 @@ public record ProjectionEventContext(
     /// Adds a deferred future to the context.
     /// </summary>
     /// <param name="future">The <see cref="ProjectionFuture"/> to add.</param>
-    public void AddDeferredFuture(ProjectionFuture future)
-    {
-        // One physical event can reach clauses pinned to different generations. Retain both futures.
-        if (_deferredFutures.Exists(f => f.Event.Context.SequenceNumber == future.Event.Context.SequenceNumber &&
-            (GenerationDelivery != Concepts.Observation.EventGenerationDelivery.Pinned || f.Event.Context.EventType == future.Event.Context.EventType)))
-        {
-            return;
-        }
-
-        _deferredFutures.Add(future);
-    }
+    public void AddDeferredFuture(ProjectionFuture future) => TryAddDeferredFuture(future);
 
     /// <summary>
     /// Marks the root key as permanently unresolvable. Subsequent pipeline steps skip all processing.
@@ -284,6 +274,24 @@ public record ProjectionEventContext(
     /// <param name="futureId">The identity of the persisted future.</param>
     public void AddPendingFutureSave(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, ProjectionFutureId futureId) =>
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
+
+    /// <summary>
+    /// Queues the future if this event and generation have not already been queued in the context.
+    /// </summary>
+    /// <param name="future">The future to queue.</param>
+    /// <returns>Whether the future was added.</returns>
+    internal bool TryAddDeferredFuture(ProjectionFuture future)
+    {
+        // One physical event can reach clauses pinned to different generations. Retain both futures.
+        if (_deferredFutures.Exists(f => f.Event.Context.SequenceNumber == future.Event.Context.SequenceNumber &&
+            (GenerationDelivery != Concepts.Observation.EventGenerationDelivery.Pinned || f.Event.Context.EventType == future.Event.Context.EventType)))
+        {
+            return false;
+        }
+
+        _deferredFutures.Add(future);
+        return true;
+    }
 
     /// <summary>
     /// Marks the root key as unresolvable because the event has no value for the key declared for every event.

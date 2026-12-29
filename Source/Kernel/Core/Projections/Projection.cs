@@ -577,7 +577,8 @@ public class Projection(
 
     bool SkipUnresolvableKey(EngineProjection projection, AppendedEvent @event, KeyResolverResult result)
     {
-        if (result is UnusableTemporalKey unusable)
+        var unusable = result is DeferredByUnusableTemporalKey deferred ? deferred.Unusable : result as UnusableTemporalKey;
+        if (unusable is not null)
         {
             logger.TemporalKeyUnusable(projection.ReadModel.Identifier, @event.Context.EventType.Id, @event.Context.SequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
         }

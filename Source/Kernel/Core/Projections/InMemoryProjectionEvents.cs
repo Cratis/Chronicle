@@ -38,6 +38,7 @@ internal sealed class InMemoryProjectionEvents(
         if (result is DeferredKey)
         {
             _deferred.Add(@event);
+            WarnIfTemporal(result, @event);
             return;
         }
 
@@ -54,9 +55,10 @@ internal sealed class InMemoryProjectionEvents(
         }
     }
 
-    void WarnIfTemporal(UnresolvableKey result, AppendedEvent @event)
+    void WarnIfTemporal(KeyResolverResult result, AppendedEvent @event)
     {
-        if (logger is not null && result is UnusableTemporalKey unusable)
+        var unusable = result is DeferredByUnusableTemporalKey deferred ? deferred.Unusable : result as UnusableTemporalKey;
+        if (logger is not null && unusable is not null)
         {
             logger.TemporalKeyUnusable(projection.ReadModel.Identifier, @event.Context.EventType.Id, @event.Context.SequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
         }

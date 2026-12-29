@@ -62,7 +62,7 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
                 if (keyResult is DeferredKey deferredChild)
                 {
                     logger.ChildKeyResolutionDeferred(child.Path, eventType.Id, context.Event.Context.SequenceNumber);
-                    context.AddDeferredFuture(deferredChild.Future);
+                    ResolveKey.QueueDeferredKey(child, context, deferredChild, logger);
                     continue;
                 }
 

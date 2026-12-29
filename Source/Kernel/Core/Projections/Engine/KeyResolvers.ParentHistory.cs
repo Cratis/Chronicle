@@ -78,7 +78,10 @@ public partial class KeyResolvers
         {
             return new ParentEventResult(candidate, null);
         }
-        if (result is UnusableTemporalKey) return new ParentEventResult(null, result);
+        if (result is UnusableTemporalKey or DeferredByUnusableTemporalKey)
+        {
+            return new ParentEventResult(null, result);
+        }
 
         logger.FromParentHierarchySkippingDeferredParentEvent(candidate.Context.SequenceNumber.Value);
         return null;
