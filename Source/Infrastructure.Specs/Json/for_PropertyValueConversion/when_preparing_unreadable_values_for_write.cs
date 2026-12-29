@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Json.for_PropertyValueConversion;
@@ -37,8 +38,13 @@ public class when_preparing_unreadable_values_for_write : Specification
 
     object? PrepareMember(JsonObjectType type, string? format, object member)
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object };
-        schema.Properties["member"] = new JsonSchemaProperty { Type = type, Format = format };
+        var property = new JsonObject { ["type"] = type.ToString().ToLowerInvariant() };
+        if (format is not null) property["format"] = format;
+        var schema = JsonSchema.FromJson(new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject { ["member"] = property }
+        }.ToJsonString());
         var document = new ExpandoObject();
         ((IDictionary<string, object?>)document)["member"] = member;
 
