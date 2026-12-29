@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Imports;
 /// Defines an import session, keyed by <see cref="ImportKey"/>. It owns the import's state; staging and the commit
 /// do their work elsewhere and report here.
 /// </summary>
-[Version(2)]
+[Version(4)]
 public interface IImport : IGrainWithStringKey
 {
     /// <summary>
@@ -38,11 +38,25 @@ public interface IImport : IGrainWithStringKey
     Task<ImportOperationResult> EnsureAcceptsChunks();
 
     /// <summary>
-    /// Records that a chunk was staged.
+    /// Records that a chunk was staged, or removes it from staging if the import refuses it. An open import refuses a
+    /// chunk whose events were checked for another event sequence than the one it targets.
     /// </summary>
     /// <param name="summary">The <see cref="ImportChunkSummary"/>.</param>
-    /// <returns>True when the chunk belongs to the import; false when the import closed without it, and the chunk must be removed.</returns>
+    /// <returns>True when the chunk belongs to the import; false when the chunk was refused and removed.</returns>
     Task<bool> ChunkStaged(ImportChunkSummary summary);
+
+    /// <summary>
+    /// Removes a staged chunk whose events were checked for another event sequence than the one the import targets, so
+    /// the chunk can be staged again. It does nothing to any other chunk, or once the import accepts no more chunks.
+    /// </summary>
+    /// <remarks>
+    /// An import that is begun again with the same identifier can target another event sequence than the import a chunk
+    /// was checked for. The import compares the stored chunk with its own record and removes it in the same call, so a
+    /// chunk that was staged again in the meantime is kept.
+    /// </remarks>
+    /// <param name="chunkIndex">The index of the chunk.</param>
+    /// <returns>Awaitable task.</returns>
+    Task RemoveChunkCheckedForAnotherSequence(int chunkIndex);
 
     /// <summary>
     /// Closes staging, checks the counts the client declares and starts the commit.
@@ -135,8 +149,24 @@ public interface IImport : IGrainWithStringKey
     Task<bool> FailIfStalled();
 
     /// <summary>
-    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention.
+    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention without
+    /// starting its commit.
     /// </summary>
+    /// <remarks>
+    /// An import that completed, or that failed once its commit had started, is kept: beginning it again returns it, so the
+    /// events it committed are not appended again.
+    /// </remarks>
     /// <returns>True when it was removed.</returns>
     Task<bool> RemoveIfExpired();
+
+    /// <summary>
+    /// Discards what an ended import no longer needs: the import itself when <see cref="RemoveIfExpired"/> would remove it,
+    /// otherwise the chunks left in its staging. It does nothing to an import that has not ended.
+    /// </summary>
+    /// <remarks>
+    /// The import decides from its own record and acts in the same call, so staging belonging to an import begun again with
+    /// the same identifier is never removed.
+    /// </remarks>
+    /// <returns>True when the import was removed.</returns>
+    Task<bool> DiscardIfEnded();
 }

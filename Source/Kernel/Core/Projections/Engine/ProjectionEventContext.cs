@@ -34,6 +34,7 @@ public record ProjectionEventContext(
     readonly Dictionary<KeyResolver, KeyResolverResult> _resolvedKeys = [];
     List<Key>? _affectedParentKeys;
     bool _isKeyUnresolvable;
+    bool _hasNoEveryEventKeyValue;
 
     /// <summary>
     /// Gets the outcome of matching a root join event against existing read models.
@@ -135,6 +136,11 @@ public record ProjectionEventContext(
     public bool CreatesInstance => !IsJoin && !ChildrenAffected && !IsUpdateOnly;
 
     /// <summary>
+    /// Gets whether the root key is unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal bool HasNoEveryEventKeyValue => _hasNoEveryEventKeyValue;
+
+    /// <summary>
     /// Gets the ancestor mappings to evaluate on the roots matched by a child join.
     /// </summary>
     internal List<ChildJoinMappings> ChildJoinMappings { get; } = [];
@@ -143,6 +149,22 @@ public record ProjectionEventContext(
     /// Gets whether a deferred child event is being replayed under the root that resolved it.
     /// </summary>
     internal bool IsResolvingFuture { get; init; }
+
+    /// <summary>Gets the position captured for the retry step that delivered this event.</summary>
+    internal EventSequenceNumber? RetryPosition { get; init; }
+
+    /// <summary>Gets the stored position that refused this event, if any.</summary>
+    internal EventSequenceNumber? RefusedBy { get; init; }
+
+    /// <summary>
+    /// Gets whether parking should treat this retry as replayed without changing the event used by the projection.
+    /// </summary>
+    internal bool IsReplayRetry { get; init; }
+
+    /// <summary>
+    /// Gets the dispatch that gives the event to the subscriptions of a projection.
+    /// </summary>
+    internal ProjectionDispatch Dispatch { get; } = new();
 
     /// <summary>
     /// Gets whether the event's original changeset contains writes beyond its keyed parent work.
@@ -257,6 +279,15 @@ public record ProjectionEventContext(
     /// <param name="futureId">The identity of the persisted future.</param>
     public void AddPendingFutureSave(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, ProjectionFutureId futureId) =>
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
+
+    /// <summary>
+    /// Marks the root key as unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal void MarkEveryEventKeyHasNoValue()
+    {
+        _isKeyUnresolvable = true;
+        _hasNoEveryEventKeyValue = true;
+    }
 
     /// <summary>
     /// Marks that the sink reported the write as superseded by the stored watermark.

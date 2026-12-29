@@ -62,6 +62,7 @@ public class a_manager_reading_durable_records : Specification
     {
         _silo = new TestKitSilo();
         var storage = Substitute.For<IStorage>();
+        storage.GetEventStores().Returns(["Target", "Source", "FormerSource", "Other"]);
         _definitions = _silo.AddObserverDefinitions(storage);
         _history = new CommittedSubscriptionEvents(storage.GetEventStore("Target"), "Target");
         _silo.AddService(_history.Serializer);

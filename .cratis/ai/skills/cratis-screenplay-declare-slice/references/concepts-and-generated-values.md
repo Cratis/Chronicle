@@ -4,6 +4,7 @@
 ## Contents
 
 - Concepts
+- Time of day
 - Mapping one concept to another
 - Enum concepts
 - Composite types
@@ -16,7 +17,7 @@ Names in the examples are illustrative.
 
 ## Concepts
 
-A concept is a named value over one primitive: `Uuid`, `String`, `Int`, `Decimal`, `Bool`, `Date` or `DateTime`. Declare one for every identity and every value with a business meaning, at the application root, and use it instead of the primitive so that two identities can never be confused.
+A concept is a named value over one primitive: `Uuid`, `String`, `Int`, `Decimal`, `Bool`, `Date`, `DateTime` or `Time`. Declare one for every identity and every value with a business meaning, at the application root, and use it instead of the primitive so that two identities can never be confused.
 
 ```play
 concept PermitId    : Uuid
@@ -26,6 +27,22 @@ concept PlateNumber : String
 ```
 
 A concept body accepts `description`, `file`, a `generate` line, a `validate` block, compliance settings and `<marker> reason "<text>"`.
+
+## Time of day
+
+Use `Time` for opening hours, cut-offs and similar values, not `String`: it is validated and ordered. It has no date and no zone. Using it selects ESM v86, which the standalone tool accepts from 7.46; an older one answers `PLAY0008`.
+
+```play
+concept OpeningTime : Time
+```
+
+- **Literal:** quoted `HH:mm`, `HH:mm:ss` or `HH:mm:ss.f` with one to seven fraction digits, `"00:00"` to `"23:59:59.9999999"`. `24:00`, an offset, `Z` and a leap second are refused; nothing is rounded.
+- **Order:** within one day, no wrap at midnight, so `23:00` is greater than `01:00`. An opening period that crosses midnight needs its own rule.
+- **Admitted comparisons:** with a literal in `require`, `produces when`, command and property `validate` rules, fixed query filters and query tones. `require` and `produces when` also compare two required scalar `Time` command properties.
+- **Refused:** `today`, `now`, `date of`, a `DateTime` operand or a comparison rule on a concept over `Time` (`PLAY0268`); a clock mapping onto a `Time` property (`PLAY1181`); an interval endpoint (`PLAY1211`); an event subject (`PLAY0591`). It also cannot be an event source or stream ID, a caller-sourced query key or part of a projection text template. There is no time arithmetic and no way to combine a `Date` with a `Time`; use `DateTime` for an instant.
+- **Name:** a concept, type or enum that the application declares as `Time` keeps the name everywhere, and the primitive is then unavailable (`concept Shift : Time` is `PLAY0008`). A contract import named `Time` stays an unresolved import.
+
+A target must admit ESM v86. Stage and the `cratis` CLI bundle their own compiler, which can predate `Time`, so check with the installed tools before using it in a model you render or run. Until they accept it, keep the value a `String` concept and record that as a target gap.
 
 ## Mapping one concept to another
 

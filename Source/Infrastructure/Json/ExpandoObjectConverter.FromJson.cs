@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
@@ -24,6 +25,13 @@ public partial class ExpandoObjectConverter
         if (schemaProperty.IsDictionary)
         {
             return ToDictionary(childObject);
+        }
+
+        // A released protected geospatial value uses an empty object, not valid GeoJSON.
+        // Keep the marker intact until the content crosses a client boundary.
+        if (childObject.Count == 0 && schemaProperty.DescribesGeospatialValue() && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+        {
+            return new ExpandoObject();
         }
 
         // A JSON object carrying a known format identifies a complex CLR type (e.g. a geospatial
@@ -58,19 +66,32 @@ public partial class ExpandoObjectConverter
 
     object? ConvertFormattedValueFromJson(JsonNode jsonNode, JsonSchema schemaProperty)
     {
+        Type? targetType = null;
         try
         {
-            var targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
-            return SchemaScalarConverter.FromFormattedJsonValue(jsonNode.AsValue(), targetType);
+            var format = ConverterSchemas.FormatOf(schemaProperty);
+            var value = jsonNode.AsValue();
+
+            // A protected object is stored as a string. The scalar converter has no reader for
+            // complex formats and would return null instead of preserving the ciphertext.
+            if (typeFormats.IsComplexFormat(format) && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+            {
+                return value.TryGetValue<string>(out var ciphertext) ? ciphertext : null;
+            }
+
+            targetType = typeFormats.GetTypeForFormat(format);
+            return SchemaScalarConverter.FromFormattedJsonValue(value, targetType);
         }
         catch (Exception ex) when (
             ConverterSchemas.HasProtectedValueMetadata(schemaProperty) &&
             jsonNode.AsValue().TryGetValue<string>(out _) &&
             ex is FormatException or InvalidCastException or InvalidOperationException or OverflowException)
         {
+            // A released date or time is held as text, which its reader does not accept.
             // An encrypted value (or the empty marker returned after crypto-shredding) deliberately cannot
             // be parsed as the plaintext formatted type. Keep it opaque for the compliance manager.
-            return jsonNode.GetValue<string>();
+            var text = jsonNode.GetValue<string>();
+            return targetType is null ? text : SchemaScalarConverter.FromReleasedDateText(text, targetType) ?? text;
         }
     }
 

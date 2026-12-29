@@ -29,7 +29,7 @@ Never hold a scoped service in a singleton: it would pin one tenant's namespace.
 | Member | Purpose | Skill that teaches it |
 | --- | --- | --- |
 | `EventLog`, `GetEventSequence(id)`, `EventSources`, `UnitOfWorkManager`, `Occurrences`, `Seeding` | Append and read events, transactions, effect receipts, seed data | `cratis-chronicle-record-event` |
-| `GetDecisionReads()` | Reads that guard a decision | `cratis-chronicle-guard-decision` |
+| `GetDecisionReads()` | Reads that guard a decision | `cratis-chronicle-protect-decision` |
 | `Constraints` | Server-enforced append rules | `cratis-chronicle-constrain-append` |
 | `EventTypes` | Registered event types and generations | `cratis-chronicle-evolve-event` |
 | `Reactors`, `ReadModelReactors` | Side effects | `cratis-chronicle-react-to-fact` |
@@ -71,7 +71,7 @@ The client reconnects by itself. Do not write a reconnect loop; decide only what
 
 | Exception | Meaning | React |
 | --- | --- | --- |
-| `ConnectionTimedOut` | No kernel answered within `ConnectTimeout` after the client had been connected before | Fail the operation; retry later |
+| `ConnectionTimedOut` | No kernel answered within `ConnectTimeout`, which can also happen on the first connection when keep-alive is disabled | Fail the operation; retry later |
 | `ConnectionUnavailable` | A connect attempt failed moments ago, so this call fails immediately instead of waiting | Same; do not retry in a tight loop |
 | `IncompatibleServerException` | Client and kernel releases do not fit | Align releases; never retry |
 | `CallDeadlineExceeded` (`Cratis.Chronicle.Connections`) | A unary call passed its deadline (`DefaultCallDeadline`, 60 s); the kernel may have committed a write | Read state before retrying; retry only keyed or idempotent writes |
@@ -79,7 +79,7 @@ The client reconnects by itself. Do not write a reconnect loop; decide only what
 | `ClientCredentialsRequireTls`, `InsecureTokenEndpoint`, `TokenEndpointDiscoveryFailed` | Client credentials need TLS; a token endpoint or authority must be an absolute `https` URL; the authority exposed no token endpoint | Fix configuration; never fall back to plaintext |
 | `CertificateDoesNotExist`, `InvalidCertificateOrPassword`, `CertificateAuthorityDoesNotExist`, `InvalidCertificateAuthority` | A configured certificate file is missing or unreadable | Fix the deployment secret |
 
-On first start the client waits for a kernel that is not up yet instead of failing, so a host can boot before its kernel; readiness belongs to the health check. All these exceptions are in `Cratis.Chronicle.Connections`.
+With keep-alive enabled, background connection recovery lets the host boot before its kernel; readiness belongs to the health check. Without keep-alive, including the short-lived preset, handle an initial connection timeout. All these exceptions are in `Cratis.Chronicle.Connections`.
 
 ## Artifact discovery and registration failures
 

@@ -107,11 +107,13 @@ public partial class Observer
     /// </remarks>
     async Task<bool> CheckStrandedCatchupPreparation()
     {
+        var preparation = _catchUpPreparations;
+        var ownershipEpoch = _catchUpOwnershipEpoch;
         if (IsQuarantined ||
             OwesRouting ||
             !_isPreparingCatchup ||
             await HasRunningCatchupJob() ||
-            IsQuarantined)
+            !IsStillStranded(preparation, ownershipEpoch))
         {
             return false;
         }
@@ -122,19 +124,22 @@ public partial class Observer
             // regardless, so it settles into Disconnected (or wherever routing decides) instead of being left
             // stuck in whatever state it happened to be in when the flag came down.
             logger.WatchdogRescuingStrandedCatchupPreparation(_observerId, _observerKey.EventStore, _observerKey.Namespace);
+            await AbandonCatchUpSkipRound(_catchUpSkipRound);
             _isPreparingCatchup = false;
             NotePreparationEnded();
             await TransitionTo<Routing>();
             return true;
         }
 
+        // A late refusal of the stranded job can start a replacement while the configuration is awaited (#7007).
         var config = await configurationProvider.GetFor(_observerKey);
-        if (IsQuarantined)
+        if (!IsStillStranded(preparation, ownershipEpoch))
         {
             return false;
         }
 
         logger.WatchdogRescuingStrandedCatchupPreparation(_observerId, _observerKey.EventStore, _observerKey.Namespace);
+        await AbandonCatchUpSkipRound(_catchUpSkipRound);
         _isPreparingCatchup = false;
         NotePreparationEnded();
         _catchupRecoveryAttempts++;
@@ -148,6 +153,19 @@ public partial class Observer
         await TransitionTo<Routing>();
         return true;
     }
+
+    /// <summary>
+    /// Gets whether a preparation found stranded is still the current one and nothing has started to drive catch-up since.
+    /// </summary>
+    /// <param name="preparation">The value of <see cref="_catchUpPreparations"/> when the check began.</param>
+    /// <param name="ownershipEpoch">The value of <see cref="_catchUpOwnershipEpoch"/> when the check began.</param>
+    /// <returns>True if it can be rescued, false otherwise.</returns>
+    bool IsStillStranded(int preparation, int ownershipEpoch) =>
+        !IsQuarantined &&
+        _isPreparingCatchup &&
+        preparation == _catchUpPreparations &&
+        ownershipEpoch == _catchUpOwnershipEpoch &&
+        !HasCatchupOwnershipInFlight();
 
     /// <summary>
     /// Brings a quarantined observer back to life when an operator clears the quarantine. The strand counter

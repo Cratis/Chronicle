@@ -129,6 +129,7 @@ public partial class Observer
             // A refused start leaves no job to deliver the batch, so it is delivered live instead.
             var error = startResult?.TryGetError(out var startError) is true ? startError : default;
             LogLiveBatchHandOverRefused(logger, partition, error);
+            ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
             ReleaseCatchUpHold(partition);
             if (await DrainCatchUpPartitionReplay(partition, sequenceNumber)) return true;
             await WriteStateAsync();

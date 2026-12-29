@@ -391,7 +391,7 @@ How the .NET client runs [read model reactors](../read-models/reacting-to-change
 
 ### ArtifactIdentityDrift
 
-Controls the .NET client's check for likely artifact renames or moves before each foreground registration run. Background retries retain its findings without repeating snapshots or drift logs.
+Controls the .NET client's check for declared observer renames and likely artifact renames or moves before each foreground registration run. Background retries retain its findings without repeating snapshots or drift logs.
 
 | | |
 |---|---|
@@ -399,7 +399,7 @@ Controls the .NET client's check for likely artifact renames or moves before eac
 | Default | `Warn` |
 | Values | `Warn`, `Fail`, `Ignore` |
 
-`Warn` logs findings and continues registering. `Fail` throws `ArtifactIdentityDriftDetected` before any artifacts are registered when Warning-level reactor or event type findings exist, without retrying. Information-level reducer and projection findings never fail registration. `Ignore` skips the check and its kernel calls. Snapshot failures never prevent registration, even with `Fail`; a failed subscription confirmation omits that reactor or reducer candidate. Projections skip confirmation because the kernel keeps them subscribed until registration retires them.
+`Warn` logs findings and continues registering. `Fail` throws `ArtifactIdentityDriftDetected` before any artifacts are registered when Warning-level reactor or event type findings exist, without retrying. This includes a reactor that declares its former id with `FormerlyKnownAs` while the former observer is still subscribed. Information-level reducer and projection findings never fail registration. `Ignore` skips the check and its kernel calls. The check has a five-second deadline. If the stored observers cannot be read, the check is skipped with a warning and never prevents registration, even with `Fail`. If only the stored event types cannot be read, the observer findings still apply. A failed subscription confirmation omits a heuristic reactor or reducer candidate but keeps a declared finding with unknown subscription. Projections skip confirmation because the kernel keeps them subscribed until registration retires them.
 
 In `appsettings.json`:
 
@@ -407,7 +407,7 @@ In `appsettings.json`:
 { "Cratis": { "Chronicle": { "ArtifactIdentityDrift": "Fail" } } }
 ```
 
-Use `Fail` in CI or staging to investigate likely identity changes before deploying. This is a heuristic: rolling deployments can hide reactor or reducer renames, and unrelated same-named observers or same-shaped events can match. Projections are more prone to false positives because subscribed candidates are included; their findings remain informational. Event types cannot be removed to acknowledge a finding; preserve the old id or switch to `Warn` after reviewing an intentional new identity. See [Discovery report and identity drift](../clients/dotnet/discovery-report.md) for findings, log levels, and limitations.
+Use `Fail` in CI or staging to investigate likely identity changes before deploying. Without a former-id declaration, observer matching is heuristic: rolling deployments can hide reactor or reducer renames, and unrelated same-named observers or same-shaped events can match. The check never moves an observer position. Projections are more prone to false positives because subscribed candidates are included; their findings remain informational. Event types cannot be removed to acknowledge a finding; preserve the old id or switch to `Warn` after reviewing an intentional new identity. See [Discovery report and identity drift](../clients/dotnet/discovery-report.md) for findings, log levels, and limitations.
 
 ### Telemetry
 
@@ -523,8 +523,8 @@ Kernel settings for [bulk event imports](../events/importing.mdx) under `Cratis:
 
 | Property | Type | Default | Behavior |
 |---|---|---|---|
-| `StagingRetention` | `TimeSpan` | `24:00:00` | An open import without activity for longer than this is abandoned and its staging discarded |
-| `RetentionSweepInterval` | `TimeSpan` | `00:15:00` | How often each silo looks for imports that outlived their retention |
+| `StagingRetention` | `TimeSpan` | `24:00:00` | How long an open import may go without activity before it is abandoned and its staging discarded, how long a commit may go without progress before it fails, and how long an import that ended without starting its commit is kept |
+| `RetentionSweepInterval` | `TimeSpan` | `00:15:00` | How often each silo looks for imports that outlived their retention. The first look is one interval after the silo starts. Zero or a negative value means the default, a shorter interval than 1 millisecond is raised to 1 millisecond and a longer one than 49 days is lowered to 49 days |
 | `CommitChunkSize` | `int` | `1000` | How many staged events the commit appends in one call to the event sequence |
 | `MaxChunkEvents` | `int` | `1000` | The most events one staged chunk may carry |
 | `MaxChunkBytes` | `int` | `4194304` | The most bytes of event content one staged chunk may carry |
@@ -810,5 +810,5 @@ capture destinations. It accepts `Validation`, `AllowInsecureHttp`, `AllowedHost
 `EventStoreAllowedHosts` with the same defaults and matching rules as `Webhooks`. It has no
 managed-identity options and never inherits webhook approvals. Environment variables use
 `Cratis__Chronicle__ExternalServices__` followed by the key. See
-[HTTP capture destination policy](../external-services/index.md#http-capture-destination-policy)
+[HTTP capture destination policy](../external-services/index.mdx#http-capture-destination-policy)
 for modes, private-network approvals, metadata protection, and migration guidance.

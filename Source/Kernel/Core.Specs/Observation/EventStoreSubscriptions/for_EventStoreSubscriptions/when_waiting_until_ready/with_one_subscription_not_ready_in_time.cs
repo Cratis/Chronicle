@@ -13,7 +13,7 @@ public class with_one_subscription_not_ready_in_time : given.a_service_that_can_
 
     async Task Establish()
     {
-        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 1 } }), serializer: _committed.Serializer);
+        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 1 } }), serializer: _committed.Serializer, eventTypes: _eventTypes);
         var ready = new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("ready", Source, []);
         _committed.Commit(ready);
         await Publish(ready);

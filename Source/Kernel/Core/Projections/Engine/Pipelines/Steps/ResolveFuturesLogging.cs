@@ -53,6 +53,12 @@ internal static partial class ResolveFuturesLogging
     [LoggerMessage(LogLevel.Information, "Removed future {FutureId} because its event was redacted or a routing value was erased")]
     internal static partial void RemovedGoneFuture(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId);
 
+    [LoggerMessage(LogLevel.Warning, "Could not report future {FutureId} at sequence number {SequenceNumber} for projection {ProjectionId} for parking ({FailureType}). It stays pending and is reported again later")]
+    internal static partial void FailedReportingFuture(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId, EventSequenceNumber sequenceNumber, ProjectionId projectionId, string failureType);
+
+    [LoggerMessage(LogLevel.Warning, "Could not check whether futures were made pending again for projection {ProjectionId} ({FailureType}). A later event tries again")]
+    internal static partial void FailedCheckingForReadmittedFutures(this ILogger<ResolveFutures> logger, ProjectionId projectionId, string failureType);
+
     [LoggerMessage(LogLevel.Debug, "Found child projection at path {ProjectionPath} for future {FutureId}")]
     internal static partial void FoundChildProjection(this ILogger<ResolveFutures> logger, string projectionPath, ProjectionFutureId futureId);
 }

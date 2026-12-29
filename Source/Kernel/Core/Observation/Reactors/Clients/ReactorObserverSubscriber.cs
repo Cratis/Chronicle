@@ -39,6 +39,11 @@ public class ReactorObserverSubscriber(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     ObserverKey _key = ObserverKey.NotSet;
 
+    /// <summary>
+    /// Gets the limit on warnings about impossible observations.
+    /// </summary>
+    internal SuspectedSkipWarningLimiter ImpossibleObservationWarnings { get; init; } = ImpossibleObservations.SharedWarningLimiter;
+
     /// <inheritdoc/>
     public Task Drain() => Task.CompletedTask;
 
@@ -59,6 +64,17 @@ public class ReactorObserverSubscriber(
 
     static ObserverPageResult Settled(IReadOnlyList<ObserverPartitionBatch> batches, ObserverSubscriberResult result) =>
         new(batches.ToDictionary(_ => _.Partition, _ => result));
+
+    /// <summary>
+    /// Corrects a failed call against the events it sent, as only the caller of a split delivery sees more events than these.
+    /// </summary>
+    /// <param name="result">The <see cref="ObserverSubscriberResult"/> the client reported.</param>
+    /// <param name="events">The events sent in the call.</param>
+    /// <returns>The result, with the last handled event corrected when the call failed.</returns>
+    static ObserverSubscriberResult KeepingTheFailedEvent(ObserverSubscriberResult result, IEnumerable<AppendedEvent> events) =>
+        result.State == ObserverSubscriberState.Failed
+            ? result with { LastSuccessfulObservation = FailedDelivery.LastHandled(result.LastSuccessfulObservation, [.. events]) }
+            : result;
 
     /// <summary>
     /// Gets the bounds of the pages the connection receives: the bounds the client declared, capped by the kernel's maximums.
@@ -106,7 +122,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNext(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, partition, events, tcs, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var result = await deliveryWait.For(tcs.Task, result => result, context);
-            return result.ResumingDeferralWithin(events);
+            return KeepingTheFailedEvent(RefuseImpossibleObservation(partition, result, events), events).ResumingDeferralWithin(events);
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -152,7 +168,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNextPage(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, batches, completions, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var results = await deliveryWait.For(Task.WhenAll(completions.Select(async _ => (_.Key, Result: await _.Value.Task))), answers => answers.Length > 0 ? answers[0].Result : ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable), context);
-            return new(batches.ToDictionary(_ => _.Partition, _ => results.First(r => r.Key.Equals(_.Partition)).Result.ResumingDeferralWithin(_.Events)));
+            return new(batches.ToDictionary(_ => _.Partition, _ => KeepingTheFailedEvent(RefuseImpossibleObservation(_.Partition, results.First(r => r.Key.Equals(_.Partition)).Result, _.Events), _.Events).ResumingDeferralWithin(_.Events)));
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -170,5 +186,19 @@ public class ReactorObserverSubscriber(
                 completion.TrySetCanceled();
             }
         }
+    }
+
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    {
+        var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!result.HasImpossibleObservation(first, last)) return result;
+
+        if (ImpossibleObservationWarnings.TryAdmit(out var suppressed))
+        {
+            logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
+        }
+
+        return result.WithNothingHandled();
     }
 }

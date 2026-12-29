@@ -20,7 +20,7 @@ The first argument is the scope (a `PatternGroupingKey`, convertible from a stri
 | --- | --- |
 | `GetPatternsAt(scope, moment, alsoConstraining)` | What usually happens at this point in the week. `moment` defaults to now at the process's local offset; the day and time bucket are derived from it. `alsoConstraining` adds facets to the question |
 | `GetUsualActions(scope, context)` | What usually happens in a context that is not a moment; at most one answer per action |
-| `GetPatterns(scope, context)` | Which established patterns cover a known action: put `FacetName.CommandType` in the context. Most specific first, then most confident |
+| `GetPatterns(scope, context)` | Which established patterns cover a known action: put the labeled action, such as `"Command: DispatchParcel"`, in `FacetName.CommandType`. Most specific first, then most confident |
 | `GetPatternsForScope(scope)` | Every stored pattern for the scope, including those below the confidence threshold; for browsing |
 | `GetScopes()` | Scopes that hold patterns; not an identity directory |
 
@@ -32,7 +32,7 @@ The first three also accept `minimumConfidence: new PatternConfidence(0.8)` (def
 - **Time bucket:** prefer `GetPatternsAt` over computing buckets yourself. When you need one, `moment.ToTimeBucket()` on a `DateTimeOffset` applies the kernel's rule (`EarlyMorning`, `Morning`, `Midday`, `Afternoon`, `Evening`, `Night`).
 - **Result:** `BehaviorPattern` has `GroupingKey`, `Facets`, `Confidence` (0 to 1), `Support` (0 to 1), `Occurrences` (a mining count, not an audit total), `Weight` (decays when the behavior goes unseen), `FirstSeen` and `LastSeen`. `pattern.Facets.Constrains(name)` tells whether the pattern fixes that facet.
 - **Checking normality:** a result that only fixes the day or time does not establish that the action is normal; require `pattern.Facets.Constrains(FacetName.CommandType)`.
-- **Naming the action:** the action is the last named command in the causation chain, otherwise the event type. Arc commands record it. When appending directly, wrap the work:
+- **Naming the action:** the last causation link other than root or unknown determines the action. The label can be `Command: <name>`, `Reactor: <id>`, `Request: <template>` or the link type; when there is no such link, the event type is the fallback. Arc records the short command name. When appending directly, wrap the work:
 
 ```csharp
 using (client.CausationManager.BeginScope(

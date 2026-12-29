@@ -32,7 +32,8 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
     Task _renewal = Task.CompletedTask;
     long _lastSuccessStart;
     long _heldSince;
-    bool _acquired;
+    volatile bool _mayBeHeld;
+    volatile bool _siloBecameActive;
     volatile bool _stopped;
     volatile bool _held;
     volatile bool _waiting;
@@ -91,8 +92,23 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
     public SingleWriterLeaseOwner Owner { get; } = SingleWriterLeaseOwner.New();
 
     /// <inheritdoc/>
-    public void Participate(ISiloLifecycle lifecycle) => lifecycle.Subscribe(
-        nameof(SingleWriterLeaseKeeper), ServiceLifecycleStage.RuntimeInitialize - 1, OnStart, OnStop);
+    public void Participate(ISiloLifecycle lifecycle)
+    {
+        lifecycle.Subscribe(nameof(SingleWriterLeaseKeeper), ServiceLifecycleStage.RuntimeInitialize - 1, OnStart, OnStop);
+        lifecycle.Subscribe(nameof(SingleWriterLeaseKeeper), ServiceLifecycleStage.BecomeActive, OnBecomeActive);
+    }
+
+    /// <summary>
+    /// Releases the lease after the host failed to start, or was stopped while starting.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Orleans refuses to stop a silo that never became active, so its lifecycle does not release the lease then. Call this
+    /// before the host is disposed, because the lease storage needs its services. It does nothing once the silo has become
+    /// active: grains may be writing, and disposing the silo stops them before it releases the lease. A release that fails
+    /// is logged, not thrown, and gives up after a few seconds.
+    /// </remarks>
+    public Task ReleaseAfterFailedStart() => _siloBecameActive ? Task.CompletedTask : OnStop(CancellationToken.None);
 
     /// <inheritdoc/>
     public void Dispose()
@@ -103,6 +119,12 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
         _stopDeadline.Dispose();
         _watchdog.Dispose();
         _renewalStop.Dispose();
+    }
+
+    Task OnBecomeActive(CancellationToken cancellationToken)
+    {
+        _siloBecameActive = true;
+        return Task.CompletedTask;
     }
 
     async Task OnStart(CancellationToken cancellationToken)
@@ -135,14 +157,17 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
             {
                 // A zero timeout still makes one immediate attempt.
                 var token = _options.AcquireTimeout == TimeSpan.Zero ? cancellationToken : linked.Token;
+
+                // Until storage answers, an attempt that fails or is cancelled may still have taken the lease.
+                _mayBeHeld = true;
                 var attempt = await _storage.TryAcquire(_claim, token).WaitAsync(token);
+                _mayBeHeld = attempt.Acquired;
                 token.ThrowIfCancellationRequested();
                 holder = attempt.Holder;
                 if (attempt.Acquired)
                 {
                     lock (_gate)
                     {
-                        _acquired = true;
                         Volatile.Write(ref _heldSince, _time.GetTimestamp());
                         _held = true;
                         RecordSuccess(attemptStarted);
@@ -281,7 +306,7 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
         {
             await _renewalStop.CancelAsync().WaitAsync(releaseTimeout.Token);
             await _renewal.WaitAsync(releaseTimeout.Token);
-            if (_acquired)
+            if (_mayBeHeld)
             {
                 await _storage.Release(Owner, releaseTimeout.Token).WaitAsync(releaseTimeout.Token);
                 _logger.Released();
@@ -293,7 +318,8 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
         }
         finally
         {
-            // This lifecycle stage stops after grains and runtime services, so no writer remains.
+            // No writer remains: this lifecycle stage stops after grains and runtime services, and a failed start
+            // releases here only when the silo never became active.
             lock (_gate)
             {
                 _stopped = true;

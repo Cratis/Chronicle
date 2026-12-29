@@ -106,6 +106,11 @@ public record ConstraintValidationContext
     public IReadOnlyCollection<string> PersonalProperties { get; init; } = [];
 
     /// <summary>
+    /// Gets or sets the paths whose protected values were blanked when the content was released.
+    /// </summary>
+    internal IReadOnlyList<string> BlankedPaths { get; set; } = [];
+
+    /// <summary>
     /// Perform validation on a <see cref="EventToValidateForConstraints"/>.
     /// </summary>
     /// <returns><see cref="ConstraintValidationResult"/> holding the result of validation.</returns>
@@ -161,6 +166,13 @@ public record ConstraintValidationContext
 
         return await Task.WhenAll(attempts);
     }
+
+    /// <summary>
+    /// Determines whether a property overlaps a value that was blanked when the content was released.
+    /// </summary>
+    /// <param name="property">The property path.</param>
+    /// <returns>True when the property was blanked, contains a blanked value or is inside one.</returns>
+    internal bool WasBlanked(string property) => BlankedPaths.Any(path => V2.ErasedComponentPaths.Overlaps(property, path));
 
     static async Task<ConstraintIndexUpdateResult> Attempt(IUpdateConstraintIndex updater, EventSequenceNumber eventSequenceNumber, TimeSpan attemptTimeout, CancellationToken cancellationToken)
     {

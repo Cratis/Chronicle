@@ -41,7 +41,8 @@ public static class ExternalServiceDefinitionConverters
             Type = endpoint.Type,
             Http = endpoint.Http?.ToMongoDB(),
             Database = endpoint.Database?.ToMongoDB(),
-            Schema = endpoint.Schema?.ToMongoDB()
+            Schema = endpoint.Schema?.ToMongoDB(),
+            Writes = endpoint.Writes?.ToMongoDB()
         };
 
     static Concepts.ExternalServices.ExternalServiceEndpoint ToKernel(this ExternalServiceEndpoint endpoint) =>
@@ -49,7 +50,33 @@ public static class ExternalServiceDefinitionConverters
             endpoint.Type,
             endpoint.Http?.ToKernel(),
             endpoint.Database?.ToKernel(),
-            endpoint.Schema?.ToKernel());
+            endpoint.Schema?.ToKernel(),
+            endpoint.Writes?.ToKernel());
+
+    static ExternalServiceWrites ToMongoDB(this Concepts.ExternalServices.ExternalServiceWrites writes) =>
+        new()
+        {
+            AllowWrites = writes.AllowWrites,
+            Operations = writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToMongoDB())
+        };
+
+    static Concepts.ExternalServices.ExternalServiceWrites ToKernel(this ExternalServiceWrites writes) =>
+        new(writes.AllowWrites, writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToKernel()));
+
+    static ExternalServiceOperation ToMongoDB(this Concepts.ExternalServices.ExternalServiceOperation operation) =>
+        new()
+        {
+            Role = operation.Role,
+            Method = operation.Method,
+            Route = operation.Route,
+            Headers = operation.OperationHeaders.ToDictionary(_ => _.Key, _ => _.Value),
+            Body = operation.Body,
+            KeyField = operation.KeyField,
+            BodyField = operation.BodyField
+        };
+
+    static Concepts.ExternalServices.ExternalServiceOperation ToKernel(this ExternalServiceOperation operation) =>
+        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField);
 
     static GrpcSchema ToMongoDB(this Concepts.ExternalServices.GrpcSchema schema) =>
         new()

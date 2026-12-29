@@ -24,6 +24,7 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         await ReleaseReplayAtRetainedCursor();
@@ -34,6 +35,9 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCancellationReport)) return;
+
+        // No job owns a waiting request. A blocker's cancellation can arrive after reactivation has forgotten it.
+        if (HasRequestedReplayWaiting) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
@@ -53,6 +57,7 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayPreparationFailureReport)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition) return;
         if (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying) return;
 
@@ -81,6 +86,28 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
+        if (ContinuedReplayOf(partition) is { } continued)
+        {
+            // The held-back position is behind the events this replay still has to read, so a new job reads them.
+            await HoldContinuedReplay(continued, continued.ResumePosition);
+            return;
+        }
+
+        await ReleasePartitionReplay(partition, heldBackFrom, ownershipEpoch);
+    }
+
+    async Task ReleasePartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch)
+    {
+        // A queued replay reads the partition's counts again, so they have to be back before it starts.
+        // Another release or a newer replay may have settled the partition while they were stored.
+        if (await RestoreCountsRemovedForReplay(partition))
+        {
+            if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+            if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
+        }
+
+        ForgetPartitionReplayRetryStarts(partition);
+
         // Keep ownership until the catch-up decision, but claim no replay coverage or successful delivery.
         Skips.JobStarted(partition);
         var ownership = Skips.OwnershipTicket(partition);
@@ -95,7 +122,9 @@ public partial class Observer
 
             if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
 
+            var continuedJob = ContinuedReplayOf(partition)?.Job;
             State.ReplayingPartitions.Remove(partition);
+            HandOverReplayToCatchUp(partition, continuedJob, heldBackFrom);
             RecordedHandlingState();
             await WriteStateAsync();
             if (heldBackFrom.IsActualValue && !IsQuarantined)
@@ -113,12 +142,19 @@ public partial class Observer
 
     async Task ReleaseReplayAtRetainedCursor()
     {
+        ResetWaitingReplayStartBackoff();
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        _countsRemovedForReplay.Clear();
+        ForgetFullReplayRetryStarts();
+        _retryStartsCoveredByReplay.Clear();
+        _ownerlessCatchUps.Clear();
         State = State with
         {
             IsReplaying = false,
-            ReplayingPartitions = new HashSet<Key>(),
+
+            // The retained cursor is already behind what a continued replay still has to read.
+            ReplayingPartitions = State.ReplayingPartitions.Where(_ => ContinuedReplayOf(_) is not null).ToHashSet(),
 
             // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
             // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
@@ -136,16 +172,26 @@ public partial class Observer
     async Task SettleRefusedReplayStart(GenerationInitializationReplayNotSupported refusal)
     {
         await ReleaseRefusedReplay();
-        logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        if (HasRequestedReplayWaiting)
+        {
+            logger.WaitingReplayStartRefused(refusal.InnerException, refusal.Message);
+        }
+        else
+        {
+            logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        }
     }
 
-    async Task QuarantineRefusedPartitionWithoutPosition(Key partition)
+    Task QuarantineRefusedPartitionWithoutPosition(Key partition) =>
+        QuarantinePartitionWithoutPosition(partition, "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.");
+
+    async Task QuarantinePartitionWithoutPosition(Key partition, string reason)
     {
-        const string reason = "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.";
         await _alertMutationLock.WaitAsync();
         try
         {
             var alreadyFailed = Failures.TryGet(partition, out var existing);
+            if (alreadyFailed) WarnAboutLegacyRetryStart(existing!);
             var position = alreadyFailed ? existing!.LastAttempt.SequenceNumber : EventSequenceNumber.Unavailable;
             var failure = failures.State.RegisterAttempt(partition, position, [reason], string.Empty);
             if (alreadyFailed)
@@ -164,8 +210,17 @@ public partial class Observer
             }
 
             ChangeAlertState();
-            await WriteStateAsync();
-            await WriteFailedPartitions();
+            if (_lostCatchUpsNotStored.Contains(partition))
+            {
+                // The partition claim remains authoritative until the quarantine is durable.
+                await PersistLostCatchUpFailure(partition);
+                await WriteStateAsync();
+            }
+            else
+            {
+                await WriteStateAsync();
+                await WriteFailedPartitions();
+            }
         }
         finally
         {

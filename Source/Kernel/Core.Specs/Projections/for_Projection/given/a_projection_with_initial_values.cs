@@ -128,7 +128,7 @@ public class a_projection_with_initial_values : Specification
             []);
     }
 
-    static ProjectionDefinition CreateProjectionDefinition() => new(
+    protected virtual ProjectionDefinition CreateProjectionDefinition() => new(
             ProjectionOwner.Client,
             EventSequenceId.Log,
             "projection",

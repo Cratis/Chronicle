@@ -15,7 +15,7 @@ public class a_performing_job_step_with_observer_filters : a_performing_job_step
     protected bool _succeeded;
     protected HandleEventsForPartitionResult _result;
 
-    protected virtual ObserverFilters Filters => new(["audited"]);
+    protected virtual ObserverFilters? Filters => new(["audited"]);
 
     protected static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber, Tag[]? tags = null, EventSourceType? eventSourceType = null) =>
         AppendedEvent.EmptyWithEventSequenceNumber(sequenceNumber) with

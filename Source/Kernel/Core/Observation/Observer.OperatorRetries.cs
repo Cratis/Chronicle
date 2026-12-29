@@ -11,18 +11,32 @@ public partial class Observer
     static bool HasExhaustedAutomaticRetries(FailedPartition failure, int maximumAttempts) =>
         failure.IsQuarantined && failure.AttemptsInCurrentBudget >= maximumAttempts;
 
+    static bool IsExpectedFailure(FailedPartition failure, FailedPartitionId? failureId) => failureId is null || failure.Id == failureId;
+
     bool CanStartRecovery() => !IsRetired && !_removed && !IsQuarantined && KeyOwnsDefinition;
 
-    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartitionForOperator(Key partition)
+    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartitionForOperator(Key partition, FailedPartitionId? failureId, Action? onJobStarted = null)
     {
-        var releasedFailure = await ReleaseAutomaticRetryLimit(partition);
+        // Nothing says where a retry has to start, and one that reads nothing would clear the failure.
+        if (Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return (PartitionRecoveryOutcome.PartitionQuarantined, false);
+
+        // The partition can recover and fail anew while this waits. The new failure was not the one asked for.
+        var releasedFailure = await ReleaseAutomaticRetryLimit(partition, failureId);
         var jobStarted = false;
         try
         {
-            return await TryRecoverFailedPartition(partition, () => jobStarted = true);
+            return await TryRecoverFailedPartition(
+                partition,
+                () =>
+                {
+                    jobStarted = true;
+                    onJobStarted?.Invoke();
+                },
+                failureId);
         }
         finally
         {
+            if (!jobStarted) MarkHeldRecoveryAsRequestedByOperator(partition, failureId);
             if (releasedFailure is not null && !jobStarted)
             {
                 await RestoreExhaustionQuarantine(releasedFailure);
@@ -30,7 +44,7 @@ public partial class Observer
         }
     }
 
-    async Task<FailedPartition?> ReleaseAutomaticRetryLimit(Key partition)
+    async Task<FailedPartition?> ReleaseAutomaticRetryLimit(Key partition, FailedPartitionId? failureId)
     {
         // Webhook quarantine includes delivery policies other than the client's automatic attempt limit.
         if (!CanStartRecovery())
@@ -51,7 +65,7 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (!Failures.TryGet(partition, out var failure))
+            if (!Failures.TryGet(partition, out var failure) || !IsExpectedFailure(failure, failureId))
             {
                 return null;
             }

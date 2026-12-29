@@ -23,7 +23,7 @@ RuleFor(booking => booking.SeatCount)
 ```
 
 - `WithMessage` keeps the fallback prose; `WithArcMessage(messageId, messageArguments?, state?)` attaches the ID. Pass caller state to `WithArcMessage` instead of chaining `WithState`.
-- The ID is nonblank and trimmed; a blank or untrimmed ID is dropped and the client shows the fallback prose. Arguments are named strings, booleans, JavaScript-safe integers (at most 9007199254740991 in magnitude) and non-integer finite numbers, so write the message with the same names: `"{count, plural, one {# seat remains.} other {# seats remain.}}"`.
+- The ID is nonblank and trimmed; a blank or untrimmed ID is dropped and the client uses its normal validation fallback. Arguments are named strings, booleans, JavaScript-safe integers (at most 9007199254740991 in magnitude) and non-integer finite numbers, so write the message with the same names: `"{count, plural, one {# seat remains.} other {# seats remain.}}"`.
 - A command can return `ValidationResult.Error(...) with { MessageId = ..., MessageArguments = ... }` instead.
 - Arguments reach every caller and may be logged: pass only values safe to show, never input a user entered or diagnostic detail.
 - The ID is for display. Clients decide by `reason` and `reasonDetail`, never by the ID or the prose.

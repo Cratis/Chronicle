@@ -14,6 +14,9 @@ internal static partial class EventStoreSubscriptionsLogging
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was registered without event types from source event store '{SourceEventStore}'; it receives no events (or keeps the event types it was registered with before)")]
     internal static partial void SubscriptionWithoutEventTypes(this ILogger logger, string eventStore, string subscriptionId, string sourceEventStore);
 
+    [LoggerMessage(LogLevel.Error, "The change to event store subscription '{SubscriptionId}' targeting event store '{EventStore}' could not be appended ({Codes}): {Errors}")]
+    internal static partial void SubscriptionAppendRefused(this ILogger logger, string eventStore, string subscriptionId, string codes, string errors);
+
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was not ready within {TimeoutSeconds} seconds; it may still activate asynchronously")]
     internal static partial void SubscriptionNotReady(this ILogger logger, string eventStore, string subscriptionId, int timeoutSeconds);
 

@@ -15,6 +15,10 @@ on:
         description: "Chronicle Docker image to use for out-of-process tests"
         required: true
         type: string
+      chronicle-image-artifact:
+        description: "Name of the run artifact holding chronicle-image.tar.zst, the saved image. The shards that start the image load it into their local Docker daemon, which resolves a local image before the registry."
+        required: true
+        type: string
       all-providers:
         description: "Run every storage backend rather than just the labeled PR set"
         required: false
@@ -154,13 +158,16 @@ jobs:
           BUILD_OUTPUT_ARTIFACT: ${{ inputs.build-output-artifact }}
         run: tar -I zstd -xf "${BUILD_OUTPUT_ARTIFACT}-client.tar.zst"
 
-      - name: Login to GitHub Docker Registry
+      # The image travels as a run artifact, not through the registry: a pull request from a fork has a read-only
+      # token and could not push it, and these shards then need no registry login at all.
+      - name: Download Chronicle image
         if: matrix.needs-docker == true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: actions/download-artifact@v8
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: ${{ inputs.chronicle-image-artifact }}
+      - name: Load Chronicle image
+        if: matrix.needs-docker == true
+        run: zstd -d -c chronicle-image.tar.zst | docker load
 
       # The project restore and the pinned coverage tool restore are independent, so run them together;
       # either failing fails the step.
@@ -568,12 +575,14 @@ jobs:
           echo "Stamped build version ${stamped[0]}"
           echo "CRATIS_CHRONICLE_BUILD_VERSION=${stamped[0]}" >> "$GITHUB_ENV"
 
-      - name: Login to GitHub Docker Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      # The image travels as a run artifact, not through the registry (see the Client shards).
+      - name: Download Chronicle image
+        uses: actions/download-artifact@v8
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: ${{ inputs.chronicle-image-artifact }}
+
+      - name: Load Chronicle image
+        run: zstd -d -c chronicle-image.tar.zst | docker load
 
       - name: Restore SQL clustering project
         run: dotnet restore Integration/SqlClustering/SqlClustering.csproj
@@ -625,7 +634,6 @@ jobs:
           max_attempts: 5
           retry_wait_seconds: 15
           command: |
-            docker pull "$CHRONICLE_IMAGE"
             if [ "$PROVIDER" = "RollingUpgrade" ]; then
               docker pull "$CRATIS_CHRONICLE_PREVIOUS_IMAGE"
             fi
@@ -635,7 +643,6 @@ jobs:
               docker pull mcr.microsoft.com/mssql/server:2025-CU10-ubuntu-24.04
             fi
         env:
-          CHRONICLE_IMAGE: ${{ inputs.chronicle-image }}
           PROVIDER: ${{ matrix.provider }}
 
       # Three kernel containers from the image the Client shards use. No retries: an append that

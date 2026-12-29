@@ -26,7 +26,7 @@ public abstract class and_an_interrupted_replay_begins_again<THarness> : given.a
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(2), 11UL, SinkWriteMode.ExactlyOnce);
 
-        FailAfterRebuildSave();
+        FailAfterDeletingAppliedPosition();
         var error = await Catch.Exception(() => _sink.BeginReplay(_replay));
         ReferenceEquals(error, RebuildFailure).ShouldBeTrue();
         _newSink = _sqlHarness.CreateSink(CreateReadModelDefinition());

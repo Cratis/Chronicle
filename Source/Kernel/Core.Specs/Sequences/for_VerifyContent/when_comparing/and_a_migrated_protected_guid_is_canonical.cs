@@ -27,6 +27,6 @@ public class and_a_migrated_protected_guid_is_canonical : given.a_migrated_forma
         ContentComparison.Equals(value, converted).ShouldBeTrue();
         var released = GenerationContentConversion.ToReleasedValue(converted);
         released.ShouldNotBeNull();
-        released.GetValue<string>().ShouldEqual(converted.ToString());
+        released.GetValue<string>().ShouldEqual("abcdefab-1234-5678-9abc-def012345678");
     }
 }

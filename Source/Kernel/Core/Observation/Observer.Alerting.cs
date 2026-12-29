@@ -92,8 +92,10 @@ public partial class Observer
         _metrics?.Dispose();
         _coalescedWriteTimer?.Dispose();
         _shortCatchUpRetryTimer?.Dispose();
+        _ownerlessCatchUpTimer?.Dispose();
         _subscriptionRecoveryAfterLeaveTimer?.Dispose();
         _owedWakeTimer?.Dispose();
+        _ownerlessReplayTimer?.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -146,21 +148,23 @@ public partial class Observer
                     quarantineDesired &= _projectionDefinitionExists.Value;
                 }
 
-                var partitions = committedFailures.Partitions.Select(partition =>
-                {
-                    var attempts = partition.Attempts.ToArray();
-                    var latest = partition.LastAttempt;
-                    return new FailedPartitionSnapshot(
-                        partition.Id,
-                        partition.Partition.ToString(),
-                        attempts.FirstOrDefault()?.Occurred ?? latest.Occurred,
-                        latest.Occurred,
-                        attempts.Length,
-                        partition.AttemptsInCurrentBudget,
-                        partition.IsQuarantined,
-                        latest.Kind,
-                        latest.Messages.FirstOrDefault() ?? string.Empty);
-                }).ToArray();
+                var partitions = committedFailures.Partitions
+                    .Where(_ => _.Deferral?.Reason != PartitionDeferralReason.WaitingForClient || _.Attempts.Any())
+                    .Select(partition =>
+                    {
+                        var attempts = partition.Attempts.ToArray();
+                        var latest = partition.LastAttempt;
+                        return new FailedPartitionSnapshot(
+                            partition.Id,
+                            partition.Partition.ToString(),
+                            attempts.FirstOrDefault()?.Occurred ?? latest.Occurred,
+                            latest.Occurred,
+                            attempts.Length,
+                            partition.AttemptsInCurrentBudget,
+                            partition.IsQuarantined,
+                            latest.Kind,
+                            latest.Messages.FirstOrDefault() ?? string.Empty);
+                    }).ToArray();
                 snapshot = new(_observerKey, partitions, quarantineDesired, source.AlertDisposition, retryConfiguration.MaxRetryAttempts)
                 {
                     LifecycleId = source.AlertLifecycleId,
@@ -446,6 +450,7 @@ public partial class Observer
             if (!IsRetired)
             {
                 _alertDisposition = AlertDisposition.Retired;
+                ClearCatchUpSkips();
                 ChangeAlertState();
             }
 

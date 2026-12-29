@@ -1,14 +1,17 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Data;
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
+using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
@@ -31,7 +34,9 @@ public partial class Sink
     {
         NoWrite = 0,
         Written = 1,
-        Superseded = 2
+        Superseded = 2,
+        ClaimedWritten = 3,
+        AlreadyClaimed = 4
     }
 
     /// <summary>
@@ -73,6 +78,11 @@ public partial class Sink
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
+        if (write.Changeset.HasBeenRemoved() || nonJoinedChanges.Length > 0)
+        {
+            EnsureKeyCanBeUsed(write.Scope.DbContext, write.Id);
+        }
+
         var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
         {
             if (claim is not { } position)
@@ -83,7 +93,6 @@ public partial class Sink
             var directOutcome = DirectWriteOutcome.NoWrite;
             var applied = await ExactlyOnceApplication.ApplyOnce(
                 new RootJoinPositions(write.Scope.DbContext, position.Writer),
-                write.Scope.DbContext.TableName,
                 position.Partition,
                 position.Position,
                 async () =>
@@ -109,17 +118,17 @@ public partial class Sink
         return outcome == DirectWriteOutcome.Superseded ? SinkWriteResult.Superseded : _appliedWrite;
     }
 
-    async Task<DirectWriteOutcome> ApplyJoinsThenDirectChanges(CycleWrite write, Change[] nonJoinedChanges)
+    async Task<DirectWriteOutcome> ApplyJoinsThenDirectChanges(CycleWrite write, Change[] nonJoinedChanges, bool expectingInsert = false)
     {
         var scope = write.Scope;
         var order = OrderWrites(write.Changeset.Changes);
         await ApplyJoinsAndChildRemovals(scope, order.Leading, write.SequenceNumber, write.Key.ArrayIndexers);
-        var outcome = await TryApplyFirstDirectRun(write, nonJoinedChanges, order.FirstDirect);
+        var outcome = await TryApplyFirstDirectRun(write, nonJoinedChanges, order.FirstDirect, expectingInsert);
         await ApplyTrailingRuns(scope, write.Key, write.Id, write.SequenceNumber, order.Trailing, outcome == DirectWriteOutcome.Written);
         return outcome;
     }
 
-    async Task<DirectWriteOutcome> TryApplyFirstDirectRun(CycleWrite write, Change[] nonJoinedChanges, Change[] firstDirect)
+    async Task<DirectWriteOutcome> TryApplyFirstDirectRun(CycleWrite write, Change[] nonJoinedChanges, Change[] firstDirect, bool expectingInsert)
     {
         var scope = write.Scope;
         if (nonJoinedChanges.Length == 0 || !await ShouldWriteDirectChanges(scope, write.Id, write.Changeset, nonJoinedChanges))
@@ -128,6 +137,13 @@ public partial class Sink
         }
 
         var entry = await GetOrAttachEntity(scope, write.Id, write.Key);
+
+        // A claimed write never modifies its own row without first locking it through the append or inserting it itself.
+        if (expectingInsert && entry.State != EntityState.Added)
+        {
+            throw new ClaimRowAppeared();
+        }
+
         if (IsSkippedByWatermark(entry, write.Mode, write.SequenceNumber))
         {
             entry.State = EntityState.Detached;
@@ -150,8 +166,10 @@ public partial class Sink
     /// <param name="sequenceNumber">The sequence number applied.</param>
     /// <param name="hasDirectChanges">Whether the cycle has a direct change. When an earlier attempt of this call already committed, its direct change counts as written.</param>
     /// <param name="body">The writes. Returns the outcome of the direct change.</param>
+    /// <param name="repairClaims">Repairs a missing claim column; present only for claimed cycles.</param>
     /// <returns>The outcome of the direct change.</returns>
-    async Task<DirectWriteOutcome> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<DirectWriteOutcome>> body)
+    /// <exception cref="InvalidOperationException">Thrown when a claimed write cannot acquire its row, or its receipt has no known outcome.</exception>
+    async Task<DirectWriteOutcome> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<DirectWriteOutcome>> body, Func<Task>? repairClaims = null)
     {
         var context = scope.DbContext;
         await EnsureCycleReceiptTable(context);
@@ -164,6 +182,8 @@ public partial class Sink
         // A receipt only protects a retry after a lost commit acknowledgment, so a strategy that never retries needs none.
         var state = new CycleAttemptState(Guid.CreateVersion7(), SinkCycleReceipt.ToStored(sequenceNumber.Value), strategy.RetriesOnFailure);
         var insertRaceReruns = 0;
+        var claimedReruns = 0;
+        var claimsRepaired = false;
         var repaired = false;
         var tableRepaired = false;
         try
@@ -172,21 +192,47 @@ public partial class Sink
             {
                 try
                 {
-                    await strategy.ExecuteInTransactionAsync(
-                        () => RunCycleAttempt(context, state, body),
+                    Task Operation() => RunCycleAttempt(context, state, body);
 
-                        // The probe is the first statement of every retry attempt, in that attempt's transaction, so there is nothing to verify here.
-                        () => Task.FromResult(false));
+                    // The receipt probe is the first statement of every retry, inside its transaction.
+                    static Task<bool> Verify() => Task.FromResult(false);
+
+                    if (repairClaims is not null && !context.Database.IsSqlite())
+                    {
+                        // Each statement must see the current committed row. SQLite serializes writers instead.
+                        await strategy.ExecuteInTransactionAsync(Operation, Verify, IsolationLevel.ReadCommitted);
+                    }
+                    else
+                    {
+                        await strategy.ExecuteInTransactionAsync(Operation, Verify);
+                    }
+
                     return state.DirectOutcome;
                 }
                 catch (CycleRerun)
                 {
                     // The transaction was rolled back; apply the whole cycle again on current state.
                 }
+                catch (ClaimRowAppeared)
+                {
+                    if (++claimedReruns > MaxInsertRaceReruns)
+                    {
+                        throw new InvalidOperationException("The claimed write could not acquire its read model row.");
+                    }
+                }
+                catch (Exception exception) when (repairClaims is not null && StorageWriteConflicts.IsTransactionConflict(exception) && ++claimedReruns <= MaxInsertRaceReruns)
+                {
+                    // The provider refused the whole transaction (for example a cross-join deadlock).
+                }
                 catch (DbUpdateException exception) when (IsUniqueViolation(exception) && IsReceiptCollision(exception))
                 {
                     // The receipt key is already taken: an earlier attempt of this call committed. Never rerun.
                     // That attempt wrote the direct change, so the idempotent composite-key stamp must still run.
+                    if (repairClaims is not null)
+                    {
+                        return state.CompletedOutcome ?? throw new InvalidOperationException("The claimed write receipt has no known outcome.");
+                    }
+
                     return hasDirectChanges ? DirectWriteOutcome.Written : DirectWriteOutcome.NoWrite;
                 }
                 catch (DbUpdateException exception) when (IsUniqueViolation(exception) && ++insertRaceReruns <= MaxInsertRaceReruns)
@@ -206,7 +252,12 @@ public partial class Sink
                     // The database lost the table after this sink created it, such as after a restore.
                     tableRepaired = true;
                     Volatile.Write(ref _receiptTableEnsured, 0);
-                    await EnsureCycleReceiptTable();
+                    await EnsureCycleReceiptTableInMigrate(context);
+                }
+                catch (Exception exception) when (repairClaims is not null && !claimsRepaired && SinkClaimsColumn.IsMissing(exception))
+                {
+                    claimsRepaired = true;
+                    await repairClaims();
                 }
                 catch (Exception exception) when (!repaired && ShadowColumns.IsMissingColumn(exception))
                 {
@@ -241,6 +292,7 @@ public partial class Sink
         if (state.Attempts++ > 0 && await ProbeReceipt(context, state.ReceiptId, state.StartedAt, state.Sequence))
         {
             // A previous attempt committed and only its acknowledgment was lost.
+            state.DirectOutcome = state.CompletedOutcome ?? state.DirectOutcome;
             return;
         }
 
@@ -251,6 +303,7 @@ public partial class Sink
         state.DirectOutcome = await body();
         await FlushReceiptIfPending(context, receipt);
         state.StartedAt ??= receipt.CreatedAt;
+        state.CompletedOutcome = state.DirectOutcome;
     }
 
     /// <summary>
@@ -308,9 +361,13 @@ public partial class Sink
         internal int Attempts { get; set; }
 
         internal DirectWriteOutcome DirectOutcome { get; set; }
+
+        internal DirectWriteOutcome? CompletedOutcome { get; set; }
     }
 
 #pragma warning disable CA1064 // Private control-flow signal that never leaves this class.
     sealed class CycleRerun : Exception;
+
+    sealed class ClaimRowAppeared : Exception;
 #pragma warning restore CA1064
 }

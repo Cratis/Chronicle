@@ -4,6 +4,7 @@
 using System.Data;
 using System.Dynamic;
 using System.Reflection;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Properties;
@@ -70,11 +71,20 @@ public partial class Sink
             // Serialize both existing rows and missing-key decisions. A competing insert/update/delete
             // either precedes this snapshot, waits for it, or forces a serialization/deadlock retry.
             await using var transaction = await scope.DbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            var rows = scope.DbContext.Entries.Where(BuildIdPredicate(GetIdString(key)));
+            var rows = scope.DbContext.Entries.Where(BuildIdPredicate(scope.DbContext, GetIdString(key)));
             var eligible = rows.Where(row => EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) == null || EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) <= bound);
             var result = state is null
                 ? await RemoveIsolated(rows, eligible)
-                : await WriteIsolated(scope.DbContext, rows, eligible, ReplacementEntity(key, state, bound));
+                : await WriteIsolated(scope.DbContext, rows, eligible, ReplacementEntity(key, state, bound, scope.DbContext.Database.GetDatabaseType()));
+
+            // The replacement UPDATE already holds the table's write lock, even if it matched no row.
+            // An ALTER cannot introduce claims between this check and committing the replacement.
+            if (result == IsolatedReplaceResult.Replaced && !SinkClaimsColumn.Collides(scope.DbContext))
+            {
+                var claims = new SinkClaimsColumn(scope.DbContext);
+                await claims.ClearInReplacement(ClaimKey(scope.DbContext, key), transaction);
+            }
+
             await transaction.CommitAsync();
             return result;
         });
@@ -95,7 +105,7 @@ public partial class Sink
         return IsolatedReplaceResult.Replaced;
     }
 
-    DynamicReadModelEntity ReplacementEntity(Key key, ExpandoObject state, long watermark)
+    DynamicReadModelEntity ReplacementEntity(Key key, ExpandoObject state, long watermark, DatabaseType? databaseType = null)
     {
         var replacement = new DynamicReadModelEntity();
         SeedDefaults(replacement);
@@ -104,7 +114,9 @@ public partial class Sink
         {
             if (column.IsKey)
             {
-                replacement[column.Name] = CoerceForColumn(column, key.Value is ExpandoObject ? GetIdString(key) : key.Value);
+                var keyValue = key.Value is ExpandoObject ? GetIdString(key) : key.Value;
+
+                replacement[column.Name] = KeyColumnValues.For(column, keyValue, databaseType);
             }
             else if (values.TryGetValue(column.Name, out var value))
             {
@@ -137,7 +149,7 @@ public partial class Sink
         catch (DbUpdateException exception) when (IsUniqueViolation(exception) && context.Database.CurrentTransaction is null)
         {
             context.ChangeTracker.Clear();
-            if (!await context.Entries.AnyAsync(BuildIdPredicate(id)))
+            if (!await context.Entries.AnyAsync(BuildIdPredicate(context, id)))
             {
                 throw;
             }

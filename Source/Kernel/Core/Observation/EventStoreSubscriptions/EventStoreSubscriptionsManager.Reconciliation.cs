@@ -18,6 +18,7 @@ public partial class EventStoreSubscriptionsManager
     readonly HashSet<EventStoreSubscriptionId> _deliveredRefreshDue = [];
     readonly HashSet<EventStoreSubscriptionId> _discoveredRows = [];
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreName>> _formerSourcesPending = [];
+    readonly Dictionary<EventStoreSubscriptionId, EventStoreName> _missingSources = [];
 
     static EventStoreSubscriptionHistory.Committed AsPublished(EventStoreSubscriptionDefinition? definition)
     {
@@ -339,23 +340,46 @@ public partial class EventStoreSubscriptionsManager
         if (committed is null)
         {
             _pendingRevocations.Remove(id);
+            _missingSources.Remove(id);
             await RemoveReminder(GetSubscriptionReminderName(id));
+        }
+        else if (!await Observers.SourceIsRegistered(committed))
+        {
+            // There is nothing to attach to or revoke yet, and asking for the namespaces of the source would create it.
+            // The subscription attaches when the source is added.
+            _pendingRevocations.Remove(id);
+            WarnOfMissingSource(committed);
         }
         else if (healthCheck)
         {
+            _missingSources.Remove(id);
             await RetryPendingRevocations(committed);
             await CheckHealthAndRefresh(committed, namespaces);
         }
         else
         {
+            _missingSources.Remove(id);
             await RevokeUnobserved(committed, namespaces);
             await RefreshSubscription(committed, namespaces);
         }
     }
 
+    void WarnOfMissingSource(EventStoreSubscriptionDefinition definition)
+    {
+        // Reconciliation repeats for as long as the source is missing. Only a change is worth another warning.
+        if (_missingSources.TryGetValue(definition.Identifier, out var warnedOf) && warnedOf == definition.SourceEventStore) return;
+
+        _missingSources[definition.Identifier] = definition.SourceEventStore;
+        logger.SourceEventStoreMissing(definition.Identifier, _targetEventStoreName, definition.SourceEventStore);
+    }
+
     async Task<bool> CleanupFormerSource(EventStoreSubscriptionId id, EventStoreName source, IEnumerable<EventStoreNamespaceName> namespaces)
     {
         var former = new EventStoreSubscriptionDefinition(id, source, []);
+
+        // A source that does not exist has no observer to stop, and asking for its namespaces would create it.
+        if (!await Observers.SourceIsRegistered(former)) return true;
+
         var unsubscribed = await Unsubscribe(namespaces, former);
         var failedRevocations = await FindFailedRevocations(former, namespaces);
         return unsubscribed && failedRevocations.Count == 0;

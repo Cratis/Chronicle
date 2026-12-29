@@ -91,13 +91,17 @@ internal sealed partial class TestingServices
             context.Storage,
             NullLogger<KernelWebhooksService>.Instance);
 
-    static KernelSubscriptionsService CreateEventStoreSubscriptions(TestingServiceContext context) =>
-        new(
+    static KernelSubscriptionsService CreateEventStoreSubscriptions(TestingServiceContext context)
+    {
+        var eventTypes = new InMemoryKernelEventTypes();
+        return new(
             context.GrainFactory,
             context.Storage,
             Options.Create(new KernelCore::Cratis.Chronicle.Configuration.ChronicleOptions()),
             new KernelCore::Cratis.Chronicle.EventSequences.EventSerializer(
-                new InMemoryKernelEventTypes(),
+                eventTypes,
                 new ExpandoObjectConverter(new TypeFormats()),
-                context.JsonSerializerOptions));
+                context.JsonSerializerOptions),
+            eventTypes);
+    }
 }

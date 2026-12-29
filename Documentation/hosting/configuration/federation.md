@@ -68,6 +68,28 @@ Write it as `sha256:<base64>`. In configuration:
 
 `Grants` is empty by default. Within a grant, `Namespaces` defaults to `["Default"]` and must contain at least one nonempty name; `AllPublic` defaults to `false`, and `EventTypes` to an empty list. Set `ClientPin` and `EventStore`; neither has a usable default. When `AllPublic` is `false`, at least one nonempty `EventTypes` entry is required; an empty selection is rejected.
 
+### Limit a grant to audiences
+
+Applications address an event to an audience with the `audience` named tag, and subscriptions filter on it with `ForAudience(...)`. The audience a subscription asks for is a routing hint chosen by the consumer. To make it an access rule, limit the grant on the producer:
+
+```json
+"billing": {
+  "ClientPin": "sha256:Q2XbWbpBEd7s7WeD0d9HzCPpwNZUtueSrvq7U97pFGQ=",
+  "EventStore": "orders",
+  "Namespaces": ["Default"],
+  "AllPublic": true,
+  "Audiences": ["billing"]
+}
+```
+
+With `Audiences` set, only events whose `audience` named tag equals one of the listed values cross; events for other audiences and events without an audience stay behind, and the cursor still moves past them. Without `Audiences` nothing changes. The same list exists on a hosted policy entry (`SetFederationPolicy`, `FederationPolicyEntry.Audiences`), so each direction of a link is restricted on its own. A change takes effect on the next pull and is recorded as a `FederationGrantSet` or `FederationPolicySet` event with the identity that acted.
+
+Named tags travel with every federated event, and the event in the consumer's inbox carries the same named tags it had in the producer's outbox, so `ForAudience(...)` subscriptions on a federated source match as they do inside one kernel. A peer that predates named tags sends none: a subscription that filters on named tags then receives nothing, and no event leaks.
+
+### Let event types carry personal data
+
+By default an event whose type carries protected properties is never forwarded. List the event types that may carry them in `ProtectedEventTypes` on the grant (or on a policy entry) to opt in. See [Personal data across a link](#personal-data-across-a-link).
+
 Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands and the Federation page of the Workbench. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
 
 ## Set up a consumer binding
@@ -114,6 +136,8 @@ The producer and consumer event store names must differ, because an event whose 
 
 ### Configuration and runtime state
 
+Setting and revoking a grant, and binding and unbinding a peer, need administrator rights on the kernel, and that is enforced for every caller whether or not `EnforceAdministratorPolicyForOperations` is set: a grant decides who reads a store's public events and which protected values are released to them. A grant cannot name the System event store.
+
 Configuration bootstraps the same state the commands manage. Runtime state wins: configuration never overwrites an entry that has runtime history, and never brings back one that was removed or revoked. The Workbench shows where each value came from.
 
 ## Operating links
@@ -128,6 +152,7 @@ OpenTelemetry meters `Cratis.Chronicle.Federation` and the kernel meter carry ev
 
 - **A separate listener.** HTTP/2 only, on its own port. Requests to any path outside the federation service are answered with 404, so the Workbench, the API and the client services are unreachable on it. The federation service is in turn refused on every other port.
 - **TLS 1.3 only, with a client certificate required.** A client that offers only older versions never completes the handshake, and every route requires a client certificate, except the two public enrollment routes described in [Hosted federation](#hosted-federation).
+- **Strangers are turned away first.** The handshake accepts any certificate, because identity is decided afterwards. A call to the federation service from a certificate that was never pinned in a grant and does not chain to this kernel's authority is answered `403` before the request is read, so it costs no routing, no lookups and no memory, and a source address that keeps making such calls (more than 30 in a minute) is answered `429` without being looked at. A peer this kernel knows whose grant or policy was revoked is still answered by the service, with the denied answer described below.
 - **Pinned certificates, not a shared authority.** A peer is identified by the SHA-256 hash of its certificate's public key. A certificate issued by the same authority is not enough. With no active grant for a pin, every pull is denied.
 - **Grants are bounded by visibility.** A pull returns only public event types that the grant covers and the consumer asked for.
 - **At-least-once delivery, deduplicated.** The consumer records the origin event store and source sequence number on each inbox event and resumes from the last one after a restart or reconnect, so a redelivered event is not duplicated. Events whose origin is the receiving store are rejected, so two stores consuming each other cannot loop.
@@ -136,7 +161,11 @@ OpenTelemetry meters `Cratis.Chronicle.Federation` and the kernel meter carry ev
 
 ### Personal data across a link
 
-Public events should not carry personal data. As a safeguard, the producer never forwards an event whose event type schema carries protected properties (personal data or `[Encrypted]` values). Such events are skipped, counted by the `skipped-protected` metric, and the cursor moves past them. This keeps plaintext and key material from crossing an organization boundary. Erasure therefore never needs to propagate over a link, because protected values never travel. Cross-organization key sharing is not supported.
+Public events should not carry personal data. As a safeguard, the producer never forwards an event whose event type schema carries protected properties (personal data or `[Encrypted]` values) unless the grant or policy entry lists the event type in `ProtectedEventTypes`. Such events are skipped, counted by the `skipped-protected` metric, and the cursor moves past them. This keeps plaintext and key material from crossing an organization boundary by accident.
+
+The opt-in works only for events that the other kernel pulls. A kernel that dials an authority and serves its own events over that connection has no such setting, so it always skips events with protected values. Neither application gets an error; look at the `skipped-protected` metric on the kernel that serves.
+
+When an event type is opted in, the producer releases the protected values with the key of the event's compliance subject and sends them over the mutually authenticated, encrypted link. Keys never cross. The consumer appends the event to its inbox through the normal path, which protects the values again under its own key for the same subject, so the two organizations hold separate copies and erase them independently. Events forwarded this way are counted by the `forwarded.protected` metric. Erasing a subject on one side is not propagated to the other yet; see [decision 0042](https://github.com/Cratis/Chronicle/blob/main/decisions/0042-personal-data-crosses-a-federation-link-only-by-explicit-opt-in.md). Opt in only event types whose consumer protects the same properties, because the consumer must register the event type with its compliance metadata for the values to be protected again.
 
 ## Hosted federation
 
@@ -294,7 +323,7 @@ These operations are enforced for every caller: a caller that is neither an admi
 
 ### Renewal
 
-A certificate lasts 14 days by default. After half of its lifetime the kernel renews it over mutual TLS with a new key, and the response can carry an updated endpoint, so the authority can move without re-enrolling customers. The kernel only follows an `https` endpoint, and the new endpoint still has to present a certificate that chains to the pinned authority and names that host, so a moved endpoint cannot be used to reach anything else. A renewed certificate must carry the same identity as the one it replaces, and is refused before it is stored if it does not. A kernel that stopped renewing and let its certificate expire is refused and has to be enrolled again. `Federation:Enrollment:RenewalCheckInterval` (default 1 hour) controls how often the kernel checks.
+A certificate lasts 14 days by default. After half of its lifetime the kernel renews it over mutual TLS with a new key, and the response can carry an updated endpoint, so the authority can move without re-enrolling customers. The kernel only follows an `https` endpoint, and the new endpoint still has to present a certificate that chains to the pinned authority and names that host, so a moved endpoint cannot be used to reach anything else. A renewed certificate must carry the same identity as the one it replaces, and is refused before it is stored if it does not. The authority renews a certificate only for as long as it would admit it: not when the enrollment it descends from was revoked, not when the subject's policy was revoked, and not when a newer instance of the subject has been enrolled since, so an earlier instance cannot renew its way back to the subject's link. A kernel that stopped renewing and let its certificate expire is refused and has to be enrolled again. `Federation:Enrollment:RenewalCheckInterval` (default 1 hour) controls how often the kernel checks.
 
 ### The public enrollment routes
 
@@ -316,7 +345,7 @@ A certificate says who a peer is. A policy says what that peer may do. The polic
 
 `AllPolicies` lists them. Every change is an event with the identity that acted, and takes effect on the subject's links at once without affecting any other subject.
 
-Each direction has its own entry, seen from the kernel that accepts the connection: `AcceptorOutbound` means the peer pulls events from this kernel, `AcceptorInbound` means the peer sends events to it. An entry names the target (an event store and a namespace) and the allowed event types, either every public event type or a list. The ceiling is always the public event types, and event types with protected personal data are never forwarded. Only `AcceptorOutbound` is served today; `AcceptorInbound` can be recorded now so a policy does not have to change when the peer-to-acceptor direction arrives.
+Each direction has its own entry, seen from the kernel that accepts the connection: `AcceptorOutbound` means the peer pulls events from this kernel, `AcceptorInbound` means the peer sends events to it. An entry names the target (an event store and a namespace) and the allowed event types, either every public event type or a list. The ceiling is always the public event types. Event types with protected values are forwarded only where [Personal data across a link](#personal-data-across-a-link) allows it. For `AcceptorInbound`, the peer opens the connection and serves its events over it, as described in [One connection for both directions](#one-connection-for-both-directions).
 
 A peer is admitted only when all of these hold, and every check reads the current state:
 
@@ -390,7 +419,7 @@ The dialer reconnects with backoff when the connection is lost and resumes both 
 | `EventStore`, `Namespace` | The local event store whose inbox receives the authority's events and whose outbox is served to it. `EventStore` has no default and is required for dialing; `Namespace` defaults to `Default`. |
 | `LogicalSource` | The source name your event store subscriptions use for the authority. Defaults to `hosted`. |
 | `Serve` | Also produces this kernel's public outbox to the authority over the same connection. Off by default; the authority still needs an `AcceptorInbound` entry for this kernel. |
-| `ServeEventTypes` | Limits what is served. Empty serves every public event type. |
+| `ServeEventTypes` | Limits what is served. Empty serves every public event type, except types with protected values, which are never served over a dialed connection. |
 
 Because the authority decides the target from the policy, the dialer names no event store or namespace on the authority.
 

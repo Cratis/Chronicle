@@ -184,6 +184,7 @@ public partial class EventSequence
                 using var cursor = await EventSequenceStorage.ReadBackAppend(attempted[0].SequenceNumber, attempted[^1].SequenceNumber, deadline.Token).WaitAsync(deadline.Token);
                 List<AppendedEvent> stored = [];
                 while (await cursor.MoveNext().WaitAsync(deadline.Token)) stored.AddRange(cursor.Current);
+                deadline.Token.ThrowIfCancellationRequested();
                 if (stored.Count > 0)
                 {
                     stored.Sort((left, right) => left.Context.SequenceNumber.CompareTo(right.Context.SequenceNumber));

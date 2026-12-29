@@ -27,6 +27,8 @@ Telemetry is configured using standard OpenTelemetry environment variables:
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Chronicle adds the OTLP exporter for logs, traces and metrics only when an endpoint is configured for that signal: `OTEL_EXPORTER_OTLP_ENDPOINT`, the signal's own `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or `OTEL_EXPORTER_OTLP:Endpoint` in configuration. With none of them set, the kernel exports nothing over OTLP.
 
+A signal's own endpoint takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`, and the configuration entry applies only when neither is set. With `http/protobuf`, a signal's own endpoint is used exactly as written, so include the path, for example `http://otel-collector:4318/v1/traces`. The other two are base addresses: the exporter adds `/v1/logs`, `/v1/traces` or `/v1/metrics`.
+
 ## Event source ids and log levels
 
 Before exporting traces, decide whether your backend should receive original event source ids. The kernel uses `Hashed` by default and .NET clients use `Raw`; choose `Raw` to keep the original id, `Hashed` for keyed correlation or `Omitted` to leave the id out. Apply the choice separately in the kernel and each client.
@@ -198,6 +200,10 @@ The background gauges appear when the work finishes or exhausts its retries. The
 
 The shared OpenTelemetry resource also carries `service.version` with the same version (without build metadata). This makes the kernel version available on traces and logs even when the metrics backend does not expose resource attributes as metric labels.
 
+### Initial observer positioning
+
+The kernel counts new client reactors and reducers whose initial position is saved on a sequence that already has events. The legacy instrument is `chronicle-observer-first-positions`; the convention name is `cratis.chronicle.observer.first_positions`. It uses the same observer scope as the failure counters, without a partition or event source tag. This is an activity counter, not a failure alert.
+
 ### Observer failure metrics
 
 Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of these instruments carries the tags `EventStore`, `Namespace`, `ObserverId` and `EventSequenceId`, and no others. Neither the partition nor the event source id is a tag, so the number of series depends on the number of observers and never on how many partitions fail.
@@ -211,7 +217,7 @@ Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of
 
 The Prometheus names are what the OpenTelemetry Collector's Prometheus exporter and Prometheus's own OTLP receiver produce by default. These four instruments have no unit and carry their description, so a Prometheus `HELP` line explains each of them. Earlier Kernels created them with the description in the unit position, which gave them long names such as `chronicle_observer_partitions_failed_Number_of_failed_partitions_per_observer_in_a_given_event_store_and_namespace_total` and an empty `HELP`.
 
-An observer has a series on these instruments from its first failure, not before: Chronicle records nothing when an observer starts, so healthy observers add no series and the number of series follows the number of observers that fail. The first value a backend receives for an observer is therefore already `1`, and alerts on these counters should not depend on seeing a `0` first. The [alerting guide](../alerting-on-observer-failures.md) shows how.
+An observer has a series on these instruments from its first failure, not before: Chronicle records no failure measurement when an observer starts, so healthy observers add no series to the failure instruments and the number of series follows the number of observers that fail. The first value a backend receives for an observer is therefore already `1`, and alerts on these counters should not depend on seeing a `0` first. The [alerting guide](../alerting-on-observer-failures.md) shows how.
 
 The SDK limits each instrument to `Telemetry:MetricSeriesLimit` series, 500 by default. Beyond that it folds the excess into one series without the tags, carrying only the attribute `otel.metric.overflow=true`, which can no longer be attributed to an observer. That takes more than 500 failing observer instances since the process started, counted across observers, namespaces and event stores. [How many series to expect](#how-many-series-to-expect) explains how to raise the limit.
 
@@ -276,7 +282,7 @@ The three per-observer gauges report an observer only while it needs attention, 
 
 `cratis.chronicle.observer.resident` and `cratis.chronicle.job.running` report `0` for a combination of event store, namespace, type and state they have reported before, rather than leaving it out once it empties.
 
-The dormant observer counters are published under their `Telemetry:MetricNames` names (see [Telemetry names](telemetry-names.md)): `observer.dormant_releases`, `observer.dormant_wakes` with `cratis.chronicle.observer.wake_cause` (`event` or `safety_net`), `observer.dormant_wakes_delayed`, `observer.dormant_safety_net_checks` with `cratis.chronicle.observer.safety_net_outcome` (`up_to_date`, `behind`, `unverified` or `full_wake`) and `observer.dormant_resumes` with `cratis.chronicle.observer.resume_outcome` (`cursor`, `catch_up` or `stale_record`). [Releasing dormant observers](observers.md#releasing-dormant-observers) says what to read from them.
+The dormant observer counters are published under their `Telemetry:MetricNames` names (see [Telemetry names](telemetry-names.md)): `observer.dormant_releases`, `observer.dormant_wakes` with `cratis.chronicle.observer.wake_cause` (`event` or `safety_net`), `observer.dormant_wakes_delayed`, `observer.dormant_safety_net_checks` with `cratis.chronicle.observer.safety_net_outcome` (`up_to_date`, `behind`, `unverified` or `full_wake`) and `observer.dormant_resumes` with `cratis.chronicle.observer.resume_outcome` (`cursor`, `catch_up`, `stale_record` or `outdated_record`). [Releasing dormant observers](observers.md#releasing-dormant-observers) says what to read from them.
 
 `cratis.chronicle.observer.stuck_behind` is a counter with unit `{observer}` and event store, namespace, event sequence and observer attributes. Each individual [stuck-behind report](observers.md#observers-that-stop-advancing) adds one. It records warnings, not the current number of stuck observers, and has no legacy name.
 

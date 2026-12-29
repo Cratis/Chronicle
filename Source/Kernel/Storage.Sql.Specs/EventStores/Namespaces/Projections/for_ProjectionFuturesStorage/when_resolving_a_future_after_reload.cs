@@ -81,7 +81,15 @@ public class when_resolving_a_future_after_reload : given.a_futures_storage
             new Changeset<AppendedEvent, ExpandoObject>(comparer, rootEvent, root),
             ProjectionOperationType.None,
             NeedsInitialState: false);
-        _step = new(_futures, new ProjectionFuturesTracker(), Substitute.For<ITypeFormats>(), comparer, Substitute.For<ICanProtectFutureChangesets>(), Substitute.For<ILogger<ResolveFutures>>(), Substitute.For<IEventSequenceStorage>(), Substitute.For<ISink>());
+
+        // A reloaded future does not say which event sequence it came from, so the step looks its event up before it applies the future.
+        var sequenceNumber = _future.Event.Context.SequenceNumber;
+        var cursor = Substitute.For<IEventCursor>();
+        cursor.MoveNext().Returns(true, false);
+        cursor.Current.Returns([_future.Event]);
+        var eventSequence = Substitute.For<IEventSequenceStorage>();
+        eventSequence.GetRange(sequenceNumber, sequenceNumber).Returns(cursor);
+        _step = new(_futures, new ProjectionFuturesTracker(), Substitute.For<ITypeFormats>(), comparer, Substitute.For<ICanProtectFutureChangesets>(), Substitute.For<ILogger<ResolveFutures>>(), eventSequence, Substitute.For<ISink>());
     }
 
     async Task Because() => _result = await _step.Perform(_projection, _context);

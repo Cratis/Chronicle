@@ -35,6 +35,8 @@ public class TestableReplayObserverPartition(
     /// </summary>
     public bool FailWritesForTesting { get; set; }
 
+    internal Func<JobStateWithLastHandledEvent, Task>? WriteStateForTesting { get; set; }
+
     /// <inheritdoc/>
     protected override bool StartStepsInBackground => !PrepareSynchronouslyForTesting && base.StartStepsInBackground;
 
@@ -85,5 +87,5 @@ public class TestableReplayObserverPartition(
 
     /// <inheritdoc/>
     protected override Task WriteStateAsync() =>
-        FailWritesForTesting ? Task.FromException(new InvalidOperationException("injected write failure")) : base.WriteStateAsync();
+        FailWritesForTesting ? Task.FromException(new InvalidOperationException("injected write failure")) : WriteStateForTesting?.Invoke(State) ?? base.WriteStateAsync();
 }

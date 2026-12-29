@@ -181,7 +181,7 @@ emissions.should.have.lengthOf(1);
 
 ## Read-model scenario
 
-`new ReadModelScenario(ReadModelClass, artifacts?)` from `@cratis/chronicle/testing` folds events through the read model's reducer or a supported flat projection. Supply `artifacts` (`eventTypes`, `reducers`, `projections`, optional `readModels` and `globalForHandlers`) to isolate the catalog rather than discovering it.
+`new ReadModelScenario(ReadModelClass, artifacts?)` from `@cratis/chronicle/testing` folds events through the read model's reducer or a supported projection: mostly flat shapes, plus a few exact shapes with children, including a fluent join on a string child identifier. Supply `artifacts` (`eventTypes`, `reducers`, `projections`, optional `readModels` and `globalForHandlers`) to isolate the catalog rather than discovering it.
 
 - `scenario.given.forEventSource(id, appendOptions?).events(...events)` queues events and returns the scenario. `collectEventsFor(id, events, options?)` queues them without the builder. For non-default routes, use a kernel.
 - `await scenario.instance` returns the one non-null model, or `null` when there is none; it rejects when more than one non-null model exists. One event source can populate several projection keys, so it says nothing about a particular key. Read one model with `await scenario.instanceForEventSourceId(key)`, passing the model key the projection resolves, which is not always the event source id. It returns `null` both for a removed model and for one never created.

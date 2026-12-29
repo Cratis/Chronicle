@@ -85,6 +85,17 @@ public static class JobsManagerExtensions
         jobStorage.GetJobs(new JobQuery { Statuses = _outstandingStatuses, Take = 0 });
 
     /// <summary>
+    /// Gets the outstanding jobs of one type, preserving lookup failures so they cannot be mistaken for no jobs.
+    /// </summary>
+    /// <param name="jobStorage">The job storage.</param>
+    /// <typeparam name="TJob">The type of the job.</typeparam>
+    /// <returns>The outstanding jobs of that type, or of every type when the type is not known, or the lookup failure.</returns>
+    public static Task<Catch<IImmutableList<JobState>>> GetOutstandingJobsOf<TJob>(this IJobStorage jobStorage) =>
+        JobTypes.Instance is { } jobTypes && jobTypes.GetFor(typeof(TJob)).TryGetResult(out var jobType)
+            ? jobStorage.GetJobs(new JobQuery { Type = jobType, Statuses = _outstandingStatuses, Take = 0 })
+            : jobStorage.GetOutstandingJobs();
+
+    /// <summary>
     /// Starts or resumes an observer job.
     /// </summary>
     /// <param name="jobsManager">The jobs manager.</param>
@@ -171,6 +182,21 @@ public static class JobsManagerExtensions
             null);
 
     /// <summary>
+    /// Gets the jobs of one type that have one of the given statuses, preserving lookup failures so they cannot be mistaken for no jobs.
+    /// </summary>
+    /// <param name="jobStorage">The job storage.</param>
+    /// <param name="statuses">The statuses to get.</param>
+    /// <typeparam name="TJob">The type of the job.</typeparam>
+    /// <returns>The jobs of that type, or of every type when the type is not known, or the lookup failure.</returns>
+    internal static Task<Catch<IImmutableList<JobState>>> GetJobsOf<TJob>(this IJobStorage jobStorage, params JobStatus[] statuses)
+    {
+        var query = new JobQuery { Statuses = statuses, Take = 0 };
+        return jobStorage.GetJobs(JobTypes.Instance is { } jobTypes && jobTypes.GetFor(typeof(TJob)).TryGetResult(out var jobType)
+            ? query with { Type = jobType }
+            : query);
+    }
+
+    /// <summary>
     /// Starts or resumes an observer job like the public overload, telling the caller how many jobs it deleted.
     /// </summary>
     /// <param name="jobsManager">The jobs manager.</param>
@@ -189,6 +215,10 @@ public static class JobsManagerExtensions
     /// <typeparam name="TJob">The type of the job.</typeparam>
     /// <typeparam name="TRequest">The type of the observer request.</typeparam>
     /// <param name="restoreRunningJob">Optional callback restoring the delivery scope of the running job.</param>
+    /// <param name="canStart">The optional check, made after the existing jobs have been looked up and again after <paramref name="stampBeforeStart"/>, for whether a job may still be resumed or started.</param>
+    /// <param name="isSuperseded">The optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.</param>
+    /// <param name="knownJobs">An optional successful storage listing already checked for blocking jobs.</param>
+    /// <param name="onJobStartAttempt">Optional callback immediately before starting a new job or resuming the given job.</param>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal static async Task<JobId> StartOrResumeObserverJobReportingDrops<TJob, TRequest>(
         this IJobsManager jobsManager,
@@ -204,7 +234,11 @@ public static class JobsManagerExtensions
         Action<int>? onJobsDropped,
         Func<TRequest, Task<TRequest>>? stampBeforeStart = null,
         Func<IObserverJobRequest, bool>? isObsolete = null,
-        Func<JobState, Task>? restoreRunningJob = null)
+        Func<JobState, Task>? restoreRunningJob = null,
+        Func<bool>? canStart = null,
+        Func<JobState, bool>? isSuperseded = null,
+        IImmutableList<JobState>? knownJobs = null,
+        Action<JobId>? onJobStartAttempt = null)
         where TJob : IJob<TRequest>
         where TRequest : class, IObserverJobRequest
     {
@@ -223,7 +257,11 @@ public static class JobsManagerExtensions
             OnJobsDropped = onJobsDropped,
             StampBeforeStart = stampBeforeStart,
             IsObsolete = isObsolete,
-            RestoreRunningJob = restoreRunningJob
+            RestoreRunningJob = restoreRunningJob,
+            CanStart = canStart,
+            OnJobStartAttempt = onJobStartAttempt,
+            IsSuperseded = isSuperseded,
+            KnownJobs = knownJobs
         };
         return await starter.Run();
     }

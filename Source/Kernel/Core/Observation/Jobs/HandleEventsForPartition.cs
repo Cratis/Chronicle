@@ -12,6 +12,9 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -42,6 +45,9 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="timeProvider">The delivery fence clock.</param>
 /// <param name="observerMeter">The <see cref="IMeter{T}"/> the observer metrics are recorded with.</param>
 /// <param name="options">The kernel configuration, selecting the metric names.</param>
+/// <param name="clusterReleases">The releases the cluster runs, deciding whether a read model can be rebuilt.</param>
+/// <param name="projectionFactory">The factory for resolving retry position eligibility.</param>
+/// <param name="sinkProvenance">The coordinator checking that the retry position can be read from the sink.</param>
 public partial class HandleEventsForPartition(
     [PersistentState(nameof(JobStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<HandleEventsForPartitionState> state,
@@ -55,7 +61,10 @@ public partial class HandleEventsForPartition(
     IEventGenerationRelease? eventGenerationRelease = null,
     TimeProvider? timeProvider = null,
     [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null,
-    IOptions<ChronicleOptions>? options = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
+    IOptions<ChronicleOptions>? options = null,
+    IClusterReleases? clusterReleases = null,
+    IProjectionFactory? projectionFactory = null,
+    IReadModelSinkProvenance? sinkProvenance = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
 {
     const string SubscriberDisconnected = "Subscriber is disconnected";
 
@@ -170,10 +179,15 @@ public partial class HandleEventsForPartition(
             Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
         };
         State.EpisodeId = request.EpisodeId;
+        State.RetriesFailedPartition = request.RetriesFailedPartition;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
+        State.RecoveryToken = request.RecoveryToken;
+        State.RebuildsReadModel = request.RebuildsReadModel;
+        State.OwnershipEpoch = request.OwnershipEpoch;
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
+        State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;
         State.EventTypes = EventTypeInterner.Intern(request.EventTypes);
         State.ReaderScope = EventTypeInterner.Intern(request.ReaderScope);
         State.Partition = request.Partition;
@@ -269,12 +283,19 @@ public partial class HandleEventsForPartition(
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
-        var strict = _deliverySubscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
+        var kind = _deliverySubscription.SubscriberType.GetSubscriptionKind();
+        var external = kind.UsesClientReleaseValues();
+        var strict = kind == ObserverSubscriptionKind.EventStoreSubscription;
         if (_generationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
-            return strict
-                ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
+            if (strict)
+            {
+                return await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events));
+            }
+
+            return external
+                ? await release.ReleaseForExternalObserver(_generationEventStore, _generationPins, _eventTypeSchemas, events)
                 : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
         }
 
@@ -286,8 +307,13 @@ public partial class HandleEventsForPartition(
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         }
 
-        return strict
-            ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
+        if (strict)
+        {
+            return await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas));
+        }
+
+        return external
+            ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
             : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 }

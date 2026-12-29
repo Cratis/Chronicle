@@ -31,11 +31,24 @@ public partial class Observer
     /// transition completes, which only makes the fast handover fall back to the full subscribe.
     /// </remarks>
     bool _stateTransitionInProgress;
+
+    /// <summary>
+    /// Whether the replay state is being entered and its start has not failed.
+    /// </summary>
+    /// <remarks>
+    /// A start that throws leaves the running state as replaying although nothing replays, so the running state alone can not tell.
+    /// </remarks>
+    bool _replayStartInFlight;
     bool _leavingState;
     TaskCompletionSource? _stateLeaveCompletion;
     TaskCompletionSource? _failedStateLeave;
     bool _recoverSubscriptionAfterLeaving;
     IGrainTimer? _subscriptionRecoveryAfterLeaveTimer;
+
+    /// <summary>
+    /// Ends a replay start that threw, so the observer does not count as replaying when nothing replays it.
+    /// </summary>
+    internal void ReplayStartFailed() => _replayStartInFlight = false;
 
     /// <summary>
     /// Ends a failed leave and schedules any owed recovery after Choreography has unwound the transition.
@@ -178,6 +191,17 @@ public partial class Observer
         // Failures are authoritative: recovery can record progress before removing the failed partition, and
         // count-only changes need not record handling progress at all. Never retain a hook's snapshot count.
         State = State with { FailedPartitionCount = Failures.Partitions.Count() };
+
+        // The ledger is authoritative for claims, as it is for every state write: a claim granted while the hook waited is
+        // not in the snapshot the hook returned, and the job it was granted to would be started without it (#7007).
+        GuardShadowClaims(() =>
+        {
+            // Routing releases a replay hold without a claim at once. A hold whose claim was lost must be settled instead.
+            if (!_claimsTrusted) _shadowClaims.ClaimUnclaimedReplays(State.ReplayingPartitions, ShadowResumePosition());
+            var (claims, wide, revision) = _shadowClaims.Snapshot();
+            State = State with { PartitionClaims = claims, ObserverWideClaim = wide, OwnershipRevision = revision };
+        });
+        RefreshPageWriteLimit();
         if (handed is null || recorded is null)
         {
             return;

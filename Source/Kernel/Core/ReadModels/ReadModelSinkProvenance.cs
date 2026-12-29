@@ -22,10 +22,27 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
 {
     readonly Lock _gate = new();
     Task _pending = Task.CompletedTask;
+    SharedInventory? _waiting;
 
     /// <inheritdoc/>
     /// <exception cref="RpcException">Inventory could not establish database eligibility.</exception>
-    public Task Preserve(EventStoreName eventStore) => Inventory(eventStore);
+    public Task Preserve(EventStoreName eventStore)
+    {
+        lock (_gate)
+        {
+            // An inventory that has not started reads everything committed before this call, so joining it is as strong as
+            // running another. One that has started is never joined: it may already have passed what this caller committed.
+            if (_waiting is { } waiting)
+            {
+                waiting.EventStores.Add(eventStore);
+                return waiting.Completion;
+            }
+
+            var inventory = new SharedInventory(eventStore);
+            _waiting = inventory;
+            return inventory.Completion = _pending = RunAfter(_pending, () => RunShared(inventory));
+        }
+    }
 
     /// <inheritdoc/>
     /// <exception cref="RpcException">The database cannot authorize the requested read.</exception>
@@ -71,7 +88,7 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
 
             var initial = (await provenance.ReadState()).Validate();
             if (pass?.TryReuseAdmission(provenance, initial) is true) return;
-            if (!initial.IsComplete) await Inventory(eventStore, @namespace, definition);
+            if (!initial.IsComplete) await InventoryDestination(eventStore, @namespace, definition);
 
             var state = (await provenance.ReadState()).Validate();
             var quarantined = await provenance.IsQuarantined();
@@ -90,32 +107,67 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
         }
     }
 
-    Task Inventory(EventStoreName eventStore, EventStoreNamespaceName? @namespace = null, ReadModelDefinition? definition = null)
+    Task InventoryDestination(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition definition)
     {
         lock (_gate)
         {
-            return _pending = RunAfter(_pending, () => InventoryCore(eventStore, @namespace, definition));
+            // A later caller must not join an inventory ahead of this check: it could complete the database through another
+            // event store before the evidence of the namespace requested here has been gathered.
+            _waiting = null;
+            return _pending = RunAfter(_pending, () => RefuseOnFailure([eventStore], async () =>
+            {
+                if ((await storage.GetEventStore(eventStore).GetNamespace(@namespace).Sinks.GetProvenance(definition).ReadState()).Validate().IsComplete)
+                {
+                    return;
+                }
+
+                await new ReadModelProvenance(storage).Inventory([eventStore], @namespace, definition);
+            }));
         }
     }
 
-    async Task InventoryCore(EventStoreName eventStore, EventStoreNamespaceName? @namespace, ReadModelDefinition? definition)
+    Task RunShared(SharedInventory inventory)
+    {
+        EventStoreName[] eventStores;
+        lock (_gate)
+        {
+            // Closed before the first read, so no caller can join once anything has been observed.
+            if (ReferenceEquals(_waiting, inventory)) _waiting = null;
+            eventStores = [.. inventory.EventStores];
+        }
+
+        return RefuseOnFailure(eventStores, () => new ReadModelProvenance(storage).Inventory(eventStores));
+    }
+
+    async Task RefuseOnFailure(EventStoreName[] eventStores, Func<Task> inventory)
     {
         try
         {
-            if (definition is not null && @namespace is not null &&
-                (await storage.GetEventStore(eventStore).GetNamespace(@namespace).Sinks.GetProvenance(definition).ReadState()).Validate().IsComplete)
-            {
-                return;
-            }
-
-            await new ReadModelProvenance(storage).Inventory(eventStore, @namespace, definition);
+            await inventory();
         }
         catch (Exception exception) when (exception is not RpcException)
         {
-            // The caller only sees a refusal that reads like an access error; the cause has to be recorded here or it is lost.
-            logger?.InventoryUnavailable(eventStore, exception);
+            // The callers only see a refusal that reads like an access error; the cause has to be recorded here or it is lost.
+            foreach (var eventStore in eventStores)
+            {
+                logger?.InventoryUnavailable(eventStore, exception);
+            }
+
             throw Unavailable();
         }
+    }
+
+    sealed class SharedInventory(EventStoreName eventStore)
+    {
+        /// <summary>
+        /// Gets the event stores the waiting callers asked for.
+        /// </summary>
+        internal HashSet<EventStoreName> EventStores { get; } = [eventStore];
+
+        /// <summary>
+        /// Gets or sets the outcome every waiting caller shares.
+        /// </summary>
+        internal Task Completion { get; set; } = Task.CompletedTask;
     }
 
     sealed class ReadabilityPass

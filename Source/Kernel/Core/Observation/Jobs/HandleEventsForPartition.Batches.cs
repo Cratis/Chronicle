@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -10,7 +11,7 @@ namespace Cratis.Chronicle.Observation.Jobs;
 public partial class HandleEventsForPartition
 {
     /// <summary>
-    /// The sequence numbers a performing step keeps track of, shared with the handlers that end it.
+    /// The progress a performing step keeps track of, shared with the handlers that end it.
     /// </summary>
     sealed class PerformProgress
     {
@@ -19,6 +20,28 @@ public partial class HandleEventsForPartition
         public EventSequenceNumber LastAttempted { get; set; } = EventSequenceNumber.Unavailable;
 
         public EventSequenceNumber LastScanned { get; set; } = EventSequenceNumber.Unavailable;
+
+        public bool AllReadEventsAcknowledged { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether new event types can join the range while the step runs.
+        /// </summary>
+        public bool IsWildcard { get; set; }
+
+        /// <summary>
+        /// Gets or sets the last registry snapshot checked for newly registered types.
+        /// </summary>
+        public IEnumerable<EventTypeSchema>? LastComparedEventTypes { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether a rebuild replaced or removed the stored read model.
+        /// </summary>
+        public bool ReadModelReplaced { get; set; }
+
+        /// <summary>
+        /// Gets or sets the rebuild the batches belong to, or null when they are handled onto the stored read model.
+        /// </summary>
+        public PartitionRebuild? Rebuild { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether the batch is delivered as several calls, so that a position already attempted

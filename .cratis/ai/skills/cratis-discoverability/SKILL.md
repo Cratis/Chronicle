@@ -146,9 +146,9 @@ These are generated; check the rendered result and fix the generator, not the pa
 
 | Gate | What it enforces |
 | --- | --- |
-| SEO lint | Fails on descriptions outside 120-160 characters and on shared descriptions; fails pull requests whose duplicate browser titles within a section exceed the baseline; warns on missing descriptions above the baseline. Both baselines are 0. |
+| SEO lint | Warns on descriptions outside 120-160 characters or shared (errors only with `SEO_STRICT_DESCRIPTIONS=1`, unset in CI); fails pull requests whose duplicate browser titles within a section exceed the baseline; warns on missing descriptions above the baseline. Both baselines are 0. |
 | Baseline update | Only to lower a baseline after a fix; never raise one to pass. |
-| LLM export budgets | Every `llms-small.txt` at most 400,000 bytes and every `llms-full.txt` at most 19,000,000 bytes, site-wide and per product or family; pull requests fail above them. Trim curation and duplication, never raise a budget. |
+| LLM export budgets | Every `llms-small.txt` at most 400,000 bytes and every `llms-full.txt` at most 19,000,000 bytes (each `llms-quick.txt` at most 15,000), site-wide and per product or family; pull requests fail above them. Trim curation and duplication, never raise a budget. |
 | Link check | Internal links resolve after the build. |
 
 ### Structured data

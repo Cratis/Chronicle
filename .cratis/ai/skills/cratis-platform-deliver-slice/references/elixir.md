@@ -179,7 +179,7 @@ end
 - System roles: pass an authenticated `Cratis.Arc.Principal.new(id, name, roles: [...])` per call. Without `principal:` the call is anonymous and a restricted command refuses it. Appended events record that principal as their identity.
 - `tenant: ctx.namespace` keeps the follow-up in the namespace the trigger came from.
 - `handle/2` returns `:ok`, `{:error, reason}` (fails that event source's partition until recovered) or `{:ok, event_or_events}` to append directly to the trigger's source.
-- Pin `id:`. A defaulted id (the module name) warns, and a changed id is a new reactor that starts over from the first event.
+- Pin `id:`. A defaulted id derives from the full module name, so a rename or move changes it, and a changed id is a new reactor that starts over from the first event.
 - Replay control: `once_only: true` is never replayed; `once_only: [Event]` skips those handlers during replay; `handle_replay/2`, when defined, replaces `handle/2` for replayed events. `ctx.replaying?` tells which one.
 - A new reactor catches up on all history and runs its follow-ups for every past event. Set `start_at_tail: true` when only new events should trigger; it affects only the first registration.
 - Neither option stops redelivery after a failure. Make the follow-up idempotent: key it by the trigger and let a repeat succeed, or build an idempotency key from `ctx.delivery_id` (stable across redeliveries).

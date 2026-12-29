@@ -18,6 +18,8 @@ internal sealed class Federation(
     global::Cratis.Chronicle.Federation.IFederationStatus federationStatus,
     global::Cratis.Chronicle.Federation.IFederationCertificateRegistry federationCertificateRegistry,
     global::System.TimeProvider timeProvider,
+    global::Cratis.Chronicle.Federation.IFederationDialStatusSource federationDialStatusSource,
+    global::Orleans.IGrainFactory grainFactory,
     global::Microsoft.Extensions.Logging.ILogger<global::Cratis.Chronicle.Services.Federation.Federation> logger) : global::Cratis.Chronicle.Contracts.Federation.IFederation
 {
     /// <inheritdoc/>
@@ -80,13 +82,13 @@ internal sealed class Federation(
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> SetFederationGrant(global::Cratis.Chronicle.Contracts.Federation.SetFederationGrantRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute(
             commandPipeline,
-            new global::Cratis.Chronicle.Federation.SetFederationGrant(request.Id, request.ClientPin, request.EventStore, request.Namespaces, request.AllPublic, request.EventTypes));
+            new global::Cratis.Chronicle.Federation.SetFederationGrant(request.Id, request.ClientPin, request.EventStore, request.Namespaces, request.AllPublic, request.EventTypes, request.Audiences, request.ProtectedEventTypes));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> SetFederationPolicy(global::Cratis.Chronicle.Contracts.Federation.SetFederationPolicyRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute(
             commandPipeline,
-            new global::Cratis.Chronicle.Federation.SetFederationPolicy(request.Subject, (global::Cratis.Chronicle.Federation.FederationDirection)request.Direction, request.EventStore, request.Namespace, request.AllPublic, request.EventTypes));
+            new global::Cratis.Chronicle.Federation.SetFederationPolicy(request.Subject, (global::Cratis.Chronicle.Federation.FederationDirection)request.Direction, request.EventStore, request.Namespace, request.AllPublic, request.EventTypes, request.Audiences, request.ProtectedEventTypes));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> SuspendFederationPolicy(global::Cratis.Chronicle.Contracts.Federation.SuspendFederationPolicyRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -128,7 +130,7 @@ internal sealed class Federation(
         QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Federation.FederationEnrollmentStatusResponse>(
             async () =>
             {
-                var result = await global::Cratis.Chronicle.Federation.FederationEnrollmentStatus.CurrentEnrollmentStatus(federationCertificateRegistry, timeProvider, federationStatus);
+                var result = await global::Cratis.Chronicle.Federation.FederationEnrollmentStatus.CurrentEnrollmentStatus(federationCertificateRegistry, timeProvider, federationDialStatusSource);
                 return ToFederationEnrollmentStatusResponse(result);
             },
             exception => logger.QueryFailed(exception, "Federation", "CurrentEnrollmentStatus"));
@@ -172,7 +174,7 @@ internal sealed class Federation(
         QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.Federation.FederationSubjectLinkResponse>>(
             async () =>
             {
-                var result = await global::Cratis.Chronicle.Federation.FederationSubjectLink.AllSubjectLinks(federationCertificateRegistry, federationStatus);
+                var result = await global::Cratis.Chronicle.Federation.FederationSubjectLink.AllSubjectLinks(federationCertificateRegistry, federationStatus, grainFactory);
                 return result.Select(ToFederationSubjectLinkResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "Federation", "AllSubjectLinks"));
@@ -259,7 +261,9 @@ internal sealed class Federation(
             LastPull = source.LastPull is null ? null : (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset?)source.LastPull,
             EventsDelivered = source.EventsDelivered,
             BytesDelivered = source.BytesDelivered,
-            Throttled = source.Throttled
+            Throttled = source.Throttled,
+            Audiences = source.Audiences,
+            ProtectedEventTypes = source.ProtectedEventTypes
         };
 
     static global::Cratis.Chronicle.Contracts.Federation.FederationIssuedCertificateResponse ToFederationIssuedCertificateResponse(global::Cratis.Chronicle.Federation.FederationIssuedCertificate source) =>

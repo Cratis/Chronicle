@@ -127,7 +127,7 @@ test('all shipped frameworks, diagnostic guards, consumer restore, Docker and st
     assert.match(step(pack, moved[4]), /if: github\.event_name == 'pull_request'/);
     assert.equal(step(pack, moved[4]).match(/^        run: (.+)$/m)[1], 'dotnet pack ./Source/Clients/Packages.slnf --configuration Release -o "$RUNNER_TEMP/nuget-pack-check" -p:IsPackaging=true -p:Version=99.0.0 -p:PackageVersion=99.0.0 -p:SourceRevisionId=${{ github.sha }}');
     assert.ok(packages.indexOf(moved[1]) < packages.indexOf(moved[2]));
-    for (const name of ['Build development Docker image', 'Push development Docker image', 'Export image']) step(build, name);
+    for (const name of ['Build development Docker image', 'Save development Docker image', 'Upload development Docker image', 'Export image']) step(build, name);
 });
 
 test('failed, cancelled and skipped package verification or analyzers cannot turn the aggregate green', () => {

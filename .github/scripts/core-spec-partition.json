@@ -206,6 +206,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_FailedDelivery.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_FailedPartitionDetails.",
             "weight": 0.0005174992447227868
         },
@@ -235,6 +239,10 @@
         },
         {
             "prefix": "Cratis.Chronicle.Observation.for_HandledEventsReportDeduplication.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.Observation.for_ImpossibleObservations.",
             "weight": 0.0005174992447227868
         },
         {
@@ -583,6 +591,10 @@
         },
         {
             "prefix": "Cratis.Chronicle.Projections.Engine.for_Projection.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.Projections.Engine.for_ProjectionDispatch.",
             "weight": 0.0005174992447227868
         },
         {

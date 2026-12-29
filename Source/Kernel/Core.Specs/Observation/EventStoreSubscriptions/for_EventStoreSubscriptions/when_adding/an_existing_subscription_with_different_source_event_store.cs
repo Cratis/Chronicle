@@ -9,7 +9,11 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class an_existing_subscription_with_different_source_event_store : given.a_service_that_can_add
 {
-    void Establish() => _committed.Commit(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("test-subscription-id", "old-source-event-store", [new EventType("InvitationAccepted", 1)]));
+    void Establish()
+    {
+        _eventStores.Add("new-source-event-store");
+        _committed.Commit(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("test-subscription-id", "old-source-event-store", [new EventType("InvitationAccepted", 1)]));
+    }
 
     async Task Because() => await _service.Add(Request("new-source-event-store", new Contracts.Events.EventType { Id = "InvitationAccepted", Generation = 1 }));
 
