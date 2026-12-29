@@ -235,6 +235,13 @@ Every silo of the cluster needs the same key. Hosted federation (creating the au
 
 Put the new key at `KeyEncryptionKeyPath` and keep the old one at `PreviousKeyEncryptionKeyPath`. Keys wrapped under the old one stay readable, and everything wrapped from then on uses the new one.
 
+With several servers, do not change them one at a time. The identity is shared, and a server that renews under the new key writes an identity that servers still on the old key cannot unwrap. Rotate in this order:
+
+1. Mount the new key as `PreviousKeyEncryptionKeyPath` on every server, keep the current key at `KeyEncryptionKeyPath`, and restart all of them. Every server can now read keys wrapped with either key.
+2. Swap the two on every server, so the new key is at `KeyEncryptionKeyPath` and the old one at `PreviousKeyEncryptionKeyPath`, and restart them.
+
+Leave no unused enrollment code at `CodePath` while you rotate. A server that cannot unwrap the installed identity redeems an unused code and replaces the identity for the whole cluster, see [When one server had the wrong key](#when-one-server-had-the-wrong-key).
+
 - **An enrolled peer** re-wraps its key at its next renewal, which happens at half of the certificate lifetime. Once every certificate that was installed under the old key has been renewed, the previous key can go.
 - **The authority key** is stored once and cannot be re-wrapped in place, because internal secrets are write-once. The previous key therefore has to stay configured for as long as the authority exists. Replacing the KEK without replacing the authority is not possible. If the key itself is compromised, treat the authority key as compromised too and replace the authority, see [Authority lifetime](#authority-lifetime).
 
