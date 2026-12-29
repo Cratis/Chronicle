@@ -122,7 +122,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, context.ReplayEpoch is not null, null));
+        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context, null));
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -166,7 +166,7 @@ public class ProjectionObserverSubscriber(
             Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
             foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
             {
-                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, context.ReplayEpoch is not null, budgetElapsed));
+                var (result, notification) = await HandleRun(partition, run, buildNotification, (context, budgetElapsed));
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     failure = FailureInPage(page, partition, run, result, lastSuccessful);
@@ -594,7 +594,7 @@ public class ProjectionObserverSubscriber(
         Key partition,
         IEnumerable<AppendedEvent> events,
         Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification,
-        (ObservationOrigin Origin, bool HasReplayEpoch, Func<bool>? BudgetElapsed) delivery)
+        (ObserverSubscriberContext Context, Func<bool>? BudgetElapsed) delivery)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -613,14 +613,14 @@ public class ProjectionObserverSubscriber(
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
             logger.WaitingForProduction(_key, watermark);
-            return (Branches.ProductionCatchUp.NotCaughtUp(events, delivery.Origin, TimeProvider.System), null);
+            return (Branches.ProductionCatchUp.NotCaughtUp(events, delivery.Context.Origin, TimeProvider.System), null);
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
         ProjectionEventContext? handledContext = null;
 
         // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
-        List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
+        List<IProjectionPipeline>? writers = delivery.Context.Origin == ObservationOrigin.Live ? [] : null;
         try
         {
             ProjectionEventContext? lastContext = null;
@@ -665,10 +665,23 @@ public class ProjectionObserverSubscriber(
                 // A replay retry carries its epoch even on the legacy path with no retry origin. The retry of a single
                 // partition replay stops at ReplayUpTo. The retry of a whole-observer replay has no limit, so newer events it reads
                 // count as replayed too: they park nothing, and the next live event does.
-                var isReplayRetry = delivery.HasReplayEpoch && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
-                var pipelineContext = handledContext = isReplayRetry && _pipeline is ProjectionPipeline futuresPipeline
-                    ? await futuresPipeline.HandleReplayRetry(eventToHandle)
-                    : await _pipeline.Handle(eventToHandle);
+                var isReplayRetry = delivery.Context.ReplayEpoch is not null && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
+                var projectionPipeline = _pipeline as ProjectionPipeline;
+                var pipelineContext = handledContext = (projectionPipeline, delivery.Context) switch
+                {
+                    ({ } replayRetry, _) when isReplayRetry => await replayRetry.HandleReplayRetry(eventToHandle),
+                    ({ } retry, { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position }) => await retry.HandleRetry(eventToHandle, position),
+                    _ => await _pipeline.Handle(eventToHandle)
+                };
+                if (pipelineContext.RefusedBy is { } storedPosition)
+                {
+                    var refusal = ObserverSubscriberResult.Failed(
+                        lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
+                        ObserverSubscriberResult.RefusedRetryReason) with { RefusedRetry = (sequenceNumber, storedPosition) };
+                    var confirmed = await ConfirmHandledWrites(refusal, partition, events, writers, (pipelineContext.FailedPartitions, false));
+                    return (confirmed.FailedPartition is null ? confirmed : confirmed with { RefusedRetry = null }, null);
+                }
+
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;

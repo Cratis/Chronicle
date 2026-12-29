@@ -1217,26 +1217,37 @@ public partial class Observer
         if (failures.State.IsFailed(partition))
         {
             logger.PartitionToCatchUpIsFailing(partition);
+            await ReleaseHandedOverCatchUp(partition);
             return;
         }
         Skips.ProbedFrom(partition, fromSequenceNumber);
         var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needCatchupResult = await NeedsCatchup(partition, fromSequenceNumber);
         var foundNothing = needCatchupResult.Match(needCatchup => !needCatchup, error => error == GetSequenceNumberError.NotFound);
-        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
+        if (foundNothing)
+        {
+            await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
+            await ReleaseHandedOverCatchUp(partition);
+        }
+
         await needCatchupResult.Match(
             needCatchup => needCatchup
                 ? StartCatchupJob(partition, fromSequenceNumber)
                 : Task.CompletedTask,
-            error =>
+            async error =>
             {
                 switch (error)
                 {
                     case GetSequenceNumberError.NotFound:
                         logger.LastHandledEventForPartitionUnavailable(partition, _observerKey);
-                        return Task.CompletedTask;
+                        break;
                     default:
-                        return PartitionFailed(partition, fromSequenceNumber, ["Event Sequence storage error caused partition to try recover"], string.Empty);
+                        var handedOver = HandedOverCatchUpOf(partition) is not null;
+                        await PartitionFailed(partition, fromSequenceNumber, ["Event Sequence storage error caused partition to try recover"], string.Empty);
+
+                        // The failure is stored, and its retry waits for the hold to go.
+                        if (handedOver && Failures.IsFailed(partition)) await ReleaseOwnerlessCatchUpHold(partition);
+                        break;
                 }
             });
     }

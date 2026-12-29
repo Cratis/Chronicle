@@ -14,7 +14,7 @@ public class with_the_first_subscription_using_the_whole_wait : given.a_service_
 
     async Task Establish()
     {
-        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions()), serializer: _committed.Serializer);
+        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions()), serializer: _committed.Serializer, eventTypes: _eventTypes);
         var first = new Definition("first", Source, []);
         var second = new Definition("second", Source, []);
         _committed.Commit(first);
