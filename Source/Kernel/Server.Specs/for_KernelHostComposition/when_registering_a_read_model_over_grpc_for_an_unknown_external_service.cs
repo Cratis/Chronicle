@@ -48,24 +48,26 @@ public class when_registering_a_read_model_over_grpc_for_an_unknown_external_ser
         var client = _channel.CreateGrpcService<IReadModels>();
         var headers = new Metadata { { "authorization", $"Bearer {_token}" } };
         var context = new CallContext(new CallOptions(headers, cancellationToken: TestContext.Current.CancellationToken));
-        _error = await Catch.Exception<RpcException>(() => client.RegisterSingle(new()
-        {
-            EventStore = EventStore,
-            ReadModel = new()
+        _error = await Catch.Exception(() => client.RegisterSingle(
+            new()
             {
-                Type = new() { Identifier = "customers", Generation = 1 },
-                ContainerName = "customers",
-                DisplayName = "Customers",
-                ObserverType = ReadModelObserverType.Projection,
-                ObserverIdentifier = "customers",
-                Schema = "{\"type\":\"object\"}",
-                Sink = new()
+                EventStore = EventStore,
+                ReadModel = new()
                 {
-                    TypeId = WellKnownSinkTypes.ExternalService,
-                    ExternalService = new() { Service = ServiceName, Upsert = "Put", Remove = "Delete", Read = "Get" }
+                    Type = new() { Identifier = "customers", Generation = 1 },
+                    ContainerName = "customers",
+                    DisplayName = "Customers",
+                    ObserverType = ReadModelObserverType.Projection,
+                    ObserverIdentifier = "customers",
+                    Schema = "{\"type\":\"object\"}",
+                    Sink = new()
+                    {
+                        TypeId = WellKnownSinkTypes.ExternalService,
+                        ExternalService = new() { Service = ServiceName, Upsert = "Put", Remove = "Delete", Read = "Get" }
+                    }
                 }
-            }
-        }, context));
+            },
+            context)) as RpcException;
     }
 
     [Fact] void should_answer_with_a_failed_precondition() => _error.StatusCode.ShouldEqual(StatusCode.FailedPrecondition);
