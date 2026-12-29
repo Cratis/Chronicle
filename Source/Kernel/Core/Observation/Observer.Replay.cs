@@ -154,11 +154,15 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId)
     {
+        // A failed write may already have replaced the predecessor's claim in memory. Its report still owes that write.
+        if (_queuedPartitionReplayStarts.TryGetValue(partition, out var queued) && queued.PersistHandover &&
+            queued.ReplayPredecessorEpoch == ownershipEpoch && await ResumeQueuedReplayHandover(partition)) return;
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         var replayedWildcard = ReaderScope.IsWildcard && replayedEventTypes.Length > 0 &&
             await GetReplayRequest(jobId) is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true } request &&
             request.Key == partition && request.FromSequenceNumber == EventSequenceNumber.First;
-        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch) || HasQueuedPartitionReplayStart(partition)) return;
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+        if (await ResumeQueuedReplayHandover(partition)) return;
         if (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob)
         {
             IgnoredPartitionReplayCompletion(logger, partition, jobId, trackedJob);
@@ -180,7 +184,7 @@ public partial class Observer
         var start = jobId == JobId.NotSet ? null : TakePartitionReadStart(partition, _ => _.Replay == jobId);
         ForgetPartitionReplayRetryStarts(partition);
         var isTrackedReplay = _partitionReplayJobs.Remove(partition, out var startedJob) && jobId == startedJob;
-        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard, start, isTrackedReplay);
+        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard, start, isTrackedReplay, ownershipEpoch);
 
         // The next partition that waits to be continued can start now.
         if (continued is not null) ScheduleOwnerlessReplayRepair([]);
@@ -479,6 +483,7 @@ public partial class Observer
     /// <param name="replayedWildcard">Whether the completed job read with wildcard scope.</param>
     /// <param name="start">Where the job started reading, when this activation started it.</param>
     /// <param name="isTrackedReplay">Whether the job is the replay this activation started last for the partition.</param>
+    /// <param name="ownershipEpoch">The epoch of the replay reporting completion, if known.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Live delivery holds back a partition while it is replaying, so the replay marker must come down however the
@@ -486,9 +491,9 @@ public partial class Observer
     /// Events held back while it replayed are handed to catch-up from the furthest event the replay read.
     /// If no read or held-back boundary is known (including legacy jobs), catch-up falls back to the partition's start.
     /// </remarks>
-    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false, PartitionReadStart? start = null, bool isTrackedReplay = false)
+    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false, PartitionReadStart? start = null, bool isTrackedReplay = false, ulong? ownershipEpoch = null)
     {
-        if (IsRetired || _removed || HasQueuedPartitionReplayStart(partition)) return;
+        if (IsRetired || _removed || await ResumeQueuedReplayHandover(partition)) return;
         var subscription = _subscription;
         var run = _partitionProgressRun;
         var invalidations = _partitionProgressInvalidations;
@@ -572,7 +577,7 @@ public partial class Observer
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
         if (hasFollowUp && !HasNewerReplay() &&
-            await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true, onHoldGranted: ReleaseSupersededCatchUp)) return;
+            await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true, onHoldGranted: ReleaseSupersededCatchUp, replayPredecessorEpoch: ownershipEpoch)) return;
 
         await WriteStateAsync();
         if (IsRetired || _removed || HasNewerReplay()) return;
@@ -626,6 +631,7 @@ public partial class Observer
             return;
         }
 
+        await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
         var request = new PendingPartitionReplay(sequenceNumber, eventTypes.ToArray(), retainOtherCounts);
         if (State.ReplayingPartitions.Contains(partition) || IsHeldByCatchUp(partition))
         {
@@ -649,7 +655,7 @@ public partial class Observer
     async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, QueuedPartitionReplayStart? queued = null)
     {
         var (sequenceNumber, eventTypesToReplay, retainOtherCounts) = request;
-        await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
+        if (queued is not null) await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         ForgetPartitionProgress(partition);
         logger.AttemptReplayPartition(partition, sequenceNumber);
@@ -805,7 +811,7 @@ public partial class Observer
             return false;
         }
 
-        return await StartPendingPartitionReplay(partition, heldBackFrom);
+        return await StartPendingPartitionReplay(partition, heldBackFrom, persistHandover: true);
     }
 
     /// <summary>
@@ -815,16 +821,17 @@ public partial class Observer
     /// <param name="heldBackFrom">The first position its predecessor did not deliver.</param>
     /// <param name="persistHandover">Whether the predecessor's completion still needs to be stored.</param>
     /// <param name="onHoldGranted">Releases a superseded catch-up hold after the replay hold is stored.</param>
+    /// <param name="replayPredecessorEpoch">The completed replay's epoch, before the attempted handover write changed the claim in memory.</param>
     /// <returns>Whether a queued replay took over the hold.</returns>
-    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, bool persistHandover = false, Action? onHoldGranted = null)
+    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, bool persistHandover = false, Action? onHoldGranted = null, ulong? replayPredecessorEpoch = null)
     {
         if (State.RunningState == ObserverRunningState.Replaying || !_pendingPartitionReplays.TryGetValue(partition, out var pending)) return false;
-        if (_queuedPartitionReplayStarts.ContainsKey(partition)) return true;
+        if (await ResumeQueuedReplayHandover(partition)) return true;
 
         // Claim the handover before any await in preparation can let live delivery or routing through.
         State.ReplayingPartitions.Add(partition);
         _partitionHoldsVersion++;
-        var start = new QueuedPartitionReplayStart(pending[0], heldBackFrom, persistHandover, onHoldGranted);
+        var start = new QueuedPartitionReplayStart(pending[0], heldBackFrom, persistHandover, onHoldGranted) { ReplayPredecessorEpoch = replayPredecessorEpoch };
         _queuedPartitionReplayStarts.Add(partition, start);
         await TryStartQueuedPartitionReplay(partition, start);
         return true;
@@ -839,11 +846,28 @@ public partial class Observer
         if (IsObserverReplaying() || !CanContinueStateWrite()) return;
         foreach (var (partition, start) in _queuedPartitionReplayStarts.ToArray())
         {
-            if (ReferenceEquals(_queuedPartitionReplayStarts.GetValueOrDefault(partition), start))
+            if (!IsCurrentQueuedReplayStart(partition, start)) continue;
+            try
             {
                 await TryStartQueuedPartitionReplay(partition, start);
             }
+            catch (Exception exception) when (start.PersistHandover && IsCurrentQueuedReplayStart(partition, start))
+            {
+                ReportQueuedReplayStartFailure(partition, start, exception);
+            }
         }
+    }
+
+    /// <summary>
+    /// Finishes an outstanding handover when its predecessor reports completion again, without reapplying its results.
+    /// </summary>
+    /// <param name="partition">The completed partition.</param>
+    /// <returns>Whether the completion was already applied in memory.</returns>
+    async Task<bool> ResumeQueuedReplayHandover(Key partition)
+    {
+        if (!_queuedPartitionReplayStarts.TryGetValue(partition, out var start) || !HoldsReplay(partition, null)) return false;
+        if (start.PersistHandover) await TryStartQueuedPartitionReplay(partition, start);
+        return true;
     }
 
     /// <summary>
@@ -854,30 +878,74 @@ public partial class Observer
     /// <returns>Awaitable task.</returns>
     async Task TryStartQueuedPartitionReplay(Key partition, QueuedPartitionReplayStart start)
     {
-        if (start.AttemptInFlight) return;
+        if (start.AttemptInFlight || !HasQueuedPartitionReplayStart(partition)) return;
         start.AttemptInFlight = true;
         try
         {
-            if (!HasQueuedPartitionReplayStart(partition) || !CanContinueStateWrite()) return;
             if (start.PersistHandover)
             {
                 var writes = _persistedStateWrites;
                 await WriteStateAsync();
-                if (!CanContinueQueuedReplayAfterWrite(partition, writes)) return;
+                if (!CanContinueQueuedReplayAfterWrite(partition, writes)) throw new ObserverActivationSealed(_observerKey);
                 start.PersistHandover = false;
             }
 
-            await StartPartitionReplay(partition, start.Request, start);
+            if (CanContinueStateWrite()) await StartPartitionReplay(partition, start.Request, start);
         }
-        catch (Exception exception) when (ReferenceEquals(_queuedPartitionReplayStarts.GetValueOrDefault(partition), start))
+        catch (GlobalProjectionReplayNotSupported exception) when (!start.PersistHandover && IsCurrentQueuedReplayStart(partition, start))
         {
-            QueuedPartitionReplayPreparationFailed(logger, start.FailureReported ? LogLevel.Debug : LogLevel.Warning, exception, partition);
-            start.FailureReported = true;
+            await RefuseQueuedPartitionReplay(partition, start, exception);
+        }
+        catch (Exception exception) when (!start.PersistHandover && IsCurrentQueuedReplayStart(partition, start))
+        {
+            ReportQueuedReplayStartFailure(partition, start, exception);
         }
         finally
         {
             start.AttemptInFlight = false;
         }
+    }
+
+    /// <summary>
+    /// Discards a replay whose projection now has a global sink, retaining the handover position for the next request or catch-up.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The refused replay.</param>
+    /// <param name="exception">The permanent replay refusal.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task RefuseQueuedPartitionReplay(Key partition, QueuedPartitionReplayStart start, GlobalProjectionReplayNotSupported exception)
+    {
+        QueuedPartitionReplayRefused(logger, exception, partition);
+        DequeuePartitionReplay(partition);
+        if (_pendingPartitionReplays.TryGetValue(partition, out var pending))
+        {
+            _queuedPartitionReplayStarts.Add(partition, new(pending[0], start.HeldBackFrom, false, start.OnHoldGranted));
+            return;
+        }
+
+        var from = start.HeldBackFrom.IsActualValue ? start.HeldBackFrom : EventSequenceNumber.First;
+        await ReleasePartitionReplay(partition, from, null);
+    }
+
+    /// <summary>
+    /// Tests whether a preparation error still belongs to the queue, not a submitted job.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The attempt that failed.</param>
+    /// <returns>Whether this is still the current queued start.</returns>
+    bool IsCurrentQueuedReplayStart(Key partition, QueuedPartitionReplayStart start) =>
+        ReferenceEquals(_queuedPartitionReplayStarts.GetValueOrDefault(partition), start);
+
+    /// <summary>
+    /// Reports the first retryable failure as a warning and subsequent failures at debug level.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The queued start that failed.</param>
+    /// <param name="exception">The reason for the failure.</param>
+    void ReportQueuedReplayStartFailure(Key partition, QueuedPartitionReplayStart start, Exception exception)
+    {
+        QueuedPartitionReplayPreparationFailed(logger, start.FailureReported ? LogLevel.Debug : LogLevel.Warning, exception, partition);
+        start.FailureReported = true;
     }
 
     /// <summary>
@@ -917,6 +985,15 @@ public partial class Observer
     /// <param name="partition">The held partition.</param>
     [LoggerMessage("Could not prepare the queued replay of partition {Partition}; the request and hold are kept for retry")]
     static partial void QueuedPartitionReplayPreparationFailed(ILogger logger, LogLevel level, Exception exception, Key partition);
+
+    /// <summary>
+    /// Reports that the queued replay was permanently refused.
+    /// </summary>
+    /// <param name="logger">The observer's logger.</param>
+    /// <param name="exception">The reason the replay is unsupported.</param>
+    /// <param name="partition">The held partition.</param>
+    [LoggerMessage(LogLevel.Warning, "Refused the queued replay of partition {Partition} because its projection has a global sink")]
+    static partial void QueuedPartitionReplayRefused(ILogger logger, Exception exception, Key partition);
 
     /// <summary>
     /// Reports the job-boundary refusal only after the transition and its release have finished.
@@ -1017,6 +1094,11 @@ public partial class Observer
         /// Gets or sets whether the handover write is still owed.
         /// </summary>
         public bool PersistHandover { get; set; } = PersistHandover;
+
+        /// <summary>
+        /// Gets the completed replay's claim epoch, if it reported one.
+        /// </summary>
+        public ulong? ReplayPredecessorEpoch { get; init; }
 
         /// <summary>
         /// Gets or sets the count reset once its snapshot has been read and subtracted from the totals.
