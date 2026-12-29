@@ -8,7 +8,9 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Patches;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.DependencyInjection;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -21,6 +23,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <param name="grainFactory"><see cref="IGrainFactory"/> for getting the namespaces, event sequences and reindex admission.</param>
 /// <param name="storage"><see cref="IStorage"/> for checking whether a namespace holds any data.</param>
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
+/// <param name="clusterReleases">The releases the cluster runs, which decide whether owed rebuilds are tracked.</param>
 /// <remarks>
 /// Rebuilding is decided here, when the definitions are registered, rather than by each event sequence grain when it
 /// notices the change. A grain only knows what changed while it is active and still holds the definitions it had
@@ -33,13 +36,54 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// </para>
 /// </remarks>
 [Singleton]
-public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILogger<ConstraintIndexes> logger) : IConstraintIndexes
+public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILogger<ConstraintIndexes> logger, IClusterReleases? clusterReleases = null) : IConstraintIndexes
 {
     /// <inheritdoc/>
-    public async Task RebuildStaleIndexes(
+    public Task RebuildStaleIndexes(
         EventStoreName eventStore,
         IReadOnlyCollection<IConstraintDefinition> previous,
-        IReadOnlyCollection<IConstraintDefinition> current)
+        IReadOnlyCollection<IConstraintDefinition> current) => RebuildStaleIndexes(eventStore, previous, current, null);
+
+    /// <inheritdoc/>
+    public async Task<ConstraintReindexCoverage> RebuildOwedIndexes(
+        EventStoreName eventStore,
+        IReadOnlyCollection<IConstraintDefinition> previous,
+        IReadOnlyCollection<IConstraintDefinition> current,
+        IReadOnlyCollection<ConstraintIndexTarget> covered)
+    {
+        var progress = new ConstraintReindexProgress(covered);
+        await RebuildStaleIndexes(eventStore, previous, current, progress);
+        return progress.Coverage;
+    }
+
+    /// <inheritdoc/>
+    public async Task<JobId> Reindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes)
+    {
+        await RefreshConstraints(eventStore, @namespace, eventSequenceId);
+        if (!ConstraintReindexObligationsFloor.IsReached(clusterReleases))
+        {
+            var result = await StartReindex(eventStore, @namespace, eventSequenceId, changes);
+            return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}"));
+        }
+
+        var admission = await Admit(eventStore, @namespace, eventSequenceId, changes);
+        if (admission.TryGetError(out var failure))
+        {
+            throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {failure}");
+        }
+
+        var admitted = admission.AsT0;
+        await SettleOwed(eventStore, @namespace, eventSequenceId, changes, admitted.Waiting);
+        return admitted.Refusal is null
+            ? admitted.JobId!
+            : throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {admitted.Refusal}");
+    }
+
+    async Task RebuildStaleIndexes(
+        EventStoreName eventStore,
+        IReadOnlyCollection<IConstraintDefinition> previous,
+        IReadOnlyCollection<IConstraintDefinition> current,
+        ConstraintReindexProgress? progress)
     {
         if (!current.OfType<UniqueConstraintDefinition>().Any())
         {
@@ -51,27 +95,21 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
         try
         {
             var namespaces = await grainFactory.GetGrain<INamespaces>(eventStore).GetAll();
-            await Task.WhenAll(namespaces.Select(@namespace => RebuildStaleIndexes(eventStore, @namespace, previous, current)));
+            await Task.WhenAll(namespaces.Select(@namespace => RebuildStaleIndexes(eventStore, @namespace, previous, current, progress)));
         }
         catch (Exception ex)
         {
+            progress?.Failed(null, null, $"Listing the namespaces failed with {ex.GetType().Name}.");
             logger.FailedRebuildingStaleIndexesForEventStore(eventStore, ex);
         }
-    }
-
-    /// <inheritdoc/>
-    public async Task<JobId> Reindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes)
-    {
-        await RefreshConstraints(eventStore, @namespace, eventSequenceId);
-        var result = await StartReindex(eventStore, @namespace, eventSequenceId, changes);
-        return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}"));
     }
 
     async Task RebuildStaleIndexes(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         IReadOnlyCollection<IConstraintDefinition> previous,
-        IReadOnlyCollection<IConstraintDefinition> current)
+        IReadOnlyCollection<IConstraintDefinition> current,
+        ConstraintReindexProgress? progress)
     {
         try
         {
@@ -83,11 +121,12 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
             var eventSequences = await grainFactory.GetEventSequences(eventStore, @namespace).GetEventSequences();
             foreach (var eventSequenceId in eventSequences)
             {
-                await RebuildStaleIndexes(eventStore, @namespace, eventSequenceId, previous, current);
+                await RebuildStaleIndexes(eventStore, @namespace, eventSequenceId, previous, current, progress);
             }
         }
         catch (Exception ex)
         {
+            progress?.Failed(@namespace, null, $"Finding the event sequences failed with {ex.GetType().Name}.");
             logger.FailedRebuildingStaleIndexes(eventStore, @namespace, ex);
         }
     }
@@ -97,12 +136,14 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
         IReadOnlyCollection<IConstraintDefinition> previous,
-        IReadOnlyCollection<IConstraintDefinition> current)
+        IReadOnlyCollection<IConstraintDefinition> current,
+        ConstraintReindexProgress? progress)
     {
-        // A rebuild is only asked for once, so a failure for one event sequence must not keep the others from being rebuilt.
+        // A failure for one event sequence must not keep the others from being rebuilt.
         try
         {
             var changes = ConstraintDefinitionComparison.GetReindexChanges(previous, current, eventSequenceId);
+            changes = progress?.NotCovered(@namespace, eventSequenceId, changes) ?? changes;
             if (changes.Count == 0)
             {
                 return;
@@ -117,11 +158,70 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
                 return;
             }
 
-            await StartReindex(eventStore, @namespace, eventSequenceId, changes);
+            if (progress is null)
+            {
+                await StartReindex(eventStore, @namespace, eventSequenceId, changes);
+                return;
+            }
+
+            var result = await Admit(eventStore, @namespace, eventSequenceId, changes);
+            if (result.TryGetError(out var error))
+            {
+                progress.Failed(@namespace, eventSequenceId, error);
+                return;
+            }
+
+            progress.Requested(@namespace, eventSequenceId, changes, result.AsT0.Waiting);
         }
         catch (Exception ex)
         {
+            progress?.Failed(@namespace, eventSequenceId, $"Requesting the reindex failed with {ex.GetType().Name}.");
             logger.FailedRebuildingStaleIndexesForEventSequence(eventStore, @namespace, eventSequenceId, ex);
+        }
+    }
+
+    async Task<Result<ConstraintReindexAdmitted, string>> Admit(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes)
+    {
+        logger.StartingReindex(eventStore, @namespace, eventSequenceId);
+        var result = await grainFactory.GetGrain<IConstraintReindexAdmission>(new EventSequenceKey(eventSequenceId, eventStore, @namespace)).Admit(new(eventSequenceId, changes));
+        if (result.TryGetError(out var error))
+        {
+            logger.FailedStartingReindex(eventStore, @namespace, eventSequenceId, error);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Tell the reconciler which rebuilds an operator has started, so that it does not start them once more.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the event sequence belongs to.</param>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the event sequence belongs to.</param>
+    /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> of the event sequence.</param>
+    /// <param name="changes">The requested changes.</param>
+    /// <param name="waiting">The constraints that are only waiting for a rebuild, and therefore still owed.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task SettleOwed(
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        IReadOnlyCollection<ConstraintDefinitionChange> changes,
+        IReadOnlyCollection<ConstraintReindexWaiting> waiting)
+    {
+        var started = changes.Where(change => waiting.All(_ => _.Name != change.Name)).ToArray();
+        if (started.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await grainFactory.GetGrain<IConstraintReindexReconciler>(eventStore).Cover(@namespace, eventSequenceId, started);
+        }
+        catch (Exception ex)
+        {
+            // The rebuild has started. At worst the reconciler starts it once more.
+            logger.FailedSettlingOwedReindex(eventStore, @namespace, eventSequenceId, ex);
         }
     }
 

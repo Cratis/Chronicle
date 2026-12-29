@@ -27,6 +27,7 @@ public class and_telemetry_distinguishes_an_application_from_a_repeat : Specific
         broadcasts.GetChannelWriter<ConstraintsChanged>(Arg.Any<ChannelId>()).Returns(Substitute.For<IBroadcastChannelWriter<ConstraintsChanged>>());
         silo.AddService(client);
         silo.AddService(Substitute.For<IConstraintIndexes>());
+        silo.AddService(Substitute.For<Storage.IStorage>());
         silo.AddService(Substitute.For<ILogger<Constraints>>());
         silo.AddService(_telemetry);
         _grain = await silo.CreateGrainAsync<Constraints>(new ConstraintsKey("store"));

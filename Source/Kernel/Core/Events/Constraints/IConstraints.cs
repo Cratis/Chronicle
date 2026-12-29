@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Storage.Events.Constraints;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Events.Constraints;
@@ -9,6 +11,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <summary>
 /// Defines the constraints system for an event store.
 /// </summary>
+[Version(1)]
 public interface IConstraints : IGrainWithStringKey
 {
     /// <summary>
@@ -48,4 +51,18 @@ public interface IConstraints : IGrainWithStringKey
     /// </remarks>
     [AlwaysInterleave]
     Task<ConstraintsVersion> GetVersion();
+
+    /// <summary>
+    /// Get the stored obligations to rebuild constraint indexes, once no registration is in progress.
+    /// </summary>
+    /// <returns>The <see cref="ConstraintReindexObligationId"/> of every stored obligation.</returns>
+    /// <remarks>
+    /// Must not interleave with <see cref="Register"/>. An obligation is stored before the definitions that cause it, so
+    /// a reader that did not wait could find the former definitions still stored, conclude that nothing is owed and
+    /// remove the obligation.
+    /// <para>
+    /// Call it only while <see cref="Releases.ConstraintReindexObligationsFloor"/> is reached; an earlier release does not have it.
+    /// </para>
+    /// </remarks>
+    Task<IReadOnlyCollection<ConstraintReindexObligationId>> GetOwedReindexes();
 }

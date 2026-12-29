@@ -89,6 +89,15 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
+    /// Gets the first release that stores the obligation to rebuild constraint indexes and serves the grain calls that settle it (#7096).
+    /// </summary>
+    /// <remarks>
+    /// The lowest prerelease of 19.277.0 is used, so that the prerelease images continuous integration builds before the release
+    /// also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ConstraintReindexObligations = new(19, 277, 0, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

@@ -36,7 +36,7 @@ internal static class ConstraintReindexAdmissionDecision
             var same = Array.Find(active, job => change.Revision is not null && RevisionOf(job, change.Name) == change.Revision && !mayHaveIndexedAnother(job.Id, change.Name));
             if (same is not null)
             {
-                outcome.Reused.Add(same.Id);
+                outcome.Reused.Add((change, same));
             }
             else if (active.Length > 0)
             {
@@ -109,6 +109,16 @@ internal static class ConstraintReindexAdmissionDecision
     /// <returns>True if it can; otherwise false.</returns>
     public static bool CanFinishReindex(JobStatus status) => status is
         JobStatus.None or JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running;
+
+    /// <summary>
+    /// Check whether a job with a given status is stored with everything it needs to be resumed after a stop.
+    /// </summary>
+    /// <param name="status">The <see cref="JobStatus"/>.</param>
+    /// <returns>True if it is; otherwise false.</returns>
+    /// <remarks>
+    /// A job that stopped while it was still preparing can be removed as dead without ever running.
+    /// </remarks>
+    public static bool HasFinishedPreparing(JobStatus status) => status is JobStatus.StartingSteps or JobStatus.Running;
 
     static bool Holds(JobState job, ConstraintName name) =>
         ((ReindexConstraintsRequest)job.Request).Changes.Any(_ => _.Name == name);

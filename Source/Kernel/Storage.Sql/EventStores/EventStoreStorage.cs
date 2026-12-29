@@ -117,6 +117,9 @@ public class EventStoreStorage(
     public ISequenceQueryStorage SequenceQueries { get; } = new SequenceQueries.SequenceQueryStorage(eventStore, database);
 
     /// <inheritdoc/>
+    public IConstraintReindexObligationStorage ConstraintReindexObligations { get; } = new Constraints.ConstraintReindexObligationStorage(eventStore, database);
+
+    /// <inheritdoc/>
     public Chronicle.Storage.Registrations.IRegistrationIntentStorage RegistrationIntents { get; } = new Registrations.RegistrationIntentStorage(eventStore, database);
 
     /// <inheritdoc/>

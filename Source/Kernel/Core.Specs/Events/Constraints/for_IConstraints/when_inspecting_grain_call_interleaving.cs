@@ -14,6 +14,7 @@ public class when_inspecting_grain_call_interleaving : Specification
 {
     [Fact] void should_interleave_getting_the_version() => IsInterleaved(nameof(IConstraints.GetVersion)).ShouldBeTrue();
     [Fact] void should_interleave_getting_the_definitions() => IsInterleaved(nameof(IConstraints.GetDefinitions)).ShouldBeTrue();
+    [Fact] void should_not_interleave_getting_the_owed_reindexes() => IsInterleaved(nameof(IConstraints.GetOwedReindexes)).ShouldBeFalse();
     [Fact] void should_not_interleave_registering() => IsInterleaved(nameof(IConstraints.Register)).ShouldBeFalse();
 
     static bool IsInterleaved(string methodName) => Attribute.IsDefined(typeof(IConstraints).GetMethod(methodName)!, typeof(AlwaysInterleaveAttribute));

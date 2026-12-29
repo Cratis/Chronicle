@@ -149,6 +149,11 @@ public class EventStoreDbContext(DbContextOptions<EventStoreDbContext> options) 
     public DbSet<ConstraintDefinition> Constraints { get; set; }
 
     /// <summary>
+    /// Gets or sets the constraint reindex obligations DbSet.
+    /// </summary>
+    public DbSet<ConstraintReindexObligationEntry> ConstraintReindexObligations { get; set; }
+
+    /// <summary>
     /// Gets or sets the event store subscriptions DbSet.
     /// </summary>
     public DbSet<EventStoreSubscriptionDefinition> EventStoreSubscriptions { get; set; }
@@ -198,6 +203,8 @@ public class EventStoreDbContext(DbContextOptions<EventStoreDbContext> options) 
 
         modelBuilder.Entity<Registrations.RegistrationIntentEntry>().ToTable(WellKnownTableNames.RegistrationIntents).HasKey(row => row.Id);
         modelBuilder.Entity<Registrations.RegistrationIntentEntry>().Property(row => row.Id).HasMaxLength(64).ValueGeneratedNever();
+        modelBuilder.Entity<ConstraintReindexObligationEntry>().ToTable(WellKnownTableNames.ConstraintReindexObligations).HasKey(row => row.Id);
+        modelBuilder.Entity<ConstraintReindexObligationEntry>().Property(row => row.Id).HasMaxLength(36).ValueGeneratedNever();
         modelBuilder.Entity<EventStoreInitialization>().ToTable(WellKnownTableNames.EventStoreInitialization);
         modelBuilder.Entity<Generations.GenerationInitializationReceiptRow>().ToTable(WellKnownTableNames.GenerationInitializationReceipts).HasKey(row => new { row.Step, row.Subject });
         modelBuilder.Entity<Generations.GenerationInitializationBlockerRow>().ToTable(WellKnownTableNames.GenerationInitializationBlockers).HasKey(row => new { row.Kind, row.Subject });
