@@ -272,7 +272,8 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
             NullLogger<ProjectionPipeline>.Instance,
             _sink.EnsureProvenance);
         var pipelines = Substitute.For<IProjectionPipelineManager>();
-        pipelines.GetFor(_observerKey.EventStore, _observerKey.Namespace, _projection).Returns(pipeline);
+        var binding = new ProjectionPipelineBinding(_projection, pipeline);
+        pipelines.GetBindingFor(_observerKey.EventStore, _observerKey.Namespace, _projection, Arg.Any<Func<bool>>()).Returns(binding);
         silo.AddService(pipelines);
 
         var key = _subscription.GetSubscriberKeyFor(_partition, SiloAddress.Zero).ToString();

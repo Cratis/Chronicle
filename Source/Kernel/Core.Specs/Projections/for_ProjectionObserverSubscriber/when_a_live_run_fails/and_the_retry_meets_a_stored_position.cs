@@ -54,7 +54,8 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
             Substitute.For<IReplayScopedCache>(),
             NullLogger<ProjectionPipeline>.Instance,
             () => Task.CompletedTask);
-        _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection).Returns(pipeline);
+        var binding = new ProjectionPipelineBinding(_projection, pipeline);
+        _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>()).Returns(binding);
         await _subscriber.OnProjectionDefinitionsChanged(_definition);
 
         _result = await _subscriber.OnNext(_partition, [_event], new(null)
