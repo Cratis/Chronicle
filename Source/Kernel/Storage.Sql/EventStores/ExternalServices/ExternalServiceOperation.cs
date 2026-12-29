@@ -44,4 +44,29 @@ public class ExternalServiceOperation
     /// Gets or sets the gRPC body field.
     /// </summary>
     public string BodyField { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the renames of read model properties in the request body.
+    /// </summary>
+    public IDictionary<string, string> BodyMap { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets the read model properties that are not sent.
+    /// </summary>
+    public IList<string> BodyOmit { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the properties added to the request body.
+    /// </summary>
+    public IDictionary<string, string> BodyValues { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets the path in the response to the instance.
+    /// </summary>
+    public string ResponsePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the properties that select the instance in a list.
+    /// </summary>
+    public IDictionary<string, string> ResponseMatch { get; set; } = new Dictionary<string, string>();
 }
