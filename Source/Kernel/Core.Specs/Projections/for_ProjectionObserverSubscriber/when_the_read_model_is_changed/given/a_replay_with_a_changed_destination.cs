@@ -175,10 +175,12 @@ public class a_replay_with_a_changed_destination : for_ProjectionObserverSubscri
 
         internal bool FailsToDrain { get; set; }
 
+        internal bool FailsToBegin { get; set; }
+
         Task ISink.BeginReplay(ReplayContext context)
         {
             Begins++;
-            return BeginReplay(context);
+            return FailsToBegin ? Task.FromException(new TimeoutException()) : BeginReplay(context);
         }
 
         Task<BulkFlushResult> ISink.FlushBulk() => Task.FromResult(new BulkFlushResult(WindowId, []));
