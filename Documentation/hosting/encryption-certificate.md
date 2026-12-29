@@ -246,7 +246,7 @@ flowchart LR
 | --- | --- |
 | **Data Protection keys** | New keys are protected with the active certificate; any certificate in the ring can unprotect, so keys written before the rotation stay readable |
 | **OpenIddict** — the internal OAuth authority | Every certificate in the ring is registered, so tokens issued under the previous one keep validating. OpenIddict chooses which certificate *issues* by its own rule — it prefers the X.509 key with the furthest expiration date, not the one Chronicle marks active. In a normal rotation the new certificate outlives the old one and the two agree; promote a certificate that expires *earlier* than one still in the ring and OpenIddict keeps issuing under the longer-lived one |
-| **Webhook credentials** — Chronicle's value encryption | Values are written with the active certificate and carry the key id of the certificate that protected them, so a value needing a retired certificate is reported as such instead of failing as if it were corrupt. An existing value is rewritten when the credential is changed, or when the webhook is registered again and the value was not written with the active certificate |
+| **Webhook credentials** — Chronicle's value encryption | Values are written with the active certificate and carry the key id of the certificate that protected them, so a value needing a retired certificate is reported as such instead of failing as if it were corrupt. An existing value is rewritten when the credential is changed, or when the webhook is registered again and the value cannot be read or was not written with the active certificate |
 
 > [!IMPORTANT]
 > Finish a rolling upgrade before rotating, and before creating or changing webhook credentials during

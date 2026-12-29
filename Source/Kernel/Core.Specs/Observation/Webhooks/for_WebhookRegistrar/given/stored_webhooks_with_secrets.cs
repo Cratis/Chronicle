@@ -76,9 +76,6 @@ public class stored_webhooks_with_secrets : a_webhook_registrar
 
     protected static string StoredSecretWith(IEncryption encryption) => encryption.Encrypt(StoredSecret);
 
-    protected static bool IsProtectedBy(X509Certificate2 certificate, string value) =>
-        value.StartsWith($"{Encryption.KeyIdPrefix}:{certificate.Thumbprint}:", StringComparison.Ordinal);
-
     protected void Store(string password, string token, string clientSecret) =>
         _webhooks.GetWebhookDefinitions().Returns(WebhooksWith(password, token, clientSecret).Select(_ => _.ToChronicle()).ToArray());
 

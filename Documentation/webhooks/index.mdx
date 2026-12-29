@@ -233,7 +233,7 @@ for revision and protected-value behavior.
 
 ## Register a webhook again
 
-A client can register the same webhook at every start. If nothing in it has changed, its definition stays as it is and it is not replayed. A changed password, token or client secret is recorded and counts as a changed definition. After an [encryption certificate rotation](../hosting/encryption-certificate.md#rotating-the-certificate), the next registration counts as changed once, because the secret is stored again with the new certificate.
+A client can register the same webhook at every start. If nothing in it has changed, its definition stays as it is and it is not replayed. A changed password, token or client secret is recorded and counts as a changed definition. After an [encryption certificate rotation](../hosting/encryption-certificate.md#rotating-the-certificate), the next registration of a webhook with a password, token or client secret counts as changed, because the secret is stored again with the new certificate.
 
 ## Query registered webhooks
 
