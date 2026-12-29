@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
@@ -82,7 +84,7 @@ public sealed class WebhookRegistrar(
             var existingWebhooks = await webhooksManager.GetWebhookDefinitions();
             var existingWebhook = existingWebhooks.FirstOrDefault(w => w.Identifier.Value == webhook.Identifier);
             var chronicleWebhook = ResolveSigning(webhook, existingWebhook);
-            var encryptedWebhook = EncryptWebhookSecrets(chronicleWebhook);
+            var encryptedWebhook = EncryptWebhookSecrets(chronicleWebhook, existingWebhook?.Target.Authorization);
             var webhookKey = new WebhookKey(chronicleWebhook.Identifier, eventStore);
 
             var compareResult = await webhookDefinitionComparer.Compare(
@@ -375,18 +377,30 @@ public sealed class WebhookRegistrar(
         }
     }
 
-    Concepts.Observation.Webhooks.WebhookDefinition EncryptWebhookSecrets(Concepts.Observation.Webhooks.WebhookDefinition definition)
+    /// <summary>
+    /// Encrypts the secrets of a webhook, reusing what is stored for the secrets that have not changed.
+    /// </summary>
+    /// <remarks>
+    /// Encrypting the same secret twice gives two different texts, so an unchanged secret has to keep its stored
+    /// text for the definition to compare as unchanged.
+    /// </remarks>
+    /// <param name="definition">The definition holding the secrets as registered.</param>
+    /// <param name="stored">The stored authorization, or null when the webhook is not registered yet.</param>
+    /// <returns>The definition with its secrets encrypted.</returns>
+    Concepts.Observation.Webhooks.WebhookDefinition EncryptWebhookSecrets(
+        Concepts.Observation.Webhooks.WebhookDefinition definition,
+        WebhookAuthorization? stored)
     {
         var encryptedAuthorization = definition.Target.Authorization.Match(
             basic => (WebhookAuthorization)new BasicAuthorization(
                 basic.Username,
-                new Password(encryption.Encrypt(basic.Password.Value))),
+                new Password(EncryptSecret(basic.Password.Value, stored?.IsT0 == true ? stored.AsT0.Password.Value : null))),
             bearer => (WebhookAuthorization)new BearerTokenAuthorization(
-                new Token(encryption.Encrypt(bearer.Token.Value))),
+                new Token(EncryptSecret(bearer.Token.Value, stored?.IsT1 == true ? stored.AsT1.Token.Value : null))),
             oauth => (WebhookAuthorization)new OAuthAuthorization(
                 oauth.Authority,
                 oauth.ClientId,
-                new ClientSecret(encryption.Encrypt(oauth.ClientSecret.Value))) { Scope = oauth.Scope },
+                new ClientSecret(EncryptSecret(oauth.ClientSecret.Value, stored?.IsT2 == true ? stored.AsT2.ClientSecret.Value : null))) { Scope = oauth.Scope },
             none => WebhookAuthorization.None,
             managedIdentity => (WebhookAuthorization)managedIdentity);
 
@@ -396,6 +410,31 @@ public sealed class WebhookRegistrar(
             definition.Target.Headers);
 
         return definition with { Target = encryptedTarget };
+    }
+
+    string EncryptSecret(string secret, string? stored)
+    {
+        var encrypted = encryption.Encrypt(secret);
+
+        // A secret stored under another certificate is written again, so it moves to the active one before the other is retired.
+        return stored is not null && Encryption.IsProtectedBySameCertificate(stored, encrypted) && Holds(stored, secret)
+            ? stored
+            : encrypted;
+    }
+
+    bool Holds(string stored, string secret)
+    {
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(encryption.Decrypt(stored)),
+                Encoding.UTF8.GetBytes(secret));
+        }
+        catch (Exception exception) when (exception is CryptographicException or FormatException)
+        {
+            // A stored value that cannot be read is replaced by the registered one.
+            return false;
+        }
     }
 
     async Task AppendAuthorizationEvent(IEventSequence eventSequence, string webhookId, WebhookAuthorization authorization)
