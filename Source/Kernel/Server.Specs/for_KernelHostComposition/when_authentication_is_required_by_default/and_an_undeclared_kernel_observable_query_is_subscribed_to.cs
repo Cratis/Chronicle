@@ -41,4 +41,12 @@ public class and_an_undeclared_kernel_observable_query_is_subscribed_to : given.
         outcome.Received.Contains(ObservedNamespace).ShouldBeTrue();
         outcome.Endpoint.ShouldEqual(EndpointFor(route).DisplayName);
     }
+
+    [Fact]
+    async Task should_send_the_namespaces_to_the_identity_ticket_caller_over_the_hub()
+    {
+        var outcome = await Subscribe(SubscriptionRoute.HubWebSocket, CreateIdentityTicket());
+
+        outcome.Received.Contains(ObservedNamespace).ShouldBeTrue();
+    }
 }
