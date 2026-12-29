@@ -417,7 +417,7 @@ public sealed class WebhookRegistrar(
         var encrypted = encryption.Encrypt(secret);
 
         // A secret stored under another certificate is written again, so it moves to the active one before the other is retired.
-        return stored is not null && Encryption.IsProtectedBySameCertificate(stored, encrypted) && Holds(stored, secret)
+        return stored is not null && Security.Encryption.IsProtectedBySameCertificate(stored, encrypted) && Holds(stored, secret)
             ? stored
             : encrypted;
     }
