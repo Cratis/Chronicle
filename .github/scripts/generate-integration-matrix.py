@@ -76,7 +76,7 @@ BATCHES = {
 # Namespaces that run in a restricted set of configurations, or not at all in this matrix.
 CONFIG_RESTRICTED = (
     "SqlServerAlertIncidents", "for_KernelTlsLifecycle", "for_PerProcessActivation",
-    "for_OccurrenceProcessRecovery", "for_ContainerStartup", "GraphProjections",
+    "for_OccurrenceProcessRecovery", "for_ContainerStartup", "GraphProjections", "for_ExternalServiceSinks",
 )
 
 # The Neo4j lane of GraphProjections that runs with a database per namespace: Neo4j Enterprise, under its Evaluation Agreement (Cratis/Chronicle#5739).
@@ -424,6 +424,9 @@ CONFIG_FILTERS = {
     # is not what they exercise. In-process covers MongoDB without building the kernel image; every other backend is covered out of process,
     # which also proves a graph is projected the same way whatever stores the event log.
     "GraphProjections": lambda mode, database, _: mode == "inprocess" or database != "mongodb",
+    # The external services are loopback servers of the test process, so the specs ([InProcessFact]) execute only when the kernel runs
+    # in the test process. Out of process every fact skips and the job would run zero tests, so this namespace runs in the in-process MongoDB lane only.
+    "for_ExternalServiceSinks": lambda mode, database, _: mode == "inprocess" and database == "mongodb",
     # Process recovery owns a PostgreSQL database and an external kernel regardless of lane settings.
     # Schedule it only once, in the lane matching the infrastructure it actually exercises.
     "for_OccurrenceProcessRecovery": lambda mode, database, _: mode == "outofprocess" and database == "postgresql",
