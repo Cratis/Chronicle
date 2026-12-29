@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -36,6 +37,29 @@ internal static class ImpossibleObservations
         // before the delivery handles none of it, which is what it says.
         return result.State == ObserverSubscriberState.Failed && reported < first;
     }
+
+    /// <summary>
+    /// Checks whether this delivery retries a failed partition, even if its origin is catch-up or replay.
+    /// </summary>
+    /// <param name="context">The context of the delivery.</param>
+    /// <returns>Whether this is a failed partition retry.</returns>
+    internal static bool IsFailedPartitionRetry(this ObserverSubscriberContext context) =>
+        context.RetriesFailedPartition == true || context.Origin == ObservationOrigin.Retry;
+
+    /// <summary>
+    /// Refuses an impossible observation, keeping a retry from clearing the failure on a false success.
+    /// </summary>
+    /// <param name="result">The impossible result the client reported.</param>
+    /// <param name="context">The context of the delivery.</param>
+    /// <param name="first">The first event sent.</param>
+    /// <param name="last">The last event sent.</param>
+    /// <returns>The refused result, with no events handled.</returns>
+    internal static ObserverSubscriberResult Refused(this ObserverSubscriberResult result, ObserverSubscriberContext context, EventSequenceNumber first, EventSequenceNumber last) =>
+        context.IsFailedPartitionRetry() && result.State == ObserverSubscriberState.Ok
+            ? ObserverSubscriberResult.Failed(
+                EventSequenceNumber.Unavailable,
+                $"The subscriber reported an impossible position {result.LastSuccessfulObservation.Value}; the first event sent was {first.Value} and the last was {last.Value}.")
+            : result.WithNothingHandled();
 
     /// <summary>
     /// Creates a result that reports none of the delivered events as handled.
