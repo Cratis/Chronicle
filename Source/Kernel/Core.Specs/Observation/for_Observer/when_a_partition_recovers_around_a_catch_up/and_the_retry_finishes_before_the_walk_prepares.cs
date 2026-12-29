@@ -64,7 +64,11 @@ public class and_the_retry_finishes_before_the_walk_prepares : given.a_failing_p
 
         var step = new a_partition_step_run();
         await step.InitializeAsync();
-        await step.Run(_observer, subscription, _pageSubscriber, events,
+        await step.Run(
+            _observer,
+            subscription,
+            _pageSubscriber,
+            events,
             new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, EventSequenceNumber.Max, EventObservationState.None, request.EventTypes));
         _deliveredToPartition.ShouldEqual(new ulong[] { 9UL, 11UL });
     }

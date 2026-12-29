@@ -28,6 +28,7 @@ public class a_performing_job_step : Specification
     protected IPersistentState<HandleEventsForObserverState> _stateStorage;
     protected TestKitSilo _silo = new();
     protected Storage.IStorage _storage;
+
     /// <summary>The job states read by steps that skip catch-up exclusions.</summary>
     protected IJobStorage _jobStorage;
     protected IObserver _observer;
