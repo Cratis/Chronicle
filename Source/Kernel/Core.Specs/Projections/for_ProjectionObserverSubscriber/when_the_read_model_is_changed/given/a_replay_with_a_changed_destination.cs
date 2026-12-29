@@ -16,7 +16,6 @@ using Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.InMemory.ReadModels;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
@@ -24,6 +23,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
+using ReplayContexts = Cratis.Chronicle.Storage.InMemory.ReadModels.ReplayContexts;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_the_read_model_is_changed.given;
 
