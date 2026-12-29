@@ -24,7 +24,7 @@ public class and_a_date_is_replaced_with_unreadable_text(MongoDBFixture fixture)
     async Task should_clear_the_previously_stored_date(string? value)
     {
         using var harness = new MongoSinkHarness { Fixture = fixture };
-        var schema = JsonSchema.FromJson("""
+        var schema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{"id":{"type":"string"},"day":{"type":"string","format":"date"}}}
             """);
         var model = new ReadModelDefinition(

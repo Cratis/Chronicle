@@ -46,7 +46,7 @@ public class a_grandchild_waiting_for_a_usable_temporal_parent : a_keyed_project
 
     async Task Establish()
     {
-        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
+        _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"string","format":"date"},"lastValue":{"type":"string"},
               "notes":{"type":"array","items":{"type":"object","properties":{

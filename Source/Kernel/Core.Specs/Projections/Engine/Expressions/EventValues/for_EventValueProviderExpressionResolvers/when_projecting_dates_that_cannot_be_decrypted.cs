@@ -17,7 +17,7 @@ public class when_projecting_dates_that_cannot_be_decrypted : given.an_appended_
     [InlineData("security", "EncryptedSubject")]
     async Task should_project_null_to_an_unprotected_date(string category, string type)
     {
-        var schema = JsonSchema.FromJson($$$$"""
+        var schema = await JsonSchema.FromJsonAsync($$$$"""
             {"type":"object","properties":{"day":{"type":"string","format":"date","{{{{category}}}}":[{"metadataType":"{{{{type}}}}","details":""}]}}}
             """);
         var protection = new SubjectProtection();

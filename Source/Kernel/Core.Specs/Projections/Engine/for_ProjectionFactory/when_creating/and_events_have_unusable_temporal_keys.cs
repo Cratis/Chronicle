@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_creating;
 
+[PerFactSpecificationLifecycle]
 public class and_events_have_unusable_temporal_keys : given.a_keyed_projection_pipeline
 {
     public static IEnumerable<object[]> UnusableKeys =>
@@ -143,7 +144,7 @@ public class and_events_have_unusable_temporal_keys : given.a_keyed_projection_p
             "flat" => (parts, "$flatComposite(keyPart=keyPart,group=group)"),
             _ => ($"\"id\":{part}", "keyPart")
         };
-        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson($$"""
+        _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync($$"""
             {"type":"object","properties":{ {{key}},"lastValue":{"type":"string"},"count":{"type":"integer","format":"int64"} } }
             """);
         if (shape == "flat")
