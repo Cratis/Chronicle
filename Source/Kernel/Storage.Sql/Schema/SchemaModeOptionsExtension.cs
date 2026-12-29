@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Configuration;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Storage.Sql.Schema;
 
@@ -23,6 +24,11 @@ internal sealed class SchemaModeOptionsExtension(SchemaMode mode) : IDbContextOp
     /// Gets the schema policy.
     /// </summary>
     internal SchemaMode Mode { get; } = mode;
+
+    /// <summary>
+    /// Gets the kernel logger for SQLite migration lock diagnostics.
+    /// </summary>
+    internal ILogger? MigrationLogger { get; init; }
 
     /// <inheritdoc/>
     public void ApplyServices(IServiceCollection services)
