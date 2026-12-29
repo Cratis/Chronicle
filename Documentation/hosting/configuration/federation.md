@@ -240,7 +240,7 @@ Put the new key at `KeyEncryptionKeyPath` and keep the old one at `PreviousKeyEn
 
 #### When the key-encryption key is lost
 
-A kernel that starts with another key-encryption key cannot unwrap the private key of its installed identity. It then neither dials nor renews, and its log says that the installed federation identity cannot be unwrapped. `GetStatus()` still reports the certificate, with `Connected` as false and, when the kernel dials, the reason in `LastError`. A key file that is missing, unreadable or malformed is reported as that instead, and never replaces an identity.
+A kernel that starts with another key-encryption key cannot unwrap the private key of its installed identity. It then neither dials nor renews, and its log says that the installed federation identity cannot be unwrapped. `GetStatus()` still reports the certificate, with `Connected` as false and, when the kernel dials, the reason in `LastError`. A key file that is missing, unreadable or malformed is reported as that instead, and never replaces an identity. That includes a configured `PreviousKeyEncryptionKeyPath` whose file is not mounted: the identity may still be wrapped with that key. Mount the file or clear the setting. The only exception is a `Development` environment, which generates a missing current key file and so starts with a new key.
 
 Check the key file on every server of the cluster first. They all need the same key, and one server with a wrong key looks exactly like a lost key.
 
@@ -250,7 +250,7 @@ Check the key file on every server of the cluster first. They all need the same 
 
 ##### When one server had the wrong key
 
-The identity is shared by the cluster. If one server runs with a wrong key and gets a new, unused code, it replaces the identity for all of them, and the servers with the right key cannot unwrap the new one. To recover:
+The identity is shared by the cluster. If one server runs with a wrong key and gets a new, unused code, it replaces the identity for all of them, and the servers with the right key cannot unwrap the new one. Even a code the authority then refuses clears a renewal key that was pending for the unreadable identity, because that key cannot be used by this server anyway. To recover:
 
 1. Put the right key at `KeyEncryptionKeyPath` on every server, and restart them.
 2. Create a new enrollment on the authority and redeem its code on one server.
@@ -272,7 +272,7 @@ The code is one string carrying the public endpoint, the SHA-256 fingerprint of 
 
 The customer redeems it on their own kernel with `IChronicleClient.Federation.Redeem(code)`, or with the `RedeemFederationEnrollment` command.
 
-The kernel generates a key pair locally, so the private key never leaves it. It fetches the authority certificate and checks it against the fingerprint in the code before it sends anything, then sends a certificate request and the token. It verifies the server certificate chains to that root, so the connection is trusted by the code and not by the system trust store. The identity in the issued certificate comes from the enrollment, never from the request: the request is only used for its public key. The kernel records the certificate, and the key wrapped by the key-encryption key, in its system event log and takes them into use without a restart. Redeeming again while already enrolled with the same authority changes nothing.
+The kernel generates a key pair locally, so the private key never leaves it. It fetches the authority certificate and checks it against the fingerprint in the code before it sends anything, then sends a certificate request and the token. It verifies the server certificate chains to that root, so the connection is trusted by the code and not by the system trust store. The identity in the issued certificate comes from the enrollment, never from the request: the request is only used for its public key. The kernel records the certificate, and the key wrapped by the key-encryption key, in its system event log and takes them into use without a restart. Redeeming again while already enrolled with the same authority changes nothing. Redeeming the same code again after it replaced an unreadable identity also changes nothing.
 
 For automated deployments, put the code in a file and set `Federation:Enrollment:CodePath`. A kernel that is not yet enrolled redeems it at startup, and so does a kernel whose installed identity [cannot be unwrapped](#when-the-key-encryption-key-is-lost), unless the file still holds the code that identity came from. Check that every server has the right key-encryption key before you put a new code there: one server with a wrong key and an unused code [replaces the identity for the whole cluster](#when-one-server-had-the-wrong-key). Do not put the code inline in configuration. The code is spent once redeemed, so after a successful redemption the kernel deletes the file when its process can. If it cannot, it logs a warning without the file path content and you remove the file yourself.
 
