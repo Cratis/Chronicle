@@ -990,6 +990,7 @@ public partial class Observer
     /// <param name="writes">The number of confirmed writes before this write.</param>
     /// <param name="isReplayCompletionReport">Whether the caller must not acknowledge completion without a confirmed handover.</param>
     /// <returns>Whether preparation can proceed.</returns>
+    /// <exception cref="ObserverActivationSealed">A replay job reported completion, but its handover was not confirmed in storage.</exception>
     bool CanContinueQueuedReplayAfterWrite(Key partition, ulong writes, bool isReplayCompletionReport = false)
     {
         var confirmed = writes != _persistedStateWrites && CanContinueStateWrite() && HasQueuedPartitionReplayStart(partition);

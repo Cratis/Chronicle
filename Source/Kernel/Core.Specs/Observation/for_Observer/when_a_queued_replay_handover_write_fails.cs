@@ -53,8 +53,8 @@ public class when_a_queued_replay_handover_write_fails : given.an_observer_with_
         _jobsManager.ClearReceivedCalls();
         _snapshot.WriteStateAsync().Returns(_ => Task.FromException(new InvalidOperationException("handover write failed")));
 
-        (await Catch.Exception(ReportCompletion)).ShouldBeOfExactType<InvalidOperationException>();
-        (await Catch.Exception(ReportCompletion)).ShouldBeOfExactType<InvalidOperationException>();
+        (await Cratis.Specifications.Catch.Exception(ReportCompletion)).ShouldBeOfExactType<InvalidOperationException>();
+        (await Cratis.Specifications.Catch.Exception(ReportCompletion)).ShouldBeOfExactType<InvalidOperationException>();
         StartedRequests<ReplayObserverPartitionRequest>().ShouldBeEmpty();
 
         _snapshot.WriteStateAsync().Returns(Task.CompletedTask);
