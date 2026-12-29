@@ -47,6 +47,11 @@ public static class WellKnownProperties
     public const string LastHandledByNamespace = "__lastHandled";
 
     /// <summary>
+    /// The property name for claims held by the sink on a read model row.
+    /// </summary>
+    public const string Claims = "__claims";
+
+    /// <summary>
     /// All the kernel bookkeeping property names.
     /// </summary>
     /// <remarks>

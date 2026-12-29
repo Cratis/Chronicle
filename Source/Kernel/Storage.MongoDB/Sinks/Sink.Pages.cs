@@ -29,7 +29,7 @@ public partial class Sink : ISinkPages
         await new SinkPagePrefetch(timeMode.Converter).Prefetch(Collection, keys, (key, document) => found[SinkCacheKey.Identity(timeMode.Converter.ToBsonValue(key))] = document);
         var schema = readModel.GetSchemaForLatestGeneration();
         return [.. keys.Select(key => found.TryGetValue(SinkCacheKey.Identity(timeMode.Converter.ToBsonValue(key)), out var document)
-            ? timeMode.ExpandoObjectConverter.ToExpandoObject(document, schema)
+            ? ToState(document, timeMode, schema)
             : null)];
     }
 

@@ -19,42 +19,56 @@ namespace Cratis.Chronicle.Sinks;
 public class HttpExternalServiceTransport(ExternalServiceDefinition service, IExternalServiceHttpClientFactory httpClientFactory) : IExternalServiceTransport
 {
     /// <inheritdoc/>
-    public async Task<JsonObject?> Read(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task<JsonObject?> Read(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken)
     {
-        using var response = await Send(operation, key, null, call, cancellationToken);
+        using var response = await Send(operation, key, null, null, call, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(operation, response);
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(body)) return null;
-        return JsonNode.Parse(body) as JsonObject
-            ?? throw new ExternalServiceCallFailed(service.Name.Value, operation, "the response was not a JSON object.");
+
+        var parsed = JsonNode.Parse(body);
+        var definition = Operation(operation);
+        if (parsed is not (JsonObject or JsonArray))
+        {
+            throw new ExternalServiceCallFailed(service.Name.Value, operation, "the response was not a JSON object.");
+        }
+
+        return ExternalServiceRequestShape.Select(parsed, definition, key, service.Name.Value, operation);
     }
 
     /// <inheritdoc/>
-    public async Task Upsert(string operation, string key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task Upsert(string operation, ExternalServiceKey key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken, JsonObject? current = null)
     {
-        using var response = await Send(operation, key, state, call, cancellationToken);
+        using var response = await Send(operation, key, state, current, call, cancellationToken);
         EnsureSuccess(operation, response);
     }
 
     /// <inheritdoc/>
-    public async Task Remove(string operation, string key, ExternalServiceCall call, CancellationToken cancellationToken)
+    public async Task Remove(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken)
     {
-        using var response = await Send(operation, key, null, call, cancellationToken);
+        using var response = await Send(operation, key, null, null, call, cancellationToken);
 
         // Removing what is already gone is what the caller wanted.
         if (response.StatusCode == HttpStatusCode.NotFound) return;
         EnsureSuccess(operation, response);
     }
 
+    static string ContentTypeOf(ExternalServiceOperation operation) => operation.Body switch
+    {
+        ExternalServiceOperationBody.Patch => "application/json-patch+json",
+        ExternalServiceOperationBody.MergePatch => "application/merge-patch+json",
+        _ => "application/json"
+    };
+
     static HttpMethod MethodOf(ExternalServiceOperation operation) => new(operation.Method.Trim().ToUpperInvariant());
 
-    async Task<HttpResponseMessage> Send(string name, string key, JsonObject? state, ExternalServiceCall call, CancellationToken cancellationToken)
+    async Task<HttpResponseMessage> Send(string name, ExternalServiceKey key, JsonObject? state, JsonObject? current, ExternalServiceCall call, CancellationToken cancellationToken)
     {
         var operation = Operation(name);
         using var client = await httpClientFactory.Create(service);
-        var route = operation.Route.Replace(ExternalServiceOperation.KeyPlaceholder, Uri.EscapeDataString(key), StringComparison.Ordinal);
+        var route = ExternalServiceRequestShape.ResolveRoute(operation.Route, key, state, service.Name.Value, name);
         var target = CaptureRoute.Resolve(service.Name.Value, client.BaseAddress, route);
         using var request = new HttpRequestMessage(MethodOf(operation), target);
         request.Options.Set(WebhookRequestOptions.EventStore, call.EventStore);
@@ -69,9 +83,9 @@ public class HttpExternalServiceTransport(ExternalServiceDefinition service, IEx
         request.Headers.TryAddWithoutValidation(ExternalServiceCall.IdempotencyHeader, call.IdempotencyKey);
         request.Headers.TryAddWithoutValidation(ExternalServiceCall.CorrelationHeader, call.CorrelationId);
 
-        if (state is not null && operation.Body == ExternalServiceOperationBody.ReadModel)
+        if (state is not null && ExternalServiceRequestShape.Body(operation, state, current, service.Name.Value, name) is { } body)
         {
-            request.Content = new StringContent(state.ToJsonString(), Encoding.UTF8, "application/json");
+            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, ContentTypeOf(operation));
         }
 
         // The client timeout does not cover reading the body once the headers are read, so the whole call is bounded here.

@@ -35,4 +35,7 @@ internal static partial class ConstraintIndexesLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed rebuilding stale constraint indexes for event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId}")]
     internal static partial void FailedRebuildingStaleIndexesForEventSequence(this ILogger<ConstraintIndexes> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Failed recording the constraint reindex an operator started for event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId}; it may be started once more")]
+    internal static partial void FailedSettlingOwedReindex(this ILogger<ConstraintIndexes> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, Exception exception);
 }

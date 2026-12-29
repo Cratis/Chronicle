@@ -392,6 +392,11 @@ public static class WellKnownCollectionNames
     public const string RegistrationIntents = "registration-intents";
 
     /// <summary>
+    /// The collection that holds the constraint index rebuilds an event store owes.
+    /// </summary>
+    public const string ConstraintReindexObligations = "constraint-reindex-obligations";
+
+    /// <summary>
     /// The collection that holds trigger definitions.
     /// </summary>
     public const string TriggerDefinitions = "trigger-definitions";

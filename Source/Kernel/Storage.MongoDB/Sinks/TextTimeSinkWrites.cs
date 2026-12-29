@@ -39,6 +39,14 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
         collection.UpdateOneAsync(filter, update, Prepare(options));
 
     /// <inheritdoc/>
+    public async Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options)
+    {
+        options.Hint = TextTimeContainer.IndexName;
+        options.BypassDocumentValidation = true;
+        return await collection.FindOneAndUpdateAsync(filter, update, options);
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Hinting the container index for a condition on another property would read every document. The matches are found first,
     /// with whatever index the server chooses, and then updated by identifier. The condition is part of every update, so a

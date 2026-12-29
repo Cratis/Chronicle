@@ -38,4 +38,10 @@ public class ExternalServiceSinkConfiguration
     /// </summary>
     [ProtoMember(5)]
     public ExternalServiceReplay Replay { get; set; }
+
+    /// <summary>
+    /// Gets or sets the further services the same state is written to, in order after the first. A removal goes the other way, the last service first.
+    /// </summary>
+    [ProtoMember(6)]
+    public IList<ExternalServiceSinkTarget> Then { get; set; } = [];
 }

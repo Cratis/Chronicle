@@ -88,6 +88,15 @@ public interface IEventStoreStorage
     IConstraintsStorage Constraints { get; }
 
     /// <summary>
+    /// Gets the storage of the constraint index rebuilds the event store owes.
+    /// </summary>
+    /// <remarks>
+    /// The default keeps nothing. With a provider that does not implement this storage, a rebuild that is required when a
+    /// constraint is registered can still be lost if the kernel stops, or fails to start it, before it has been stored.
+    /// </remarks>
+    IConstraintReindexObligationStorage ConstraintReindexObligations => NoConstraintReindexObligations.Instance;
+
+    /// <summary>
     /// Gets the event-store-level unique-constraint encoding key storage, shared by all namespaces.
     /// </summary>
     /// <exception cref="UniqueConstraintEncodingStorageNotSupported">The provider has not implemented encoding-key storage.</exception>

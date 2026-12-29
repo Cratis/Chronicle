@@ -456,6 +456,11 @@ public static class WellKnownTableNames
     public const string RegistrationIntents = "RegistrationIntents";
 
     /// <summary>
+    /// The table that holds the constraint index rebuilds an event store owes.
+    /// </summary>
+    public const string ConstraintReindexObligations = "ConstraintReindexObligations";
+
+    /// <summary>
     /// The table that holds lifecycle fan-out intents.
     /// </summary>
     public const string LifecycleFanOutIntents = "LifecycleFanOutIntents";

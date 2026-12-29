@@ -27,6 +27,7 @@ using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Sinks;
 using Cratis.Chronicle.Storage;
 using Grpc.Core;
 using ProtoBuf.Grpc;
@@ -127,6 +128,10 @@ internal sealed class ReadModels(
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }
+        catch (ExternalServiceSinkRefused exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
     }
 
     /// <inheritdoc/>
@@ -173,6 +178,10 @@ internal sealed class ReadModels(
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }
         catch (ReadModelContainerReservedForReplay exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
+        catch (ExternalServiceSinkRefused exception)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }

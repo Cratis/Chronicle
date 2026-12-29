@@ -48,9 +48,9 @@ public class Routing(
     internal bool NextEventLookupFailed { get; private set; }
 
     /// <summary>
-    /// Gets an optional check for a partition replay start awaiting confirmation from the job store.
+    /// Gets an optional check for a partition replay start that is preparing or awaiting job-store confirmation.
     /// </summary>
-    internal Func<Key, bool>? HasUnconfirmedReplayStart { get; init; }
+    internal Func<Key, bool>? ReplayStartOwnsHold { get; init; }
 
     /// <summary>
     /// Gets whether the last routing pass ended because looking up the events threw.
@@ -198,9 +198,9 @@ public class Routing(
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
 
-        // Routing's outstanding-only listing cannot settle a lost start answer, even for an unstamped replay.
+        // Routing's outstanding-only listing cannot settle preparation or a lost start answer, even for an unstamped replay.
         var ownerlessReplay = replaying.Where(partition =>
-            !ownedReplay.Contains(partition) && HasUnconfirmedReplayStart?.Invoke(partition) != true).ToArray();
+            !ownedReplay.Contains(partition) && ReplayStartOwnsHold?.Invoke(partition) != true).ToArray();
 
         // A replay whose claim says from where it holds the partition is not released blindly: it keeps its marker
         // and the observer settles it outside this turn.
@@ -329,10 +329,9 @@ public class Routing(
     /// </summary>
     /// <remarks>
     /// Events of a partition being replayed are left to the catch-up that follows its replay.
-    /// Events of failed partitions are owned by their retry jobs and a catch-up skips them, exactly as
-    /// <see cref="Observing.OnEnter"/> stays quiet while the observer has failed partitions. Treating them as
-    /// falling behind produces a catch-up with zero work that completes without moving the observer, which
-    /// routes again to the same verdict without end. When the key index cannot tell, catch-up is assumed to have work.
+    /// Catch-up skips failed partitions. Like <see cref="Observing.OnEnter"/>, this check does not route again
+    /// when only those partitions are behind. Counting their events would repeatedly start catch-ups with no work,
+    /// leaving the observer in the same position. When the key index cannot tell, catch-up is assumed to have work.
     /// </remarks>
     /// <param name="state">The current <see cref="ObserverState"/>.</param>
     /// <returns>True if catching up has events to handle, false otherwise.</returns>

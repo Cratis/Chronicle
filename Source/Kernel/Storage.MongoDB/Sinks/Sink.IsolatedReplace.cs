@@ -97,6 +97,10 @@ public partial class Sink
         var replacement = timeMode.ExpandoObjectConverter is ExpandoObjectConverter typed
             ? typed.ToBsonDocumentForWrite(state, schema)
             : timeMode.ExpandoObjectConverter.ToBsonDocument(state, schema);
+        if (replacement.Contains(WellKnownProperties.Claims) && ReservesClaimField)
+        {
+            replacement.Remove(WellKnownProperties.Claims);
+        }
         replacement["_id"] = timeMode.Converter.ToBsonValue(key);
         return replacement;
     }

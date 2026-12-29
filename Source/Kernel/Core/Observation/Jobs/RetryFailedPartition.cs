@@ -60,8 +60,8 @@ public class RetryFailedPartition(
                 return;
             }
 
-            // The step succeeded having read only events the observer's filters exclude: there is nothing for the
-            // subscriber to handle up to there, so the failure is resolved without claiming any event was handled.
+            // The step succeeded because the observer's filters excluded the events it read or the subscriber reported
+            // that it handled none. Resolve the failure without claiming any event was handled.
             // Whether anything arrived for the partition after what the step read is decided by the observer once the
             // failure is cleared - checking here would race with appends live delivery skips while it is failed.
             if (State.LastScannedEventSequenceNumber.IsActualValue)

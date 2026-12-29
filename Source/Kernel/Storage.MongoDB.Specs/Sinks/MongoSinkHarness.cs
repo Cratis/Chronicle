@@ -3,9 +3,11 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -40,11 +42,32 @@ public class MongoSinkHarness : ISinkHarness
     /// </remarks>
     public string? ConnectionString { get; set; }
 
+    /// <summary>Gets or sets the callback observing commands sent to the server.</summary>
+    public Action<CommandStartedEvent>? CommandStarted { get; set; }
+
+    /// <summary>Gets or sets the callback observing commands the server failed.</summary>
+    public Action<CommandFailedEvent>? CommandFailed { get; set; }
+
+    /// <summary>Gets or sets a hook wrapping writes for deterministic server-rejection scenarios.</summary>
+    public Func<ISinkWrites, ISinkWrites>? WrapWrites { get; set; }
+
     /// <inheritdoc/>
     public ISink CreateSink(ReadModelDefinition definition)
     {
         _databaseName = MongoDBSpecDatabaseNames.New();
-        _client = new MongoClient(ConnectionString ?? Fixture!.ConnectionString);
+        var settings = MongoClientSettings.FromConnectionString(ConnectionString ?? Fixture!.ConnectionString);
+        settings.ClusterConfigurator = cluster =>
+        {
+            if (CommandStarted is { } started)
+            {
+                cluster.Subscribe(started);
+            }
+            if (CommandFailed is { } failed)
+            {
+                cluster.Subscribe(failed);
+            }
+        };
+        _client = new MongoClient(settings);
         var database = _client.GetDatabase(_databaseName);
         Database = database;
 
@@ -52,11 +75,12 @@ public class MongoSinkHarness : ISinkHarness
         var expandoObjectConverter = new ExpandoObjectConverter(typeFormats);
         var collections = new SinkCollections(definition, database);
         var mongoDBConverter = new MongoDBConverter(expandoObjectConverter, typeFormats, definition, NullLogger<MongoDBConverter>.Instance);
-        var changesetConverter = new ChangesetConverter(definition, mongoDBConverter, collections, expandoObjectConverter);
+        var writes = WrapWrites?.Invoke(UnfencedSinkWrites.Instance) ?? UnfencedSinkWrites.Instance;
+        var changesetConverter = new ChangesetConverter(definition, mongoDBConverter, collections, expandoObjectConverter, NullLogger<ChangesetConverter>.Instance, writes);
 
         var changeStreams = new ReadModelChangeStreams(NullLogger<ReadModelChangeStreams>.Instance);
 
-        return new Sink(definition, mongoDBConverter, collections, changesetConverter, expandoObjectConverter, changeStreams);
+        return new Sink(definition, mongoDBConverter, collections, changesetConverter, expandoObjectConverter, changeStreams, NullLogger<Sink>.Instance, writes);
     }
 
     /// <inheritdoc/>

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.RegularExpressions;
 using Cratis.Chronicle.Contracts.ExternalServices;
 using Cratis.Chronicle.Contracts.Primitives;
 using Cratis.Chronicle.Contracts.Security;
@@ -10,7 +11,7 @@ namespace Cratis.Chronicle.ExternalServices;
 /// <summary>
 /// Represents an implementation of <see cref="IExternalServiceBuilder"/>.
 /// </summary>
-public class ExternalServiceBuilder : IExternalServiceBuilder
+public partial class ExternalServiceBuilder : IExternalServiceBuilder
 {
     readonly Dictionary<string, string> _headers = [];
     readonly Dictionary<string, string> _options = [];
@@ -27,6 +28,9 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
     string _database = string.Empty;
     string _username = string.Empty;
     string _password = string.Empty;
+
+    [GeneratedRegex(@"\{[A-Za-z_][A-Za-z0-9_.\-]*\}", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Placeholder { get; }
 
     /// <inheritdoc/>
     public IExternalServiceBuilder Http(string url)
@@ -250,9 +254,9 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
             throw new InvalidOperationException($"The external service '{serviceName}' declares gRPC operations ({string.Join(", ", _grpcOperations)}), but it is not a gRPC endpoint.");
         }
 
-        if (_httpOperations.FirstOrDefault(_ => !_operations[_].Route.Contains("{key}", StringComparison.Ordinal)) is { } name)
+        if (_httpOperations.FirstOrDefault(_ => !Placeholder.IsMatch(_operations[_].Route)) is { } name)
         {
-            throw new InvalidOperationException($"The route of operation '{name}' of the external service '{serviceName}' must contain '{{key}}' where the key of the instance goes.");
+            throw new InvalidOperationException($"The route of operation '{name}' of the external service '{serviceName}' must contain '{{key}}', or a placeholder such as '{{group}}' for a part of the key, where the instance goes.");
         }
 
         if (_grpcOperations.FirstOrDefault(_ => !IsServiceMethod(_operations[_].Method)) is { } invalid)
