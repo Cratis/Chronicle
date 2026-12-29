@@ -56,4 +56,34 @@ public class ExternalServiceOperation
     /// </summary>
     [ProtoMember(8)]
     public IDictionary<string, bool> HeaderValuesSet { get; set; } = new Dictionary<string, bool>();
+
+    /// <summary>
+    /// Gets or sets, for HTTP, the renames of read model properties in the request body: the name the service expects to the read model property.
+    /// </summary>
+    [ProtoMember(9)]
+    public IDictionary<string, string> BodyMap { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets, for HTTP, the read model properties that are not sent.
+    /// </summary>
+    [ProtoMember(10)]
+    public IList<string> BodyOmit { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets, for HTTP, properties added to the request body. A value of <c language="csharp">{env:NAME}</c> is read from the environment when the request is built.
+    /// </summary>
+    [ProtoMember(11)]
+    public IDictionary<string, string> BodyValues { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets, for HTTP, the dot separated path in the response to the instance, or to the list that holds it. Empty means the response is the instance.
+    /// </summary>
+    [ProtoMember(12)]
+    public string ResponsePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets, for HTTP, the properties that select the instance in a list: the property in the response to a placeholder such as <c language="csharp">{member}</c> or text.
+    /// </summary>
+    [ProtoMember(13)]
+    public IDictionary<string, string> ResponseMatch { get; set; } = new Dictionary<string, string>();
 }

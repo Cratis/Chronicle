@@ -62,6 +62,13 @@ message ExternalServiceSinkConfiguration {
    string Remove = 3;
    string Read = 4;
    ExternalServiceReplay Replay = 5;
+   repeated ExternalServiceSinkTarget Then = 6;
+}
+message ExternalServiceSinkTarget {
+   string Service = 1;
+   string Upsert = 2;
+   string Remove = 3;
+   string Read = 4;
 }
 message FromDefinition {
    map<string,string> Properties = 1;
