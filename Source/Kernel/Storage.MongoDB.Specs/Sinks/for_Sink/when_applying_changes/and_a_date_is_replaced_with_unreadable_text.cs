@@ -9,7 +9,6 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -28,9 +27,18 @@ public class and_a_date_is_replaced_with_unreadable_text(MongoDBFixture fixture)
             {"type":"object","properties":{"id":{"type":"string"},"day":{"type":"string","format":"date"}}}
             """);
         var model = new ReadModelDefinition(
-            "dates", "dates", "Dates", ReadModelOwner.Client, ReadModelSource.Code,
-            ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None,
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []);
+            "dates",
+            "dates",
+            "Dates",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Projection,
+            ReadModelObserverIdentifier.Unspecified,
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration,
+            JsonSchema> { [ReadModelGeneration.First] 
+= schema },
+            []);
         var sink = harness.CreateSink(model);
         var collection = new SinkCollections(model, harness.Database).GetCollection();
         var key = new Key("root", ArrayIndexers.NoIndexers);
