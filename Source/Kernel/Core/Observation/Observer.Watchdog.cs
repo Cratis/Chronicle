@@ -84,6 +84,7 @@ public partial class Observer
         if (!await RecoverIfStuck()) await NudgeStalledJobs();
         await RepairOwnerlessReplays(CancellationToken.None);
         await RecheckUnconfirmedReplayStarts();
+        await RetryQueuedPartitionReplayStarts();
         await FlushDebouncedProgressState();
         await ReconcileAlertsIfNeeded();
         await ReleaseWhenDormant();

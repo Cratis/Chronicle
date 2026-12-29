@@ -83,7 +83,7 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task ReleaseRefusedPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch)
     {
-        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch) || HasQueuedPartitionReplayStart(partition)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
         if (ContinuedReplayOf(partition) is { } continued)
@@ -145,6 +145,7 @@ public partial class Observer
         ResetWaitingReplayStartBackoff();
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        _queuedPartitionReplayStarts.Clear();
         _countsRemovedForReplay.Clear();
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();

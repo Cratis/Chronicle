@@ -48,9 +48,9 @@ public class Routing(
     internal bool NextEventLookupFailed { get; private set; }
 
     /// <summary>
-    /// Gets an optional check for a partition replay start awaiting confirmation from the job store.
+    /// Gets an optional check for a partition replay start that is preparing or awaiting job-store confirmation.
     /// </summary>
-    internal Func<Key, bool>? HasUnconfirmedReplayStart { get; init; }
+    internal Func<Key, bool>? ReplayStartOwnsHold { get; init; }
 
     /// <summary>
     /// Gets whether the last routing pass ended because looking up the events threw.
@@ -198,9 +198,9 @@ public class Routing(
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
 
-        // Routing's outstanding-only listing cannot settle a lost start answer, even for an unstamped replay.
+        // Routing's outstanding-only listing cannot settle preparation or a lost start answer, even for an unstamped replay.
         var ownerlessReplay = replaying.Where(partition =>
-            !ownedReplay.Contains(partition) && HasUnconfirmedReplayStart?.Invoke(partition) != true).ToArray();
+            !ownedReplay.Contains(partition) && ReplayStartOwnsHold?.Invoke(partition) != true).ToArray();
 
         // A replay whose claim says from where it holds the partition is not released blindly: it keeps its marker
         // and the observer settles it outside this turn.
