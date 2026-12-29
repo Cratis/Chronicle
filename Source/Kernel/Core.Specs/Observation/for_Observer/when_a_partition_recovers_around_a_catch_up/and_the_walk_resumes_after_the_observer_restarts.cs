@@ -13,6 +13,8 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_a_partition_recovers_ar
 /// <summary>The resumed job had saved the exclusion before its observer restarted.</summary>
 public class and_the_walk_resumes_after_the_observer_restarts : given.a_failing_partition_during_a_catch_up_walk
 {
+    static readonly Key _alreadyRecovered = "already-recovered";
+
     async Task Because()
     {
         await StartWalk();
@@ -25,7 +27,11 @@ public class and_the_walk_resumes_after_the_observer_restarts : given.a_failing_
                 Id = jobId,
                 Request = request,
                 Status = JobStatus.Running,
-                IncompletePartitions = [new((Key)Partition, EventSequenceNumber.Unavailable, request.FromEventSequenceNumber)]
+                IncompletePartitions =
+                [
+                    new((Key)Partition, EventSequenceNumber.Unavailable, request.FromEventSequenceNumber),
+                    new(_alreadyRecovered, EventSequenceNumber.Unavailable, request.FromEventSequenceNumber)
+                ]
             }));
         await _observer.RegisterCatchingUpPartitions(jobId, request.OwnershipEpoch, [], true);
         await RetrySucceeds();
@@ -35,9 +41,10 @@ public class and_the_walk_resumes_after_the_observer_restarts : given.a_failing_
         await ConcludeWalk();
     }
 
-    /// <summary>The recovered key stays excluded when the resumed walk reads its exclusions.</summary>
+    /// <summary>Both saved keys stay excluded, even when the new activation has no retry reach for one of them.</summary>
     [Fact]
-    public void should_still_exclude_the_partition() => _skippedByWalk.ShouldContain((Key)Partition);
+    public void should_still_exclude_the_saved_partitions() =>
+        _skippedByWalk.OrderBy(_ => _.ToString(), StringComparer.Ordinal).ShouldEqual(new Key[] { _alreadyRecovered, (Key)Partition });
 
     /// <summary>Settlement follows the position the retry reported to the new activation.</summary>
     [Fact]

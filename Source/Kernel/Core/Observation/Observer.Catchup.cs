@@ -590,8 +590,9 @@ public partial class Observer
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         var incomplete = job?.IncompletePartitions;
+        var roundHasExclusions = skipRound is not null && (skipRound.ExcludedForOwnCatchUp.Count > 0 || skipRound.Skips.Values.Any(_ => _.HandedOut));
         var retainClaimDuringSettlement = job is { IncompletePartitionsOverflowed: false } && incomplete is { Count: > 0 }
-            || lastScannedEventSequenceNumber.IsActualValue && skipRound?.Skips.Values.Any(_ => _.HandedOut) == true;
+            || lastScannedEventSequenceNumber.IsActualValue && roundHasExclusions;
         if (retainClaimDuringSettlement) _terminalCatchUpFence = claim;
         else if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
         if (needsStoredConclusion && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
@@ -1093,7 +1094,6 @@ public partial class Observer
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _preparingCatchUpTail = tail;
                 onRecordingSkips(BeginRecordingCatchUpSkips(request.FromEventSequenceNumber));
-                foreach (var failure in Failures.Partitions) RememberCatchUpSkipOwner(failure.Partition);
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
 

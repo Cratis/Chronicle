@@ -68,7 +68,7 @@ public partial class Observer
     /// <returns>Keys the catch-up must leave to its own settlement.</returns>
     IEnumerable<Key> PartitionsOwedByCatchUp() =>
         _catchUpSkipRound is { Concluding: false } round && !IsOwnedByObserverReplay() && State.RunningState != ObserverRunningState.Replaying
-            ? round.Skips.Where(_ => _.Value.Reach is not null).Select(_ => _.Key)
+            ? round.Skips.Where(_ => _.Value.HandedOut || _.Value.Reach is not null).Select(_ => _.Key)
             : [];
 
     /// <summary>
