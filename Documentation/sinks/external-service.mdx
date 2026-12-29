@@ -33,6 +33,8 @@ Name the service and its operations on the read model or reducer:
 
 For each change of an instance Chronicle reads the instance back with the `Read` operation, computes the new state and calls `Upsert` or, when the instance was removed, `Remove`.
 
+Date-only and time-only fields use short text such as `1990-01-02` and `03:04:05`; timestamps retain their date and time.
+
 Every call carries a stable idempotency key made from the event store, namespace, observer, key and input position, and the correlation id. A retried or redelivered step sends the same key. The service is expected to treat a repeated key as the same write.
 
 A failed call fails the partition with the reason, like any sink failure. A removal on a sink without a `Remove` operation fails the partition the same way.

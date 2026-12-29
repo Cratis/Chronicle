@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 
@@ -199,7 +200,7 @@ public static class ProtobufMessageEncoder
     static string Text(JsonNode? node) => node switch
     {
         null => string.Empty,
-        JsonValue value when value.TryGetValue<string>(out var text) => text,
+        JsonValue value when value.GetValueKind() == JsonValueKind.String => JsonValues.GetString(value),
         _ => node.ToJsonString().Trim('"')
     };
 
@@ -277,7 +278,7 @@ public static class ProtobufMessageEncoder
                 {
                     case JsonValueKind.String:
                         output.WriteTag(3, WireFormat.WireType.LengthDelimited);
-                        output.WriteString(value.GetValue<string>());
+                        output.WriteString(JsonValues.GetString(value));
                         break;
                     case JsonValueKind.Number:
                         output.WriteTag(2, WireFormat.WireType.Fixed64);

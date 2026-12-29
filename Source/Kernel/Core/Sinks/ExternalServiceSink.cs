@@ -12,6 +12,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
@@ -77,7 +78,11 @@ public class ExternalServiceSink(
     public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
         var state = await ReadBack(key);
-        return state is null ? null : expandoObjectConverter.ToExpandoObject(state, definition.GetTargetSchema());
+        if (state is null) return null;
+
+        var schema = definition.GetTargetSchema();
+        return expandoObjectConverter.ToExpandoObject(
+            ReleasedClientValues.FormatReadModelDates(state, schema, StringComparison.OrdinalIgnoreCase), schema);
     }
 
     /// <inheritdoc/>
@@ -107,7 +112,8 @@ public class ExternalServiceSink(
             if (!changeset.HasChanges) return [];
 
             var schema = definition.GetTargetSchema();
-            var content = expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema);
+            var content = ReleasedClientValues.FormatReadModelDates(
+                expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema), schema);
             var transport = await Transport();
 
             // Nothing is written when the service already holds this state; that is also what ends an echo.
