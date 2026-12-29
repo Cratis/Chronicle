@@ -63,10 +63,22 @@ public static class ReadModelDefinitionConverters
             ReadModelIndexesJson.Deserialize(schema.IndexesJson));
 
     static ExternalServiceTarget ToTarget(ExternalServiceSinkConfiguration configuration) =>
-        new(configuration.Service.Value, configuration.Upsert, configuration.Remove, configuration.Read, (int)configuration.Replay);
+        new(
+            configuration.Service.Value,
+            configuration.Upsert,
+            configuration.Remove,
+            configuration.Read,
+            (int)configuration.Replay,
+            configuration.Then?.Select(_ => new ExternalServiceThen(_.Service.Value, _.Upsert, _.Remove, _.Read)).ToArray());
 
     static ExternalServiceSinkConfiguration FromTarget(ExternalServiceTarget target) =>
-        new(target.Service, target.Upsert, target.Remove, target.Read, (ExternalServiceReplay)target.Replay);
+        new(
+            target.Service,
+            target.Upsert,
+            target.Remove,
+            target.Read,
+            (ExternalServiceReplay)target.Replay,
+            target.Then?.Select(_ => new ExternalServiceSinkTarget(_.Service, _.Upsert, _.Remove, _.Read)).ToArray());
 
     /// <summary>
     /// The persisted shape of the external-service target of a sink.
@@ -76,5 +88,15 @@ public static class ReadModelDefinitionConverters
     /// <param name="Remove">The remove operation, if any.</param>
     /// <param name="Read">The read operation, if any.</param>
     /// <param name="Replay">The replay setting as its number.</param>
-    sealed record ExternalServiceTarget(string Service, string Upsert, string? Remove, string? Read, int Replay);
+    /// <param name="Then">The further services written to after the first, if any.</param>
+    sealed record ExternalServiceTarget(string Service, string Upsert, string? Remove, string? Read, int Replay, ExternalServiceThen[]? Then = null);
+
+    /// <summary>
+    /// The persisted shape of a further external service of a sink.
+    /// </summary>
+    /// <param name="Service">The name of the external service.</param>
+    /// <param name="Upsert">The upsert operation.</param>
+    /// <param name="Remove">The remove operation, if any.</param>
+    /// <param name="Read">The read operation, if any.</param>
+    sealed record ExternalServiceThen(string Service, string Upsert, string? Remove, string? Read);
 }

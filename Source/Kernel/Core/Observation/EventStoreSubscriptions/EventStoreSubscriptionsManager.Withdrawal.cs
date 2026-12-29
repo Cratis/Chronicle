@@ -37,7 +37,7 @@ public partial class EventStoreSubscriptionsManager
         if (result.HasConcurrencyViolations) return false;
         if (!result.IsSuccess || !result.ConcurrencyCheckPerformed)
         {
-            throw new InvalidOperationException("The event store subscription withdrawal could not be appended.");
+            throw new InvalidOperationException($"The event store subscription withdrawal could not be appended ({result.GetRefusalCodes()}).");
         }
 
         return true;

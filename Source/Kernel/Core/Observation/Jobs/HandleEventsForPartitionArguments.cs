@@ -56,4 +56,8 @@ public record HandleEventsForPartitionArguments(
     /// </summary>
     [Id(11)]
     public bool RebuildsReadModel { get; init; }
+
+    /// <summary>Gets whether this step retries a failed partition, or null for older requests.</summary>
+    [Id(12)]
+    public bool? RetriesFailedPartition { get; init; }
 }

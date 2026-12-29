@@ -114,7 +114,7 @@ public class with_a_committed_creator : given.a_pinned_registration
 
     void Establish()
     {
-        _service = new(_grainFactory, _storage, OptionsFor(enforce: true), _history.Serializer, proof: _proof);
+        _service = new(_grainFactory, _storage, OptionsFor(enforce: true), _history.Serializer, _eventTypes, proof: _proof);
         _manager.GetTouch(_id).Returns((_activation, 0UL));
         _manager.TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>())
             .Returns(_ =>

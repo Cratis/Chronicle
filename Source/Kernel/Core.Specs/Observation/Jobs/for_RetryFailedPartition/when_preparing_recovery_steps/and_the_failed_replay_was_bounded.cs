@@ -18,4 +18,5 @@ public class and_the_failed_replay_was_bounded : given.a_retry_failed_partition_
     async Task Because() => _steps = await _job.PrepareRecoverySteps(_request);
 
     [Fact] void should_stop_at_the_replay_bound() => ((HandleEventsForPartitionArguments)_steps[0].Request).EndEventSequenceNumber.ShouldEqual((EventSequenceNumber)42UL);
+    [Fact] void should_present_the_redelivery_as_a_replay() => ((HandleEventsForPartitionArguments)_steps[0].Request).EventObservationState.ShouldEqual(EventObservationState.Replay);
 }
