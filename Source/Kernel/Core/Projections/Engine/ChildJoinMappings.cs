@@ -22,6 +22,9 @@ internal sealed record ChildJoinMappings(
     IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers,
     Func<AppendedEvent, ArrayIndexer?>? Target = null)
 {
+    /// <summary>
+    /// Gets the optional join-specific target that can also report a key failure.
+    /// </summary>
     internal Func<AppendedEvent, (ArrayIndexer? Target, UnresolvableKey? Failure)>? ResolveTarget { get; init; }
 
     /// <summary>
@@ -47,6 +50,11 @@ internal sealed record ChildJoinMappings(
             .Select(match => new ArrayIndexers(match.Indexers));
     }
 
+    /// <summary>
+    /// Resolves a join's child target, ignoring a key failure.
+    /// </summary>
+    /// <param name="context">The event's projection context.</param>
+    /// <returns>The join target, or null when there is none.</returns>
     internal ArrayIndexer? TargetFor(ProjectionEventContext context) => TargetResultFor(context).Target;
 
     /// <summary>

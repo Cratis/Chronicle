@@ -279,6 +279,12 @@ public class MongoDBConverter(
         return value == BsonNull.Value ? BsonNull.Value : value;
     }
 
+    /// <summary>
+    /// Converts a value for writing to the property at a path.
+    /// </summary>
+    /// <param name="input">The value to convert.</param>
+    /// <param name="path">The path of the property.</param>
+    /// <returns>The converted value.</returns>
     internal BsonValue ToBsonValueForWrite(object? input, PropertyPath path)
     {
         var schema = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(path);

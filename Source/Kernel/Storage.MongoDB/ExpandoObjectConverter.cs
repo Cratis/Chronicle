@@ -106,6 +106,12 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
         return expandoObject;
     }
 
+    /// <summary>
+    /// Converts a document for writing, with every value converted to the type its schema declares.
+    /// </summary>
+    /// <param name="document">The document to convert.</param>
+    /// <param name="schema">The schema of the document.</param>
+    /// <returns>The converted document.</returns>
     internal BsonDocument ToBsonDocumentForWrite(ExpandoObject document, JsonSchema schema) =>
         ToBsonDocument((ExpandoObject)PropertyValueConversion.PrepareForWrite(schema, typeFormats, document)!, schema);
 

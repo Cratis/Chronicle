@@ -43,6 +43,7 @@ public class ReducerPipelineFactory(
         await ReadModelProducerWriteGuard.Ensure(provenance, eventStore, definition.EventSequenceId.IsSystemSequence());
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace);
         var readModel = await grainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(definition.ReadModel, eventStore)).GetDefinition();
+        if (readModel?.Sink is null) throw new ReadModelNotFound(definition.ReadModel);
         readModel.Sink.EnsureReadModelSupported();
         await provenance.EnsureReadable(eventStore, @namespace, readModel);
         var sink = await namespaceStorage.Sinks.GetFor(readModel);

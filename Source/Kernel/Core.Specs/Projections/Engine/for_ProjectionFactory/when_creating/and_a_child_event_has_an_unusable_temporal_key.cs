@@ -30,7 +30,9 @@ public class and_a_child_event_has_an_unusable_temporal_key : given.a_keyed_proj
         AddParent(otherDate);
 
         var result = await _pipeline.Handle(Event(
-            _childUpdated, 31, "unrelated-source",
+            _childUpdated,
+            31,
+            "unrelated-source",
             ("parentId", unusableKey == "parent" ? input : otherDate),
             ("noteId", unusableKey == "child" ? input : otherDate),
             ("value", "not written")));

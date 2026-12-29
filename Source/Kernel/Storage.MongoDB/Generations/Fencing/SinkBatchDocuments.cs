@@ -50,9 +50,10 @@ internal sealed class SinkBatchDocuments(int cap)
         {
             throw new NonIdempotentWriteCannotBeSplit(collection.CollectionNamespace.CollectionName, ["(empty update)"], maxBatchSize);
         }
-        if (document.Names.Any(IsBlocking))
+        var blockingOperations = document.Elements.Where(IsBlocking).Select(element => element.Name).ToArray();
+        if (blockingOperations.Length > 0)
         {
-            throw new NonIdempotentWriteCannotBeSplit(collection.CollectionNamespace.CollectionName, document.Names.Where(IsBlocking).ToArray(), maxBatchSize);
+            throw new NonIdempotentWriteCannotBeSplit(collection.CollectionNamespace.CollectionName, blockingOperations, maxBatchSize);
         }
     }
 
@@ -167,8 +168,13 @@ internal sealed class SinkBatchDocuments(int cap)
             : null;
     }
 
-    static bool IsBlocking(string operation) =>
-        operation is not ("$set" or "$unset" or "$max" or "$min" or "$setOnInsert" or "$pull");
+    static bool IsBlocking(BsonElement operation) =>
+        operation.Name switch
+        {
+            "$set" or "$unset" or "$max" or "$min" or "$setOnInsert" or "$pull" => false,
+            "$addToSet" or "$pullAll" => operation.Value is not BsonDocument paths || paths.ElementCount != 1 || !paths.Contains(WellKnownProperties.Claims),
+            _ => true
+        };
 
     void Add(IMongoCollection<BsonDocument> collection, BsonValue id)
     {

@@ -88,6 +88,23 @@ internal class ConstraintReindexAdmissionCoordinator(
     /// <returns>The started, reused or blocking job identifier, or the reason admission was refused.</returns>
     public async Task<Result<JobId, string>> Request(ReindexConstraintsRequest request)
     {
+        var result = await Admit(request);
+        if (result.TryGetError(out var error))
+        {
+            return Result<JobId, string>.Failed(error);
+        }
+
+        var admitted = result.AsT0;
+        return admitted.Refusal is null ? admitted.JobId! : Result<JobId, string>.Failed(admitted.Refusal);
+    }
+
+    /// <summary>
+    /// Request a reindex and tell which constraints are only waiting for one.
+    /// </summary>
+    /// <param name="request">The <see cref="ReindexConstraintsRequest"/>.</param>
+    /// <returns>What became of the constraints, or the reason none of them could be admitted.</returns>
+    public async Task<Result<ConstraintReindexAdmitted, string>> Admit(ReindexConstraintsRequest request)
+    {
         // Remembered before anything can fail: a registration is only asked for once, so nobody repeats the request.
         foreach (var change in request.Changes)
         {
@@ -101,7 +118,7 @@ internal class ConstraintReindexAdmissionCoordinator(
             // Unknown is not the same as none: starting now could rebuild a constraint in two jobs at once.
             logger.FailedReadingOutstandingReindexes(eventSequenceId, exception);
             _requestedWithoutKnowingJobs.UnionWith(request.Changes.Select(_ => _.Name));
-            return Result<JobId, string>.Failed("The outstanding reindex jobs could not be read. The reindex is tried again.");
+            return Result<ConstraintReindexAdmitted, string>.Failed("The outstanding reindex jobs could not be read. The reindex is tried again.");
         }
 
         var jobs = Known(lookup.AsT0);
@@ -154,6 +171,9 @@ internal class ConstraintReindexAdmissionCoordinator(
         }
     }
 
+    static string RefusalBy(JobState blocker) =>
+        $"Covering reindex job '{blocker.Id}' has status {blocker.Status}. The reindex is tried again when that job no longer holds the constraint.";
+
     async Task Recover(IEnumerable<JobState> jobs)
     {
         if (_recovered)
@@ -194,7 +214,7 @@ internal class ConstraintReindexAdmissionCoordinator(
         }
 
         var result = await Admit(new(eventSequenceId, changes), await GetOutstandingJobs());
-        _ = result.TryGetError(out var error);
+        var error = result.TryGetError(out var failure) ? failure : result.AsT0.Refusal;
         if (error is not null && error != _reportedRefusal)
         {
             logger.DeferredReindexNotAdmitted(eventSequenceId, error);
@@ -204,7 +224,7 @@ internal class ConstraintReindexAdmissionCoordinator(
         _reportedRefusal = error;
     }
 
-    async Task<Result<JobId, string>> Admit(ReindexConstraintsRequest request, IReadOnlyCollection<JobState> jobs)
+    async Task<Result<ConstraintReindexAdmitted, string>> Admit(ReindexConstraintsRequest request, IReadOnlyCollection<JobState> jobs)
     {
         var outcome = ConstraintReindexAdmissionDecision.ForRequest(request, jobs.Where(_ => !_ended.Contains(_.Id)), (job, name) => _uncertain.Contains((job, name)));
 
@@ -233,20 +253,33 @@ internal class ConstraintReindexAdmissionCoordinator(
             if (!started.TryGetResult(out var jobId))
             {
                 var reason = started.Match(_ => string.Empty, error => $"{error}.");
-                return Result<JobId, string>.Failed(outcome.ToStart.Count > 0 ? $"{reason} The reindex is tried again." : reason);
+                return Result<ConstraintReindexAdmitted, string>.Failed(outcome.ToStart.Count > 0 ? $"{reason} The reindex is tried again." : reason);
             }
 
             startedJob = jobId;
             outcome.ToStart.ForEach(_ => _pending.Remove(_.Name));
         }
 
-        if (outcome.Refused.Count > 0)
+        // One constraint that has to wait must not make the others look unadmitted: their jobs are stored, and asking again
+        // after those jobs have ended would rebuild them once more. A reused job is no guarantee: it can have read another
+        // definition that was stored meanwhile, which is remembered in memory only, or be removed before it has run. Whoever
+        // asks again once it has ended gets a job of its own.
+        var waiting = outcome.Reused
+            .Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Job.Id}' was started earlier and may have read another definition."))
+            .Concat(outcome.Deferred.Select(_ => new ConstraintReindexWaiting(_.Change.Name, $"Reindex job '{_.Blocker.Id}' is rebuilding an earlier definition.")))
+            .Concat(outcome.Refused.Select(_ => new ConstraintReindexWaiting(_.Change.Name, RefusalBy(_.Blocker))))
+            .ToArray();
+        var rebuiltBy = outcome.Reused.ConvertAll(_ => new ConstraintReindexJob(_.Change.Name, _.Job.Id));
+        if (startedJob is not null)
         {
-            var blocker = outcome.Refused[0].Blocker;
-            return Result<JobId, string>.Failed($"Covering reindex job '{blocker.Id}' has status {blocker.Status}. The reindex is tried again when that job no longer holds the constraint.");
+            rebuiltBy.AddRange(outcome.ToStart.Select(_ => new ConstraintReindexJob(_.Name, startedJob)));
         }
 
-        return startedJob ?? (outcome.Reused.Count > 0 ? outcome.Reused[0] : outcome.Deferred[0].Blocker.Id);
+        return new ConstraintReindexAdmitted(
+            startedJob ?? outcome.Reused.Select(_ => _.Job.Id).Concat(outcome.Deferred.Select(_ => _.Blocker.Id)).FirstOrDefault(),
+            waiting,
+            rebuiltBy,
+            outcome.Refused.Select(_ => RefusalBy(_.Blocker)).FirstOrDefault());
     }
 
     async Task<IReadOnlyCollection<JobState>> GetOutstandingJobs()

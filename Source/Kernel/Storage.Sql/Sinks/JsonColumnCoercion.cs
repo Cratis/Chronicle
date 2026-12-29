@@ -44,6 +44,13 @@ internal static class JsonColumnCoercion
         }
     }
 
+    /// <summary>
+    /// Converts a value for writing to a column.
+    /// </summary>
+    /// <param name="column">The column to write to.</param>
+    /// <param name="property">The schema of the property, if known.</param>
+    /// <param name="value">The value to convert.</param>
+    /// <returns>The value to write.</returns>
     internal static object? CoerceForWrite(ProjectedColumn column, JsonSchema? property, object? value)
     {
         // Ciphertext and enumeration names are not unreadable values, even though their column has another type.

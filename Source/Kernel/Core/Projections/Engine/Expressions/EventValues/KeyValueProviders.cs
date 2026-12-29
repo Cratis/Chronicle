@@ -28,6 +28,8 @@ internal static class KeyValueProviders
         resolvers is EventValueProviderExpressionResolvers typed ? typed.ResolveMappedIdentity(property, expression) : resolvers.Resolve(property, expression);
 
     /// <summary>Identifies targets for which a present value must convert before a key can be built.</summary>
+    /// <param name="targetType">The declared key type.</param>
+    /// <returns>Whether a present value must convert.</returns>
     internal static bool IsTemporalKeyType(Type? targetType)
     {
         var type = targetType is null ? null : Nullable.GetUnderlyingType(targetType) ?? targetType;

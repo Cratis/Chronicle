@@ -42,6 +42,14 @@ public partial class ReadModelPropertyExpressionResolvers(
     public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
         Resolve(targetProperty, targetPropertySchema, expression, isIdentity: false);
 
+    /// <summary>
+    /// Resolves an expression, converting it like a key when it is mapped to the identity property.
+    /// </summary>
+    /// <param name="targetProperty">The property to map to.</param>
+    /// <param name="targetPropertySchema">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <param name="isIdentity">Whether the target is the identity property.</param>
+    /// <returns>The property mapper.</returns>
     internal PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression, bool isIdentity)
     {
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(targetProperty, expression));

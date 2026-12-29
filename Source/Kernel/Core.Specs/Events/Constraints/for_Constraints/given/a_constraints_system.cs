@@ -33,6 +33,7 @@ public class a_constraints_system : Specification
         _silo.AddService(clusterClient);
         _constraintIndexes = Substitute.For<IConstraintIndexes>();
         _silo.AddService(_constraintIndexes);
+        _silo.AddService(Substitute.For<Storage.IStorage>());
         _silo.AddService(Substitute.For<ILogger<Constraints>>());
         serviceProvider.GetRequiredKeyedService(typeof(IBroadcastChannelProvider), WellKnownBroadcastChannelNames.ConstraintsChanged).Returns(_broadcastChannelProvider);
         _constraints = await _silo.CreateGrainAsync<Constraints>(key);

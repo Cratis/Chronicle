@@ -28,6 +28,11 @@ public class GraphChangesetBuilder(GraphProjectionPlan plan, IGraphSink sink, Pr
     /// <returns>The <see cref="GraphChangeset"/>, empty when the projection does nothing for the event.</returns>
     public async Task<GraphChangeset> Build(AppendedEvent @event) => (await BuildWithKeyResult(@event)).Changeset;
 
+    /// <summary>
+    /// Builds the changeset for an event and reports a key that could not be resolved.
+    /// </summary>
+    /// <param name="event">The <see cref="AppendedEvent"/>.</param>
+    /// <returns>The changeset and the key failure, if any.</returns>
     internal async Task<(GraphChangeset Changeset, UnresolvableKey? Unresolvable)> BuildWithKeyResult(AppendedEvent @event)
     {
         UnresolvableKey? unresolvable = null;

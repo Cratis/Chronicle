@@ -16,15 +16,16 @@ internal static class JoinedChangeNormalizer
     /// Merge every <see cref="Joined"/> that targets a child added in the same set of changes into that child, and drop it.
     /// </summary>
     /// <param name="changes">The changes to normalize.</param>
+    /// <param name="applyChildChanges">Whether to apply merged changes to the child value, rather than only plan their order.</param>
     /// <returns>The changes without the merged <see cref="Joined"/> changes.</returns>
-    public static IEnumerable<Change> Normalize(IEnumerable<Change> changes)
+    public static IEnumerable<Change> Normalize(IEnumerable<Change> changes, bool applyChildChanges = true)
     {
         var normalizedChanges = changes.ToList();
         var joinedChangesToSkip = new HashSet<Joined>();
 
         foreach (var joined in normalizedChanges.OfType<Joined>())
         {
-            if (!TryMergeIntoChildAdded(normalizedChanges, joined))
+            if (!TryMergeIntoChildAdded(normalizedChanges, joined, applyChildChanges))
             {
                 continue;
             }
@@ -35,7 +36,7 @@ internal static class JoinedChangeNormalizer
         return normalizedChanges.Where(change => change is not Joined joined || !joinedChangesToSkip.Contains(joined));
     }
 
-    static bool TryMergeIntoChildAdded(IList<Change> changes, Joined joined)
+    static bool TryMergeIntoChildAdded(IList<Change> changes, Joined joined, bool applyChildChanges)
     {
         if (joined.ArrayIndexers.IsEmpty)
         {
@@ -55,7 +56,10 @@ internal static class JoinedChangeNormalizer
             return false;
         }
 
-        ApplyChangesToChild(child, joined.Changes);
+        if (applyChildChanges)
+        {
+            ApplyChangesToChild(child, joined.Changes);
+        }
         return true;
     }
 

@@ -25,6 +25,13 @@ public class SetExpressionResolver(IEventValueProviderExpressionResolvers eventV
     public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
         PropertyMappers.FromEventValueProvider(targetProperty, eventValueProviderExpressionResolvers.Resolve(targetPropertySchema, expression));
 
+    /// <summary>
+    /// Resolves an expression mapped to the identity property.
+    /// </summary>
+    /// <param name="targetProperty">The property to map to.</param>
+    /// <param name="targetPropertySchema">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <returns>The property mapper.</returns>
     internal PropertyMapper<AppendedEvent, ExpandoObject> ResolveIdentity(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
         PropertyMappers.FromEventValueProvider(targetProperty, eventValueProviderExpressionResolvers.ResolveMappedIdentity(targetPropertySchema, expression));
 }

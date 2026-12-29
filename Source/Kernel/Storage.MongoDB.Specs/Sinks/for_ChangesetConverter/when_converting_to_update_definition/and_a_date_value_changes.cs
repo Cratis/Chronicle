@@ -27,9 +27,16 @@ public class and_a_date_value_changes : Specification
             {"type":"object","properties":{"id":{"type":"string"},"day":{"type":"string","format":"date"},"timestamp":{"type":"string","format":"date-time"}}}
             """);
         var model = new ReadModelDefinition(
-            "dates", "dates", "Dates", ReadModelOwner.Client, ReadModelSource.Code,
-            ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None,
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []);
+            "dates",
+            "dates",
+            "Dates",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Projection,
+            ReadModelObserverIdentifier.Unspecified,
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
+            []);
         var formats = new TypeFormats();
         var expandoConverter = new ExpandoObjectConverter(formats);
         var mongoConverter = new MongoDBConverter(expandoConverter, formats, model, NullLogger<MongoDBConverter>.Instance);

@@ -33,6 +33,10 @@ public sealed class UnfencedSinkWrites : ISinkWrites
         collection.UpdateOneAsync(filter, update, options);
 
     /// <inheritdoc/>
+    public async Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        await collection.FindOneAndUpdateAsync(filter, update, options);
+
+    /// <inheritdoc/>
     public Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options) =>
         collection.UpdateManyAsync(filter, update, options);
 

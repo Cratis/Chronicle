@@ -85,7 +85,7 @@ public partial class ReducerObserverSubscriber
 
             var contexts = toReduce.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
             var outcome = await _pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
-            var reduced = await Settle(toReduce, batches, outcome);
+            var reduced = await Settle(toReduce, batches, outcome, context);
             foreach (var batch in batches.Where(_ => !settled.ContainsKey(_.Partition)))
             {
                 var folded = toReduce.First(_ => Equals(_.Partition, batch.Partition)).Events;
@@ -136,7 +136,20 @@ public partial class ReducerObserverSubscriber
                     Task.WhenAll(completions.Select(async _ => (_.Key, Result: await _.Value.Task))),
                     StateReportedForPage,
                     context);
-                return answers.ToDictionary(_ => _.Key, _ => _.Result);
+                var results = answers.ToDictionary(_ => _.Key, _ => _.Result);
+                if (context.IsFailedPartitionRetry())
+                {
+                    foreach (var partition in partitions)
+                    {
+                        var result = results[partition.Key];
+                        results[partition.Key] = result with
+                        {
+                            ObserverResult = RefuseImpossibleObservation(partition.Key, result.ObserverResult, partition.Events, context)
+                        };
+                    }
+                }
+
+                return results;
             }
             finally
             {
@@ -158,8 +171,9 @@ public partial class ReducerObserverSubscriber
     /// <param name="batches">The partition batches reduced on the page.</param>
     /// <param name="originalBatches">The original partition batches delivered on the page.</param>
     /// <param name="outcome">The <see cref="ReducerPageOutcome"/> of the page.</param>
+    /// <param name="context">The context of the delivery.</param>
     /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
-    async Task<ObserverPageResult> Settle(IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyList<ObserverPartitionBatch> originalBatches, ReducerPageOutcome outcome)
+    async Task<ObserverPageResult> Settle(IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyList<ObserverPartitionBatch> originalBatches, ReducerPageOutcome outcome, ObserverSubscriberContext context)
     {
         bool InPage(Key key) => batches.Any(batch => Equals(batch.Partition.Value, key.Value));
         await RecordFailedPartitions([.. outcome.FailedPartitions.Where(failure => !InPage(failure.EventSourceId))]);
@@ -168,11 +182,14 @@ public partial class ReducerObserverSubscriber
         foreach (var batch in batches)
         {
             var writeFailures = outcome.FailedPartitions.Where(failure => Equals(failure.EventSourceId.Value, batch.Partition.Value)).ToArray();
+
+            // A retry was checked before writing. Other origins keep their original answers for the write and are checked here.
             var result = (outcome.Results.TryGetValue(batch.Partition, out var reduced), writeFailures.Length) switch
             {
                 (false, _) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
                 (true, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
-                _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events), batch.Events)
+                (true, 0) when context.IsFailedPartitionRetry() => AsHandledByThePipeline(reduced!.ObserverResult, batch.Events),
+                _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events, context), batch.Events)
             };
 
             var firstFailure = writeFailures.MinBy(failure => failure.EventSequenceNumber.Value);

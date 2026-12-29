@@ -56,6 +56,8 @@ public class but_not_third_time(context context) : Given<context>(context)
             await RetryWaits.Until(async () => !(await reducer.GetFailedPartitions()).Any());
             FailedPartitionsAfterRetry = await reducer.GetFailedPartitions();
 
+            // The kernel stores the recovery first and moves the observer's next event sequence number in a write of its own.
+            await RetryWaits.Until(async () => (await reducer.GetState()).NextEventSequenceNumber == EventSequenceNumber.First.Next());
             ReducerState = await reducer.WaitTillActiveAndGetState(RetryWaits.Timeout);
         }
     }

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_creating;
 
+[PerFactSpecificationLifecycle]
 public class and_a_child_identity_is_mapped : given.a_keyed_projection_pipeline
 {
     static IDictionary<string, object?> Identity(IDictionary<string, object?> note) => (IDictionary<string, object?>)note["id"]!;
@@ -20,7 +21,7 @@ public class and_a_child_identity_is_mapped : given.a_keyed_projection_pipeline
     [InlineData(false)]
     async Task should_keep_children_with_different_unreadable_tenants_independently_addressable(bool autoMap)
     {
-        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
+        _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"string"},
               "notes":{"type":"array","items":{"type":"object","properties":{
@@ -44,7 +45,7 @@ public class and_a_child_identity_is_mapped : given.a_keyed_projection_pipeline
             RemovedWith = new Dictionary<EventType, RemovedWithDefinition> { [_unrelated] = new("id", "$eventSourceId") }
         };
         SetNotes(notes);
-        var eventSchema = JsonSchema.FromJson("""
+        var eventSchema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"object","properties":{"tenant":{"type":"string"},"itemId":{"type":"string"}}},
               "text":{"type":"string"}

@@ -16,7 +16,7 @@ public class and_a_child_key_is_written_into_state : given.a_keyed_projection_pi
 
     async Task Establish()
     {
-        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
+        _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"string"},
               "notes":{"type":"array","items":{"type":"object","properties":{

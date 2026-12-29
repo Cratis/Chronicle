@@ -88,7 +88,7 @@ Use the convention registration in [Get started](/chronicle/get-started/) when y
 
 ## Nested identifiers in direct MongoDB queries
 
-Chronicle stores the identifier of a child document as `_id`, just like the identifier of the read model itself. A child list that Chronicle wrote as a whole before version 19.238.0 can still hold the identifier under its property name: `Id`, or `id` with the camel case naming policy. One collection, and even one list, can therefore hold both names.
+Chronicle stores the identifier of a child document as `_id`, just like the identifier of the read model itself. A child list that Chronicle wrote as a whole before version 19.238.0 can still hold the identifier under its property name: `Id`, or `id` with the camel case naming policy. One collection, and even one list, can therefore hold both names. A type that opts out of the identifier mapping, for example with `[BsonNoId]` and a property read from `id`, sees the identifier only for lists written before 19.238.0 (a reducer that replaces a list writes it as `_id` since then, as the first write of the read model always did).
 
 This only affects queries you make with the MongoDB driver. Chronicle's read model APIs return the identifier for either name. A direct query that expects one name gets no identifier for children stored under the other, or an error, depending on the class map.
 

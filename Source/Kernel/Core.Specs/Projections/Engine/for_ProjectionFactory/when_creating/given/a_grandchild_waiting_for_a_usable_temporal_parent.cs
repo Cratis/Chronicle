@@ -16,6 +16,7 @@ namespace Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_creatin
 public class a_grandchild_waiting_for_a_usable_temporal_parent : a_keyed_projection_pipeline
 {
     protected static readonly EventType _replyAdded = new("ReplyAdded", EventTypeGeneration.First);
+    protected static readonly EventType _noteChanged = new("NoteChanged", EventTypeGeneration.First);
     static readonly DateOnly _rootId = new(2026, 12, 29);
     protected readonly List<ProjectionFuture> _pending = [];
     protected AppendedEvent _reply;
@@ -36,21 +37,30 @@ public class a_grandchild_waiting_for_a_usable_temporal_parent : a_keyed_project
         await _pipeline.Handle(note);
     }
 
+    protected async Task HandleNoteChangedForReply()
+    {
+        var change = Event(_noteChanged, 33, "note", ("rootDate", _rootId), ("replyId", "reply"), ("text", "changed"));
+        _eventSequenceStorage.WithParentHistory("note", _unusableNote, change);
+        await _pipeline.Handle(change);
+    }
+
     async Task Establish()
     {
-        _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
+        _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"string","format":"date"},"lastValue":{"type":"string"},
               "notes":{"type":"array","items":{"type":"object","properties":{
                 "id":{"type":"string"},
                 "replies":{"type":"array","items":{"type":"object","properties":{
-                  "id":{"type":"string"},"count":{"type":"integer","format":"int64"}
+                  "id":{"type":"string"},"text":{"type":"string"},"count":{"type":"integer","format":"int64"}
                 }}}
               }}}
             }}
             """);
-        var replies = Child().WithFrom(_replyAdded, new(new Dictionary<PropertyPath, string> { ["count"] = "$count" }, "$eventSourceId", "noteId"));
-        var notes = Child().WithFrom(_childUpdated, new(new Dictionary<PropertyPath, string>(), "$eventSourceId", "rootDate")).WithChild("replies", replies);
+        var replies = Child().WithFrom(_replyAdded, new(new Dictionary<PropertyPath, string> { ["count"] = "$count" }, "$eventSourceId", "noteId"))
+            .WithFrom(_noteChanged, new(new Dictionary<PropertyPath, string> { ["text"] = "text" }, "replyId", "$eventSourceId"));
+        var notes = Child().WithFrom(_childUpdated, new(new Dictionary<PropertyPath, string>(), "$eventSourceId", "rootDate"))
+            .WithFrom(_noteChanged, new(new Dictionary<PropertyPath, string>(), "$eventSourceId", "rootDate")).WithChild("replies", replies);
         _definition = _definition.WithoutFrom().WithFrom(_valueChanged, new(new Dictionary<PropertyPath, string> { ["lastValue"] = "value" }, "rootDate", null))
             .WithChild("notes", notes) with
         {

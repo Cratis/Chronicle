@@ -33,16 +33,15 @@ public static class ReindexAdmissionForwarding
     static IConstraintReindexAdmission CreateAdmission(IJobsManager jobsManager)
     {
         var admission = Substitute.For<IConstraintReindexAdmission>();
-        admission.Request(Arg.Any<ReindexConstraintsRequest>()).Returns(call =>
-        {
-            var request = call.Arg<ReindexConstraintsRequest>();
-            return new ConstraintReindexAdmissionCoordinator(
-                request.EventSequenceId,
-                jobsManager,
-                async () => Catch<IImmutableList<JobState>>.Success(await jobsManager.GetOutstandingJobsOf<IReindexConstraints>()),
-                () => Task.FromResult<IEnumerable<IConstraintDefinition>>([]),
-                NullLogger.Instance).Request(request);
-        });
+        admission.Request(Arg.Any<ReindexConstraintsRequest>()).Returns(call => CoordinatorFor(call.Arg<ReindexConstraintsRequest>()).Request(call.Arg<ReindexConstraintsRequest>()));
+        admission.Admit(Arg.Any<ReindexConstraintsRequest>()).Returns(call => CoordinatorFor(call.Arg<ReindexConstraintsRequest>()).Admit(call.Arg<ReindexConstraintsRequest>()));
         return admission;
+
+        ConstraintReindexAdmissionCoordinator CoordinatorFor(ReindexConstraintsRequest request) => new(
+            request.EventSequenceId,
+            jobsManager,
+            async () => Catch<IImmutableList<JobState>>.Success(await jobsManager.GetOutstandingJobsOf<IReindexConstraints>()),
+            () => Task.FromResult<IEnumerable<IConstraintDefinition>>([]),
+            NullLogger.Instance);
     }
 }
