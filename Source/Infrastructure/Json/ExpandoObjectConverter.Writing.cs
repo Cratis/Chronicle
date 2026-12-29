@@ -21,9 +21,10 @@ public partial class ExpandoObjectConverter
         // A schema without properties preserves everything in the document.
         if (schemaProperties.Count == 0)
         {
+            var additionalProperties = shortReadModelDates ? schema.AdditionalPropertiesSchema : null;
             foreach (var (key, value) in expandoObjectAsDictionary)
             {
-                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value), writeNull: false, shortReadModelDates ? schema.AdditionalPropertiesSchema : null);
+                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value), writeNull: false, additionalProperties);
             }
         }
         else
@@ -85,7 +86,17 @@ public partial class ExpandoObjectConverter
     {
         if (value is ExpandoObject expando)
         {
-            WriteObject(writer, expando, ConverterSchemas.ObjectSchemaOf(schema), shortReadModelDates);
+            var objectSchema = ConverterSchemas.ObjectSchemaOf(schema);
+            if (shortReadModelDates && schema.OneOf.Count > 0)
+            {
+                // Keep the node converter's object shape; resolve the union only when formatting it.
+                WriteNode(writer, ToJsonObject(expando, objectSchema), schema);
+            }
+            else
+            {
+                WriteObject(writer, expando, objectSchema, shortReadModelDates);
+            }
+
             return;
         }
 
@@ -150,10 +161,11 @@ public partial class ExpandoObjectConverter
             case JsonObject document:
                 writer.WriteStartObject();
                 var properties = actual.GetFlattenedPropertiesByExactName();
+                var additionalProperties = actual.AdditionalPropertiesSchema;
                 foreach (var (name, value) in document)
                 {
                     writer.WritePropertyName(name);
-                    WriteNode(writer, value, properties.TryGetValue(name, out var property) ? property : actual.AdditionalPropertiesSchema);
+                    WriteNode(writer, value, properties.TryGetValue(name, out var property) ? property : additionalProperties);
                 }
 
                 writer.WriteEndObject();
