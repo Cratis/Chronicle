@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Recommendations;
-using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.Webhooks.for_Webhook.when_the_definition_changes;
 
