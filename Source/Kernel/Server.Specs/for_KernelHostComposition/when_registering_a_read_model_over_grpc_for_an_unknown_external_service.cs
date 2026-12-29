@@ -10,6 +10,7 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Sinks;
 using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,7 @@ public class when_registering_a_read_model_over_grpc_for_an_unknown_external_ser
         services.AddSingleton(Substitute.For<INamespaceCasing>());
         services.AddSingleton(Substitute.For<IReadModelSinkProvenance>());
         services.AddSingleton(Substitute.For<IEventCompliance>());
+        services.AddSingleton(Substitute.For<IRegistrationTelemetry>());
     }
 
     async Task Because()
