@@ -613,13 +613,13 @@ internal sealed class Reducers(
     string SerializeInitialState(ExpandoObject state, JsonSchema schema, int sizeHint)
     {
         var normalized = ReleasedClientValues.Normalize(state, schema);
-        if (ReferenceEquals(normalized, state))
+        if (ReferenceEquals(normalized, state) && !ReleasedClientValues.HasReadModelDates(schema))
         {
             return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
         }
 
         // Preserve the exact placeholder, including explicit nulls for formatted reference types.
         var json = expandoObjectConverter.ToJsonObject(state, schema);
-        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+        return ReleasedClientValues.NormalizeReadModel(json, schema).ToJsonString(jsonSerializerOptions);
     }
 }

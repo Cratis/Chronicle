@@ -3,6 +3,8 @@
 
 using System.Collections;
 using System.Dynamic;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
@@ -16,6 +18,27 @@ namespace Cratis.Chronicle.Schemas;
 /// </summary>
 internal static class ReleasedClientValues
 {
+    static readonly ConditionalWeakTable<JsonSchema, StrongBox<bool>> _hasReadModelDates = [];
+
+    /// <summary>
+    /// Replaces erased placeholders and writes date and time values as short text in read model answers.
+    /// </summary>
+    /// <param name="value">The released read model JSON.</param>
+    /// <param name="schema">The read model schema.</param>
+    /// <returns>The client JSON, or the original instance when no values changed.</returns>
+    internal static JsonObject NormalizeReadModel(JsonObject value, JsonSchema schema)
+    {
+        var normalized = Normalize(value, schema);
+        return HasReadModelDates(schema) ? (JsonObject)FormatReadModelValue(normalized, schema)! : normalized;
+    }
+
+    /// <summary>
+    /// Checks whether a read model schema declares a date or time anywhere in its JSON structure.
+    /// </summary>
+    /// <param name="schema">The read model schema.</param>
+    /// <returns>Whether to format date or time values before serialization.</returns>
+    internal static bool HasReadModelDates(JsonSchema schema) =>
+        _hasReadModelDates.GetValue(schema, schema => new(HasReadModelDates(schema, []))).Value;
     /// <summary>
     /// Replaces blanked values with placeholders the client can read.
     /// </summary>
@@ -104,8 +127,52 @@ internal static class ReleasedClientValues
             (IsEmptyString(original) && normalized is JsonValue node && node.TryGetValue(out value) && value is not null && value.Length != 0));
     }
 
-    static object? NormalizeValue(object? value, JsonSchema schema, bool inherited)
+    static bool HasReadModelDates(JsonSchema schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> visited)
     {
+        if (ReadModelDateType(schema) is not null) return true;
+        var actual = ConverterSchemas.ResolveNullable(schema).ActualTypeSchema;
+        return visited.Add(actual.DeclarationIdentity) &&
+            ((actual.Item is { } item && HasReadModelDates(item, visited)) ||
+             (actual.AdditionalPropertiesSchema is { } additional && HasReadModelDates(additional, visited)) ||
+             actual.GetFlattenedProperties().Any(property => HasReadModelDates(property, visited)));
+    }
+
+    static Type? ReadModelDateType(JsonSchema schema) =>
+        (schema.Format ?? ConverterSchemas.FormatOf(ConverterSchemas.ResolveNullable(schema)))?.TrimEnd('?') switch
+        {
+            "date" => typeof(DateOnly),
+            "time" => typeof(TimeOnly),
+            _ => null
+        };
+
+    static JsonNode? FormatReadModelValue(JsonNode? value, JsonSchema schema)
+    {
+        var actual = ConverterSchemas.ResolveNullable(schema).ActualTypeSchema;
+        return value switch
+        {
+            JsonObject json => NormalizeObject(json, actual, false, readModelDates: true),
+            JsonArray array when actual.Item is { } item => NormalizeArray(array, item, false, readModelDates: true),
+            JsonValue scalar when ReadModelDateType(schema) is { } target => FormatReadModelDate(scalar, target),
+            _ => value
+        };
+    }
+
+    static JsonValue FormatReadModelDate(JsonValue value, Type target)
+    {
+        var text = value.TryGetValue<string>(out var released) ? released : null;
+        if (text is null && value.TryGetValue<DateTime>(out var dateTime))
+        {
+            text = dateTime.ToString("O", CultureInfo.InvariantCulture);
+        }
+
+        return text is not null && SchemaScalarConverter.FromReleasedDateText(text, target) is { } typed
+            ? JsonValue.Create(JsonSerializer.SerializeToElement(typed))!
+            : value;
+    }
+
+    static object? NormalizeValue(object? value, JsonSchema schema, bool inherited, bool readModelDates = false)
+    {
+        if (readModelDates) return FormatReadModelValue((JsonNode?)value, schema);
         if (value is null) return null;
         var actual = schema.ActualTypeSchema;
         var protectedValue = inherited || IsProtected(schema) || (!ReferenceEquals(schema, actual) && IsProtected(actual));
@@ -154,13 +221,13 @@ internal static class ReleasedClientValues
     static JsonSchema? Member(JsonSchema schema, string name) =>
         schema.GetFlattenedPropertiesByExactName().TryGetValue(name, out var property) ? property : schema.AdditionalPropertiesSchema;
 
-    static JsonObject NormalizeObject(JsonObject value, JsonSchema schema, bool inherited)
+    static JsonObject NormalizeObject(JsonObject value, JsonSchema schema, bool inherited, bool readModelDates = false)
     {
         JsonObject? copy = null;
         foreach (var (name, child) in value)
         {
             if (Member(schema, name) is not { } member) continue;
-            var updated = NormalizeValue(child, member, inherited);
+            var updated = NormalizeValue(child, member, inherited, readModelDates);
             if (ReferenceEquals(updated, child)) continue;
             copy ??= (JsonObject)value.DeepClone();
             copy[name] = AsNode(updated);
@@ -189,12 +256,12 @@ internal static class ReleasedClientValues
         return copy ?? value;
     }
 
-    static JsonArray NormalizeArray(JsonArray value, JsonSchema item, bool inherited)
+    static JsonArray NormalizeArray(JsonArray value, JsonSchema item, bool inherited, bool readModelDates = false)
     {
         JsonArray? copy = null;
         for (var index = 0; index < value.Count; index++)
         {
-            var updated = NormalizeValue(value[index], item, inherited);
+            var updated = NormalizeValue(value[index], item, inherited, readModelDates);
             if (ReferenceEquals(updated, value[index])) continue;
             copy ??= (JsonArray)value.DeepClone();
             copy[index] = AsNode(updated);
