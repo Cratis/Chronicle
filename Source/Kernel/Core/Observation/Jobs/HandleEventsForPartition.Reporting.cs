@@ -38,8 +38,15 @@ public partial class HandleEventsForPartition
     static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
         currentState.EndEventSequenceNumber == EventSequenceNumber.Max || IsPartOfWholeReplay(currentState) ? null : currentState.EndEventSequenceNumber;
 
+    /// <summary>
+    /// Gets whether the step is one of the steps of a whole-observer replay. A retry of a bounded replay is delivered as a replay
+    /// too, but it is not part of one: it must report the bound it was given, or the retry after it would read past the replay.
+    /// </summary>
+    /// <param name="currentState">The state of the step.</param>
+    /// <returns>True if it is.</returns>
     static bool IsPartOfWholeReplay(HandleEventsForPartitionState currentState) =>
-        currentState.EventObservationState == EventObservationState.Replay && !currentState.RebuildsReadModel;
+        currentState.EventObservationState == EventObservationState.Replay && !currentState.RebuildsReadModel &&
+        currentState.RetriesFailedPartition != true;
 
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral)
     {

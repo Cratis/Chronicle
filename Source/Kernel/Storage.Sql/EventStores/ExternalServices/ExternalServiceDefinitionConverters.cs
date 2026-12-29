@@ -41,7 +41,8 @@ public static class ExternalServiceDefinitionConverters
             Type = endpoint.Type,
             Http = endpoint.Http?.ToSql(),
             Database = endpoint.Database?.ToSql(),
-            Schema = endpoint.Schema?.ToSql()
+            Schema = endpoint.Schema?.ToSql(),
+            Writes = endpoint.Writes?.ToSql()
         };
 
     static Concepts.ExternalServices.ExternalServiceEndpoint ToKernel(this ExternalServiceEndpoint endpoint) =>
@@ -49,7 +50,38 @@ public static class ExternalServiceDefinitionConverters
             endpoint.Type,
             endpoint.Http?.ToKernel(),
             endpoint.Database?.ToKernel(),
-            endpoint.Schema?.ToKernel());
+            endpoint.Schema?.ToKernel(),
+            endpoint.Writes?.ToKernel());
+
+    static ExternalServiceWrites ToSql(this Concepts.ExternalServices.ExternalServiceWrites writes) =>
+        new()
+        {
+            AllowWrites = writes.AllowWrites,
+            Operations = writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToSql())
+        };
+
+    static Concepts.ExternalServices.ExternalServiceWrites ToKernel(this ExternalServiceWrites writes) =>
+        new(writes.AllowWrites, writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToKernel()));
+
+    static ExternalServiceOperation ToSql(this Concepts.ExternalServices.ExternalServiceOperation operation) =>
+        new()
+        {
+            Role = operation.Role,
+            Method = operation.Method,
+            Route = operation.Route,
+            Headers = operation.OperationHeaders.ToDictionary(_ => _.Key, _ => _.Value),
+            Body = operation.Body,
+            KeyField = operation.KeyField,
+            BodyField = operation.BodyField,
+            BodyMap = operation.OperationBodyMap.ToDictionary(_ => _.Key, _ => _.Value),
+            BodyOmit = operation.OperationBodyOmit.ToList(),
+            BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
+            ResponsePath = operation.ResponsePath,
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
+        };
+
+    static Concepts.ExternalServices.ExternalServiceOperation ToKernel(this ExternalServiceOperation operation) =>
+        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField, operation.BodyMap?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodyOmit?.ToList(), operation.BodyValues?.ToDictionary(_ => _.Key, _ => _.Value), operation.ResponsePath ?? string.Empty, operation.ResponseMatch?.ToDictionary(_ => _.Key, _ => _.Value));
 
     static GrpcSchema ToSql(this Concepts.ExternalServices.GrpcSchema schema) =>
         new()

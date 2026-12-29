@@ -104,10 +104,16 @@ internal sealed class ShadowClaimLedger
     /// <param name="kind">The work holding the claim.</param>
     /// <param name="job">The job, when known.</param>
     /// <param name="resume">The resume position.</param>
+    /// <param name="pendingWork">Further work recorded with the claim, if any.</param>
     /// <returns>Any exclusion violation, without preventing the grant.</returns>
-    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(Key partition, ClaimHolderKind kind, JobId? job, EventSequenceNumber resume)
+    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(
+        Key partition,
+        ClaimHolderKind kind,
+        JobId? job,
+        EventSequenceNumber resume,
+        IReadOnlyList<PendingPartitionWork>? pendingWork = null)
     {
-        SetClaim(partition, new(partition, kind, job, NextEpoch(), resume, []));
+        SetClaim(partition, new(partition, kind, job, NextEpoch(), resume, pendingWork ?? []));
         return _wide is null ? [] : [(partition, ShadowClaimDivergence.ExclusionViolated)];
     }
 

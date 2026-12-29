@@ -462,6 +462,9 @@ public interface IObserver : IGrainWithStringKey
     /// <param name="partition">The partition to rewind.</param>
     /// <param name="sequenceNumber"><see cref="EventSequenceNumber"/> to rewind to.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// With an end beyond the observer's cursor, a retry of a failed replay may not keep the boundary to the live events that were held back.
+    /// </remarks>
     Task ReplayPartitionTo(Key partition, EventSequenceNumber sequenceNumber);
 
     /// <summary>

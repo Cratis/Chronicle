@@ -135,6 +135,7 @@ public partial class ReplayObserver(
         State.ReplayStartedAt = DateTimeOffset.UtcNow;
         State.FailedPartitionKeys = (await observer.GetFailedPartitionKeys()).Distinct().ToList();
         State.ReplayPartitionSteps.Clear();
+        State.ReplayEndSequenceNumber = EventSequenceNumber.Unavailable;
 
         // An observer that takes pages spanning partitions is replayed in one walk, like a projection, so its pages are filled.
         // So is every observer of a rehearsal or branch: the index of its keys only covers its own events, not the ones it
@@ -178,6 +179,7 @@ public partial class ReplayObserver(
         {
             end = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
             if (!end.IsActualValue) return [];
+            State.ReplayEndSequenceNumber = end;
         }
 
         var keys = index.GetKeys(EventSequenceNumber.First);
@@ -338,6 +340,7 @@ public partial class ReplayObserver(
     {
         await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
+        RecordIncompleteProgress(jobStepId, result);
         var handled = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         if (handled?.LastHandledEventSequenceNumber.IsActualValue == true)
         {
@@ -449,6 +452,9 @@ public partial class ReplayObserver(
             // a new replay. The job is kept, so an operator can see it and the watchdog can space out the replays that follow.
             throw _hold;
         }
+
+        // Stored before the observer is told, and thrown out of when that is not possible: the observer then stays in replay.
+        await StoreIncompletePartitions();
 
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
 

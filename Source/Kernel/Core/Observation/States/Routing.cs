@@ -88,6 +88,25 @@ public class Routing(
             return state;
         }
 
+        if (StateMachine is Observer observer)
+        {
+            var recovered = await observer.RecoverTerminalCatchUp();
+            _subscription = await Observer.GetSubscription();
+            if (!recovered)
+            {
+                NextEventLookupFailed = _subscription.IsSubscribed;
+                if (!_subscription.IsSubscribed) await StateMachine.TransitionTo<Disconnected>();
+                return observer.CurrentObserverState;
+            }
+
+            state = observer.CurrentObserverState;
+            if (observer.IsBackingOffIncompleteCatchUp || observer.TakeRecoveredCatchUpSettlement())
+            {
+                await StateMachine.TransitionTo<Observing>();
+                return state;
+            }
+        }
+
         _tailEventSequenceNumber = await LookUp(eventSequence.GetTailSequenceNumber);
         if (_tailEventSequenceNumber.IsActualValue && (!state.TailEventSequenceNumber.IsActualValue || state.TailEventSequenceNumber < _tailEventSequenceNumber))
         {
@@ -267,7 +286,7 @@ public class Routing(
         // pass the events appended while it was dormant, and it must not start a catch-up job for them: it takes the queue
         // subscription by entering Observing and then reads from its cursor to the tail itself, falling back to this routing
         // (without the flag) when that is not clean.
-        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || await observer.HasOutstandingCatchUpWalk()))
+        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || observer.IsBackingOffIncompleteCatchUp || await observer.HasOutstandingCatchUpWalk()))
         {
             await StateMachine.TransitionTo<Observing>();
             return state;
@@ -309,6 +328,7 @@ public class Routing(
     /// Decides whether a catch-up would have anything to handle.
     /// </summary>
     /// <remarks>
+    /// Events of a partition being replayed are left to the catch-up that follows its replay.
     /// Events of failed partitions are owned by their retry jobs and a catch-up skips them, exactly as
     /// <see cref="Observing.OnEnter"/> stays quiet while the observer has failed partitions. Treating them as
     /// falling behind produces a catch-up with zero work that completes without moving the observer, which
@@ -321,7 +341,7 @@ public class Routing(
         try
         {
             var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
-            if (failedPartitions.Count == 0)
+            if (failedPartitions.Count == 0 && state.ReplayingPartitions.Count == 0)
             {
                 return true;
             }
@@ -330,7 +350,7 @@ public class Routing(
             var readerScope = _subscription.IsSubscribed
                 ? ObserverReaderScope.For(state.SubscribesToAllEvents, _subscription.EventTypes)
                 : ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes);
-            if (await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, observerKey, readerScope))
+            if (await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, observerKey, readerScope, state.ReplayingPartitions))
             {
                 return true;
             }

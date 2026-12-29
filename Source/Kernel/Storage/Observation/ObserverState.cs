@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
@@ -166,6 +167,12 @@ public record ObserverState(
     /// </summary>
     [Id(30)]
     public WebhookRetirement? WebhookRetirement { get; init; }
+
+    /// <summary>
+    /// Gets the last identified full replay job whose completion was stored, or null if none was recorded.
+    /// </summary>
+    [Id(31)]
+    public JobId? LastConcludedReplayJob { get; init; }
 
     /// <summary>
     /// Gets the durable subscription (decision 0034), or null when the observer is not subscribed or has not recorded one.

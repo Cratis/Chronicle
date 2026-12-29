@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage;
 
@@ -20,10 +21,11 @@ internal static class HealthyPartitions
     /// <param name="storage">The storage holding the key index.</param>
     /// <param name="observerKey">The key of the observer.</param>
     /// <param name="readerScope">The event types to look for.</param>
+    /// <param name="replayingPartitions">Partitions being replayed, whose events are left to the catch-up that follows the replay.</param>
     /// <returns>True if there is one. A failing lookup throws; what that means is the caller's to decide.</returns>
-    internal static async Task<bool> HaveEventsFrom(EventSequenceNumber from, IObserver observer, IStorage storage, ObserverKey observerKey, ObserverReaderScope readerScope)
+    internal static async Task<bool> HaveEventsFrom(EventSequenceNumber from, IObserver observer, IStorage storage, ObserverKey observerKey, ObserverReaderScope readerScope, IEnumerable<Key>? replayingPartitions = null)
     {
-        var failedPartitions = (await observer.GetFailedPartitionKeys()).ToHashSet();
+        var failedPartitions = (await observer.GetFailedPartitionKeys()).Concat(replayingPartitions ?? []).ToHashSet();
         var index = await storage
             .GetEventStore(observerKey.EventStore)
             .GetNamespace(observerKey.Namespace)
