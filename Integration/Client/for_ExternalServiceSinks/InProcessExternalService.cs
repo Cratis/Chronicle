@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 namespace Cratis.Chronicle.Integration.for_ExternalServiceSinks;
@@ -39,6 +40,12 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
     public bool FailWrites { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the list of customers shows every name changed, so what a capture reads of the
+    /// service is never what the service holds for the key, and the changes never settle.
+    /// </summary>
+    public bool ShowNamesChanged { get; set; }
+
+    /// <summary>
     /// Starts the service on a free loopback port.
     /// </summary>
     /// <returns>Awaitable task.</returns>
@@ -57,6 +64,7 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
         }
         else
         {
+            _app.MapGet("/customers", HandleHttpList);
             _app.MapGet("/customers/{key}", HandleHttpRead);
             _app.MapPut("/customers/{key}", HandleHttpUpsert);
             _app.MapDelete("/customers/{key}", HandleHttpRemove);
@@ -86,6 +94,25 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
         if (_app is null) return;
         await _app.StopAsync();
         await _app.DisposeAsync();
+    }
+
+    IResult HandleHttpList(HttpContext context)
+    {
+        Record("LIST", string.Empty, context, null);
+        var customers = new JsonArray();
+        foreach (var (key, json) in _state)
+        {
+            var customer = new JsonObject { ["id"] = key };
+            foreach (var (name, value) in JsonNode.Parse(json)!.AsObject())
+            {
+                var camelCased = char.ToLowerInvariant(name[0]) + name[1..];
+                customer[camelCased] = camelCased == "name" && ShowNamesChanged ? $"{value}#" : value?.DeepClone();
+            }
+
+            customers.Add(customer);
+        }
+
+        return Results.Content(customers.ToJsonString(), "application/json");
     }
 
     IResult HandleHttpRead(string key, HttpContext context)

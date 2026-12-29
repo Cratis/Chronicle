@@ -39,11 +39,28 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     IProjectionHandler? _projection;
     IReducerHandler? _reducer;
 
+    Guid _captureId;
+
     public InProcessExternalService Service { get; private set; } = default!;
 
     public override IEnumerable<Type> EventTypes => [typeof(CustomerRegistered), typeof(CustomerRenamed), typeof(CustomerRemoved)];
 
     public ReadModelKind Kind => kind;
+
+    const string CaptureDeclaration = """
+        capture CustomersCapture
+          source api
+            api Customers
+            route /customers
+            poll 1m
+          key id
+          append CustomerRenamed
+            when added
+            Name = $.name
+          append CustomerRenamed
+            when name
+            Name = $.name
+        """;
 
     public ObserverId ObserverId => kind == ReadModelKind.Projection ? _projection!.Id.Value : _reducer!.Id.Value;
 
@@ -145,6 +162,37 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
                 await EventStore.Reducers.Register<ProtectedCustomerReducer, ProtectedCustomerState>();
             });
         return error?.ToString() ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Registers and starts a capture that polls the customers of the service and appends a rename for every name that changed.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    public async Task StartCapture()
+    {
+        var captures = ((IChronicleServicesAccessor)EventStore.Connection).Services.Captures;
+        _captureId = Guid.NewGuid();
+        var saved = await captures.SaveCapture(new() { EventStore = EventStore.Name, Id = _captureId, Declaration = CaptureDeclaration });
+        saved.IsSuccess.ShouldBeTrue();
+        await RunCaptureCycle();
+    }
+
+    /// <summary>
+    /// Has the capture poll the service now, which starting it does.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    public async Task RunCaptureCycle()
+    {
+        var captures = ((IChronicleServicesAccessor)EventStore.Connection).Services.Captures;
+        await captures.StopCapture(new() { EventStore = EventStore.Name, CaptureId = _captureId });
+        var started = await captures.StartCapture(new() { EventStore = EventStore.Name, CaptureId = _captureId });
+        started.IsSuccess.ShouldBeTrue();
+    }
+
+    public async Task<string[]> FailureReasons()
+    {
+        var failed = await EventStore.FailedPartitions.GetFailedPartitionsFor(new ObserverId(ObserverId.Value));
+        return [.. failed.SelectMany(_ => _.Attempts.Select(attempt => attempt.Messages.FirstOrDefault() ?? string.Empty))];
     }
 
     public async Task<EventSequenceNumber> Append(object @event)
