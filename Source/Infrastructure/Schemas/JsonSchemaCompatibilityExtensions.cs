@@ -286,7 +286,10 @@ public static class JsonSchemaCompatibilityExtensions
             : new(path, key);
     }
 
-    // The order of the required members has no meaning, so both sides are compared in the same order.
+    /// <summary>
+    /// Sorts the required members. Their order has no meaning, so both sides are compared in the same order.
+    /// </summary>
+    /// <param name="node">The schema node.</param>
     static void SortRequiredMembers(JsonNode? node) => DefaultOnlyPropertyRefinement.Normalize(node, schema =>
     {
         if (schema[RequiredKey] is JsonArray { Count: > 1 } members)
