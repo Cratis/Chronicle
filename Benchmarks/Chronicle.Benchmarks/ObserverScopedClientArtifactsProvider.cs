@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Types;
+
 namespace Cratis.Chronicle.Benchmarks;
 
 /// <summary>
@@ -15,7 +17,9 @@ namespace Cratis.Chronicle.Benchmarks;
 /// <exception cref="ArgumentException">Thrown when one of the observer types was not discovered as an observer.</exception>
 public class ObserverScopedClientArtifactsProvider(params Type[] observers) : IClientArtifactsProvider
 {
-    readonly DefaultClientArtifactsProvider _inner = DefaultClientArtifactsProvider.Default;
+    static readonly DefaultClientArtifactsProvider _inner = new(new BenchmarkAssemblyDiscovery(
+        new CompositeAssemblyProvider(ProjectReferencedAssemblies.Instance, PackageReferencedAssemblies.Instance)));
+
     readonly HashSet<Type> _observers = EnsureDiscovered(observers);
 
     /// <inheritdoc/>
@@ -76,14 +80,13 @@ public class ObserverScopedClientArtifactsProvider(params Type[] observers) : IC
     {
         // An observer type that is not discovered scopes down to nothing, and an event sequence without observers
         // reports completion immediately - which would leave the benchmark measuring the append alone.
-        var inner = DefaultClientArtifactsProvider.Default;
         var discovered = new HashSet<Type>(
         [
-            .. inner.Projections,
-            .. inner.ModelBoundProjections,
-            .. inner.Reactors,
-            .. inner.ReadModelReactors,
-            .. inner.Reducers
+            .. _inner.Projections,
+            .. _inner.ModelBoundProjections,
+            .. _inner.Reactors,
+            .. _inner.ReadModelReactors,
+            .. _inner.Reducers
         ]);
 
         var missing = observers.Where(observer => !discovered.Contains(observer)).ToArray();

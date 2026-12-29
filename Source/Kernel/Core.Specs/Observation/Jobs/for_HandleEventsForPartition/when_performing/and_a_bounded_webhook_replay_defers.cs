@@ -19,6 +19,7 @@ public class and_a_bounded_webhook_replay_defers : given.a_performing_job_step
         _deferral = new(Guid.NewGuid(), PartitionDeferralReason.CircuitOpen, now, now.AddMinutes(1), new(43));
         _performState.EventObservationState = EventObservationState.Replay;
         _performState.ReplayEpoch = _epoch;
+        _performState.RebuildsReadModel = true;
         _performState.EndEventSequenceNumber = 50UL;
         _eventCursor.Current.Returns([
             AppendedEvent.EmptyWithEventSequenceNumber(42),

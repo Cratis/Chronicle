@@ -22,6 +22,9 @@ internal static partial class NamespaceRemoverLogging
     [LoggerMessage(LogLevel.Information, "Removal of namespace '{Namespace}' in event store '{EventStore}' is waiting for reactor '{Reactor}': its next event sequence number is {NextEventSequenceNumber}, and it must pass {SettleThrough}")]
     internal static partial void WaitingForNamespaceReactor(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, ObserverId reactor, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber settleThrough);
 
+    [LoggerMessage(LogLevel.Warning, "Failed to remove observer '{ObserverKey}' at step {Step}: {ExceptionType}")]
+    internal static partial void ObserverRemovalFailed(this ILogger<NamespaceRemover> logger, ObserverKey observerKey, string step, string exceptionType);
+
     [LoggerMessage(LogLevel.Debug, "Skipping observer address '{ObserverKey}' that is on another event sequence")]
     internal static partial void SkippingMismatchingObserverAddress(this ILogger<NamespaceRemover> logger, ObserverKey observerKey);
 

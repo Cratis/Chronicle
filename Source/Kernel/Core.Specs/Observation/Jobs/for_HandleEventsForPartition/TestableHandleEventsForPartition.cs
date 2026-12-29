@@ -7,6 +7,9 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -28,6 +31,9 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition;
 /// <param name="logger">The logger.</param>
 /// <param name="eventGenerationRelease">The pinned generation release boundary.</param>
 /// <param name="timeProvider">The delivery fence clock.</param>
+/// <param name="clusterReleases">The releases the cluster runs.</param>
+/// <param name="sinkProvenance">The sink provenance check.</param>
+/// <param name="projectionFactory">The factory for resolving a projection's retry target.</param>
 public class TestableHandleEventsForPartition(
     [PersistentState(nameof(JobStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<HandleEventsForPartitionState> state,
@@ -39,8 +45,11 @@ public class TestableHandleEventsForPartition(
     IObserverServiceClient observerServiceClient,
     ILogger<HandleEventsForPartition> logger,
     IEventGenerationRelease? eventGenerationRelease = null,
-    TimeProvider? timeProvider = null)
-    : HandleEventsForPartition(state, throttle, storage, eventCompliance, subscriberSelector, configurationProvider, observerServiceClient, logger, eventGenerationRelease, timeProvider), IGrainType
+    TimeProvider? timeProvider = null,
+    IClusterReleases? clusterReleases = null,
+    IReadModelSinkProvenance? sinkProvenance = null,
+    IProjectionFactory? projectionFactory = null)
+    : HandleEventsForPartition(state, throttle, storage, eventCompliance, subscriberSelector, configurationProvider, observerServiceClient, logger, eventGenerationRelease, timeProvider, clusterReleases: clusterReleases, projectionFactory: projectionFactory, sinkProvenance: sinkProvenance), IGrainType
 {
     static readonly FieldInfo _observerField = typeof(HandleEventsForPartition).GetField("_observer", BindingFlags.NonPublic | BindingFlags.Instance);
     static readonly FieldInfo _subscriberField = typeof(HandleEventsForPartition).GetField("_subscriber", BindingFlags.NonPublic | BindingFlags.Instance);

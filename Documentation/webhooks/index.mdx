@@ -237,6 +237,8 @@ After registration, list the stored definitions to check that your webhook is pr
 
 <ChronicleClientTabs snippet="webhooks/index/query" />
 
+An empty result means no webhooks are registered. If the kernel refuses the request, the .NET client throws `QueryFailed` with any reason the kernel gave.
+
 ## Target validation
 
 The Kernel applies the same target policy to single and bulk webhook registration, webhook delivery,
@@ -295,7 +297,7 @@ so one event store cannot lend its approved connection to another. Unapproved pu
 retain connection pooling in modes that permit them.
 
 HTTP capture destinations use a separate `ExternalServices` policy and never inherit webhook approvals;
-see [External Services](../external-services/index.md#http-capture-destination-policy).
+see [External Services](../external-services/index.mdx#http-capture-destination-policy).
 
 ### Local development
 

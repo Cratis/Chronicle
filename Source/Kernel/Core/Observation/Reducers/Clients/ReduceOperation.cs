@@ -25,4 +25,9 @@ public record ReduceOperation(Key Partition, IEnumerable<AppendedEvent> Events, 
     /// Gets the <see cref="ObservationOrigin"/> the events came from.
     /// </summary>
     public ObservationOrigin Origin { get; init; }
+
+    /// <summary>
+    /// Gets the W3C trace parent for the delivery, if available.
+    /// </summary>
+    public string? TraceParent { get; init; }
 }

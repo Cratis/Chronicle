@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -16,4 +17,7 @@ internal static partial class ReactorObserverSubscriberLogMessages
 
     [LoggerMessage(LogLevel.Error, "Reactor {ObserverId} in event store {EventStore} for namespace {Namespace} encountered an error")]
     internal static partial void OnNextException(this ILogger<ReactorObserverSubscriber> logger, Exception ex, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Warning, "Reactor {ObserverId} in event store {EventStore} for namespace {Namespace} reported {ReportedEventSequenceNumber} as the last event it handled for partition {Partition}, but it was sent events {FirstEventSequenceNumber} to {LastEventSequenceNumber}. None of them are counted as handled. {Suppressed} warnings like this were left out before this one")]
+    internal static partial void ImpossibleObservationReported(this ILogger<ReactorObserverSubscriber> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, EventSequenceNumber reportedEventSequenceNumber, EventSequenceNumber firstEventSequenceNumber, EventSequenceNumber lastEventSequenceNumber, int suppressed);
 }

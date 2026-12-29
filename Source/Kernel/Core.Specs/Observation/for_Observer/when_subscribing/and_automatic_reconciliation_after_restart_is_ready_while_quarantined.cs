@@ -24,6 +24,7 @@ public class and_automatic_reconciliation_after_restart_is_ready_while_quarantin
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([_observerKey.Namespace]);
         var storage = _managerSilo.AddEventStoreStorage();
+        storage.GetEventStores().Returns([_observerKey.EventStore]);
         _managerSilo.AddObserverDefinitions(storage);
         var history = _managerSilo.AddCommittedSubscriptions(storage, "target");
         _managerSilo.AddService(Substitute.For<ILocalSiloDetails>());

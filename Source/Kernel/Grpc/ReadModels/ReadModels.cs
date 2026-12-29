@@ -15,6 +15,7 @@ using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
@@ -48,6 +49,7 @@ namespace Cratis.Chronicle.Services.ReadModels;
 /// <param name="jsonSerializerOptions">The JSON serializer options.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
+/// <param name="eventCompliance">Releases the stored events before sending them to a client reducer.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class ReadModels(
     IGrainFactory grainFactory,
@@ -62,6 +64,7 @@ internal sealed class ReadModels(
     JsonSerializerOptions jsonSerializerOptions,
     INamespaceCasing namespaceCasing,
     IReadModelSinkProvenance provenance,
+    IEventCompliance eventCompliance,
     IRegistrationTelemetry? telemetry = null) : IReadModels
 {
     /// <summary>
@@ -241,7 +244,7 @@ internal sealed class ReadModels(
         var binding = await readBindings.ResolveOrReject(grainFactory, request.EventStore, request.Namespace, definition, occurrence);
         var skip = Math.Max(0, request.Page * request.PageSize);
 
-        var (instances, totalCount) = await binding.GetInstances(skip, request.PageSize);
+        var (instances, totalCount) = await RetryLater.ReadPrimary(() => binding.GetInstances(skip, request.PageSize));
 
         var schema = definition.GetSchemaForLatestGeneration();
         var releasedInstances = await complianceHelper.Release(
@@ -250,7 +253,7 @@ internal sealed class ReadModels(
             schema,
             instances);
 
-        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(schema))).ToList();
+        var instancesAsJson = releasedInstances.Select(instance => ReleasedClientValues.Serialize(instance.WithoutInitializationState(schema), schema)).ToList();
         binding.Lease.Check();
         return new()
         {
@@ -343,7 +346,7 @@ internal sealed class ReadModels(
 
             return new GetInstanceByKeyResponse
             {
-                ReadModel = releasedReadModel.ToJsonString(jsonSerializerOptions),
+                ReadModel = ReleasedClientValues.Normalize(releasedReadModel, immediateSchema).ToJsonString(jsonSerializerOptions),
                 ProjectedEventsCount = (ulong)result.ProjectedEventsCount,
                 LastHandledEventSequenceNumber = result.LastHandledEventSequenceNumber,
                 StreamScoped = streamScoped
@@ -386,7 +389,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = (ulong)reducerEvents.Count,
             LastHandledEventSequenceNumber = reduceResult.ObserverResult.LastSuccessfulObservation
         };
@@ -397,6 +400,11 @@ internal sealed class ReadModels(
     {
         if (EventSequenceIdExtensions.IsSystemSequence(request.EventSequenceId)) throw SystemStoreGuard.RefusedException();
         await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModelIdentifier, request.EventSequenceId), StoreAccess.Read);
+        if (request.EventCount > int.MaxValue && request.EventCount != ulong.MaxValue)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, $"The event count cannot be more than {int.MaxValue}. Use {ulong.MaxValue} to read all events."));
+        }
+
         request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
         var readModel = grainFactory.GetReadModel(request.ReadModelIdentifier, request.EventStore);
         var definition = await GetSupportedDefinition(request.EventStore, request.Namespace, readModel, request.ReadModelIdentifier);
@@ -456,7 +464,7 @@ internal sealed class ReadModels(
                     readModelSchema,
                     reduceResult.ReadModelState);
 
-                reducedReadModels.Add(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions));
+                reducedReadModels.Add(ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions));
             }
 
             return new GetAllInstancesResponse
@@ -486,17 +494,19 @@ internal sealed class ReadModels(
             using var cursor = await eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: null, eventTypes: eventTypes);
             while (await cursor.MoveNext())
             {
-                if (!cursor.Current.Any())
-                {
-                    break;
-                }
                 events.AddRange(cursor.Current);
             }
         }
         else
         {
+            var eventCount = request.EventCount;
+            if (eventCount > int.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(request), $"Event count '{eventCount}' exceeds maximum supported value '{int.MaxValue}' for projection retrieval.");
+            }
+
             // Get limited number of events
-            using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, (int)request.EventCount, eventTypes: eventTypes);
+            using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, (int)eventCount, eventTypes: eventTypes);
             while (await cursor.MoveNext())
             {
                 events.AddRange(cursor.Current);
@@ -610,7 +620,7 @@ internal sealed class ReadModels(
                 {
                     Namespace = namespaceName,
                     ModelKey = readModelKey,
-                    ReadModel = decrypted.ToJsonString(jsonSerializerOptions),
+                    ReadModel = ReleasedClientValues.Normalize(decrypted, schema).ToJsonString(jsonSerializerOptions),
                     Removed = change.ChangeType == Concepts.ReadModels.ReadModelChangeType.Removed,
                     ChangeType = change.ChangeType switch
                     {
@@ -698,7 +708,7 @@ internal sealed class ReadModels(
     async Task<GetInstanceByKeyResponse> GetMaterializedInstanceByKey(GetInstanceByKeyRequest request, Concepts.ReadModels.ReadModelDefinition definition)
     {
         var key = new Key(request.ReadModelKey, ArrayIndexers.NoIndexers);
-        var instance = await materializedReadModels.FindByKey(request.EventStore, request.Namespace, definition, key);
+        var instance = await RetryLater.ReadPrimary(() => materializedReadModels.FindByKey(request.EventStore, request.Namespace, definition, key));
 
         // Nothing in the sink means the instance was either never created or removed. The observer is
         // authoritative for a materialized read model, so answer with a null model rather than falling back to
@@ -718,7 +728,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = jsonObject.ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = 0,
             LastHandledEventSequenceNumber = instance.GetLastHandledEventSequenceNumber()
         };
@@ -726,7 +736,7 @@ internal sealed class ReadModels(
 
     async Task<GetAllInstancesResponse> GetAllMaterializedInstances(GetAllInstancesRequest request, Concepts.ReadModels.ReadModelDefinition definition)
     {
-        var instances = await materializedReadModels.GetAllInstances(request.EventStore, request.Namespace, definition);
+        var instances = await RetryLater.ReadPrimary(() => materializedReadModels.GetAllInstances(request.EventStore, request.Namespace, definition));
         var schema = definition.GetSchemaForLatestGeneration();
 
         return new GetAllInstancesResponse
@@ -748,7 +758,7 @@ internal sealed class ReadModels(
             jsonObject[WellKnownProperties.LastHandledEventSequenceNumber] = JsonValue.Create(lastHandled.Value);
         }
 
-        return jsonObject.ToJsonString(jsonSerializerOptions);
+        return ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions);
     }
 
     async Task<Concepts.ReadModels.ReadModelDefinition> WaitForReadModelDefinition(IReadModel readModel, ReadModelIdentifier readModelIdentifier, CancellationToken cancellationToken)
@@ -813,11 +823,6 @@ internal sealed class ReadModels(
         }
         else
         {
-            if (eventCount.Value > int.MaxValue)
-            {
-                throw new ArgumentOutOfRangeException(nameof(eventCount), $"Event count '{eventCount.Value}' exceeds maximum supported value '{int.MaxValue}' for reducer retrieval.");
-            }
-
             var limit = (int)eventCount.Value;
             using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, limit, eventSourceId: eventSourceId, eventTypes: eventTypes);
             while (await cursor.MoveNext())
@@ -835,16 +840,20 @@ internal sealed class ReadModels(
         string eventStoreName,
         string namespaceName,
         Key partition,
-        IEnumerable<AppendedEvent> events,
+        IReadOnlyList<AppendedEvent> events,
         ExpandoObject? initialState)
     {
+        var eventTypes = storage.GetEventStore(eventStoreName).EventTypes;
+        var schemas = new Dictionary<EventType, Concepts.EventTypes.EventTypeSchema>();
+        await eventTypes.EnsureSchemasFor(schemas, events);
+        var released = await eventCompliance.ReleaseForExternalObserver(events, schemas);
         var tcs = new TaskCompletionSource<ReducerSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         reducerMediator.OnNext(
             reducerId,
             connectionId,
             eventStoreName,
             namespaceName,
-            new ReduceOperation(partition, events, initialState),
+            new ReduceOperation(partition, released, initialState),
             tcs);
 
         var reduceResult = await tcs.Task;

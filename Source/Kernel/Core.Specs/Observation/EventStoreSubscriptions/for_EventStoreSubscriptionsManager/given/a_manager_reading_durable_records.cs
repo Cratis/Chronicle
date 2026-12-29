@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Orleans.TestKit;
@@ -23,6 +24,9 @@ public class a_manager_reading_durable_records : Specification
     protected const string ReminderName = $"event-store-subscription-subscribe:{SubscriptionName}";
     protected static readonly string[] Namespaces = ["Default", "Tenant1", "Tenant2"];
     protected static readonly EventType EventType = new("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First);
+    protected static readonly EventType SecondEventType = new("second", EventTypeGeneration.First);
+    protected static readonly ClusterReleaseSummary MixedReleases = new([(new(19, 262, 0), 1), (new(19, 264, 0), 1)], 0, 0);
+    protected static readonly ClusterReleaseSummary AtFloor = new([(new(19, 263, 0), 2)], 0, 0);
 
     protected EventStoreSubscriptionsManager _manager;
     protected TestKitSilo _silo;
@@ -33,6 +37,7 @@ public class a_manager_reading_durable_records : Specification
     protected readonly HashSet<string> _recorded = [];
     protected bool _recordsCanBeRelied = true;
     protected bool _observersAreSubscribed;
+    protected IClusterReleases? _releases;
     internal CommittedSubscriptionEvents _history;
 
     protected int ObserverCalls => _observers.Values.Sum(observer => observer.ReceivedCalls().Count());
@@ -42,16 +47,32 @@ public class a_manager_reading_durable_records : Specification
 
     protected static ObserverKey KeyFor(string @namespace) => new($"{SubscriptionName}->Target", "Source", @namespace, EventSequenceId.Outbox);
 
-    protected async Task CreateManager()
+    protected async Task CreateManager(Func<Task>? beforeActivation = null)
+    {
+        SetUpSilo();
+        if (beforeActivation is not null)
+        {
+            await beforeActivation();
+        }
+
+        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
+    }
+
+    void SetUpSilo()
     {
         _silo = new TestKitSilo();
         var storage = Substitute.For<IStorage>();
+        storage.GetEventStores().Returns(["Target", "Source", "FormerSource", "Other"]);
         _definitions = _silo.AddObserverDefinitions(storage);
         _history = new CommittedSubscriptionEvents(storage.GetEventStore("Target"), "Target");
         _silo.AddService(_history.Serializer);
         _silo.AddService<Microsoft.Extensions.Logging.ILogger<EventStoreSubscriptionsManager>>(_logger);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty with { EventTypes = [EventType] });
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
+        if (_releases is not null)
+        {
+            _silo.AddService(_releases);
+        }
 
         _records = Substitute.For<IDurableSubscriptionRecords>();
         _records.CanBeRelied.Returns(_ => _recordsCanBeRelied);
@@ -93,7 +114,6 @@ public class a_manager_reading_durable_records : Specification
 
             return observer;
         });
-        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
     }
 
     protected async Task SeedPublishedRegistration(EventStoreSubscriptionDefinition definition)

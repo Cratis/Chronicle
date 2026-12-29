@@ -304,10 +304,6 @@ The in-memory backend keeps every event sequence, observer, read-model sink, and
 > [!CAUTION]
 > The in-memory backend is **not durable** — all data is lost when the process exits, and it is scoped to a single process (it does not share state across a cluster). Use it for tests, samples, and ephemeral environments, not for production data.
 
-When you host Chronicle programmatically, select the in-memory backend with the `WithInMemory()` builder extension instead of configuration:
-
-<ChronicleClientTabs snippet="hosting/configuration/storage/in-memory" />
-
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
 | type | string | Conditional | Storage type: `MongoDB`, `PostgreSql`, `MsSql`, `Sqlite`, or `InMemory`. Unset by default; inferred from recognized connection details. Set `Cratis__Chronicle__Storage__Type` explicitly when inference is not possible |

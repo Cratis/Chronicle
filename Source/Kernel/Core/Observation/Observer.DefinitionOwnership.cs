@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -12,6 +11,15 @@ public partial class Observer
     readonly SerializedStateReads _stateReads = new();
     readonly SerializedStateReads _definitionReads = new();
     readonly SerializedStateReads _failureReads = new();
+    bool _relinquished;
+
+    /// <summary>
+    /// Gets whether this activation has lost the definition to another event sequence and not got it back.
+    /// </summary>
+    /// <remarks>
+    /// Lifts by itself when a later subscription claims the definition back.
+    /// </remarks>
+    internal bool HasRelinquishedDefinition => _relinquished && !KeyOwnsDefinition;
 
     /// <summary>
     /// Gets whether this activation's key addresses the event sequence the stored definition is on.
@@ -61,51 +69,111 @@ public partial class Observer
     /// <summary>
     /// Writes the failed partitions, unless this activation does not own the definition.
     /// </summary>
-    /// <returns>Awaitable task.</returns>
+    /// <returns>Whether the failed partitions were written.</returns>
     /// <remarks>
     /// Failed partitions are stored by observer identifier alone, like the definition, so an inert activation writing
     /// them would overwrite those of the real observer. The storage provider refuses such a write as well.
     /// </remarks>
-    async Task WriteFailedPartitions()
+    async Task<bool> WriteFailedPartitions()
     {
-        if (!KeyOwnsDefinition) return;
+        if (!KeyOwnsDefinition) return false;
         try
         {
             await failures.WriteStateAsync();
             PublishFailedPartitionsGauge();
+            return true;
         }
         catch (ObserverKeyDoesNotMatchDefinition)
         {
             await RelinquishOwnershipIfMoved();
             PublishFailedPartitionsGauge();
+            return false;
         }
     }
 
     /// <summary>
-    /// Makes an activation inert after its stored definition moves to another sequence.
+    /// Makes an activation inert after its stored definition moves to another sequence, and leaves in a later turn.
     /// </summary>
     /// <returns>Whether the activation relinquished ownership.</returns>
+    /// <remarks>
+    /// A transition takes the alert mutation lock, so nothing that may run under that lock, or under the state write
+    /// lock, may await one. This is therefore safe to call while holding either. If the definition moves away and back
+    /// before the deferred turn has run, the still inert activation can refuse a failure that a fresh activation would
+    /// have stored.
+    /// </remarks>
     async Task<bool> RelinquishOwnershipIfMoved()
     {
-        await _definitionReads.Read(observerDefinition.ReadStateAsync);
-        if (KeyOwnsDefinition) return false;
-        if (!_observerExists) return true;
+        var (moved, becameInert) = await BecomeInertIfMoved();
+        if (becameInert) this.ScheduleInSeparateTurn(LeaveRelinquishedDefinition);
+        return moved;
+    }
 
+    /// <summary>
+    /// Makes an activation inert after its stored definition moves to another sequence, and leaves right away.
+    /// </summary>
+    /// <returns>Whether the activation relinquished ownership.</returns>
+    /// <remarks>
+    /// Only for callers that hold neither the alert mutation lock nor the state write lock.
+    /// </remarks>
+    async Task<bool> RelinquishOwnershipNowIfMoved()
+    {
+        var (moved, becameInert) = await BecomeInertIfMoved();
+        if (becameInert) await LeaveRelinquishedDefinition();
+        return moved;
+    }
+
+    async Task<(bool Moved, bool BecameInert)> BecomeInertIfMoved()
+    {
+        await _definitionReads.Read(observerDefinition.ReadStateAsync);
+        if (KeyOwnsDefinition) return (false, false);
+        if (!_observerExists) return (true, false);
+
+        _relinquished = true;
         _observerExists = false;
         ReleaseGauge();
         _subscription = ObserverSubscription.Unsubscribed;
         _pendingHandledCounts.Clear();
         _pendingRetryReminders.Clear();
         _failureStateWritePending = false;
-        await TransitionTo<Disconnected>();
-        await RemoveFailedPartitionReminders();
-        await UnregisterReminderNamed(AlertReminderName);
-        await UnregisterReminderNamed(FailedPartitionWakeupReminderName);
-        _failedPartitionWakeup = null;
-        await UnregisterReminderNamed(WebhookProbeReminderName);
         logger.LostOwnershipToAnotherEventSequence(_observerId, _observerKey.EventSequenceId, Definition.EventSequenceId);
+        return (true, true);
+    }
+
+    async Task LeaveRelinquishedDefinition()
+    {
+        // A subscription may have claimed the definition back since the activation became inert.
+        if (HasReminderOwner()) return;
+
+        // A call that was in flight when the activation became inert may have queued more work.
+        _pendingHandledCounts.Clear();
+        _pendingRetryReminders.Clear();
+        _failureStateWritePending = false;
+
+        // A step that fails must not keep the others from running.
+        List<Exception> errors = [];
+        await Attempt(DisconnectAfterStateLeave);
+        foreach (var partition in Failures.Partitions.ToArray())
+        {
+            await Attempt(() => RemoveReminder(partition));
+        }
+
+        await Attempt(() => UnregisterReminderNamed(AlertReminderName));
+        await Attempt(() => UnregisterReminderNamed(FailedPartitionWakeupReminderName));
+        await Attempt(() => UnregisterReminderNamed(WebhookProbeReminderName));
         DeactivateOnIdle();
-        return true;
+        if (errors.Count > 0) throw new AggregateException(errors);
+
+        async Task Attempt(Func<Task> step)
+        {
+            try
+            {
+                await step();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
+        }
     }
 
     /// <summary>

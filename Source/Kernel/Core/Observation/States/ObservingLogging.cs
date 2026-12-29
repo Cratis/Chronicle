@@ -23,6 +23,9 @@ internal static partial class ObservingLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Events were missed after subscribing to queue - next expected: {NextEventSequenceNumber}, current tail: {TailEventSequenceNumber}. Transitioning back to Routing to catch up.")]
     internal static partial void EventsMissedAfterSubscription(this ILogger<Observing> logger, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber tailEventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Could not determine whether healthy partitions missed events. Leaving it to the watchdog.")]
+    internal static partial void CouldNotDetermineMissedEvents(this ILogger<Observing> logger, Exception exception);
 }
 
 internal static class ObservingScopes

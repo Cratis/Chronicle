@@ -52,6 +52,9 @@ public class and_no_values_are_configured : Specification
     [Fact] void should_default_the_postgresql_connection_idle_lifetime() => _options.Storage.PostgreSqlPooling.ConnectionIdleLifetimeSeconds.ShouldEqual(15);
     [Fact] void should_default_the_postgresql_connection_pruning_interval() => _options.Storage.PostgreSqlPooling.ConnectionPruningIntervalSeconds.ShouldEqual(5);
     [Fact] void should_default_the_live_query_poll_interval() => _options.Sql.LiveQueryPollIntervalSeconds.ShouldEqual(2);
+    [Fact] void should_default_live_query_push_to_off() => _options.Sql.LiveQueryPush.ShouldBeFalse();
+    [Fact] void should_default_the_live_query_push_poll_interval() => _options.Sql.LiveQueryPushPollIntervalSeconds.ShouldEqual(30);
+    [Fact] void should_default_the_live_query_minimum_interval() => _options.Sql.LiveQueryMinimumIntervalMilliseconds.ShouldEqual(250);
     [Fact] void should_default_the_subscription_ready_timeout() => _options.Observers.SubscriptionReadyTimeout.ShouldEqual(5);
     [Fact] void should_default_the_max_concurrent_registrations() => _options.Observers.MaxConcurrentRegistrations.ShouldEqual(16);
     [Fact] void should_default_the_max_concurrent_subscriptions_to_automatic() => _options.Observers.MaxConcurrentSubscriptions.ShouldEqual(0);

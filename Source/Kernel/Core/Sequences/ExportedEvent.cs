@@ -95,6 +95,7 @@ public record ExportedEvent(
             occurredFrom,
             occurredTo));
 
+        // Keep the released data representation for exports that are mapped back into an import.
         var (events, _) = await EventSequenceQuerying.QueryPage(
             storage,
             eventCompliance,

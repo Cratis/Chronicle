@@ -12,6 +12,7 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Identities;
+using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Cratis.Monads;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -147,6 +148,7 @@ public partial class EventSequenceStorage(
         IReadOnlyCollection<NamedTag> namedTags)
     {
         var writeIssued = false;
+        var committed = false;
         try
         {
             await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
@@ -189,8 +191,8 @@ public partial class EventSequenceStorage(
 
             scope.DbContext.Events.Add(eventEntry);
             scope.DbContext.NamedTags.AddRange(namedTags.Select((tag, position) => NamedTagEntry.From(eventSequenceId.Value, sequenceNumber.Value, position, tag)));
-            writeIssued = true;
-            await scope.DbContext.SaveChangesAsync();
+            await CommitOnce(scope.DbContext, null, () => writeIssued = true, CancellationToken.None);
+            committed = true;
 
             var returnContent = content.TryGetValue(eventType.Generation, out var value) ? value : content.Values.FirstOrDefault() ?? new ExpandoObject();
 
@@ -222,13 +224,18 @@ public partial class EventSequenceStorage(
                 GenerationalHashes = contentHashes.ToDictionary(_ => (int)_.Key.Value, _ => _.Value)
             };
         }
-        catch (DbUpdateException error) when (error.IsUniqueViolation())
+        catch (DbUpdateException error) when (!committed && error.IsUniqueViolation())
         {
-            var collision = error.IsSequenceNumberUniqueViolation(eventSequenceId.Value);
-            if (collision == true || (collision is null && await HasEventAt(sequenceNumber)))
+            // The named tags of a competing event can collide before the event itself does, so an occupied slot decides.
+            if (error.IsSequenceNumberUniqueViolation(eventSequenceId.Value) == true || await HasEventAt(sequenceNumber))
             {
                 return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
             }
+            logger.FailedToAppendEvent(error, sequenceNumber, eventSequenceId);
+            throw new EventsNotCommitted(error);
+        }
+        catch (Exception error) when (!committed && StorageWriteConflicts.IsTransactionConflict(error))
+        {
             logger.FailedToAppendEvent(error, sequenceNumber, eventSequenceId);
             throw new EventsNotCommitted(error);
         }

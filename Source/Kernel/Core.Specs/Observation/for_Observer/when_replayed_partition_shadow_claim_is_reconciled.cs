@@ -23,5 +23,5 @@ public class when_replayed_partition_shadow_claim_is_reconciled : given.an_obser
 
     [Fact] void should_remove_the_claim_on_the_next_write() => _stateStorage.State.PartitionClaims.ShouldBeEmpty();
     [Fact] void should_leave_the_authoritative_replay_completion_unchanged() => _stateStorage.State.ReplayingPartitions.ShouldBeEmpty();
-    [Fact] void should_report_the_expected_unhooked_replay_hand_over() => _metrics.For("chronicle-observer-claim-divergences").Single().Tags["divergence"].ShouldEqual("ReleasedWithoutHandOver");
+    [Fact] void should_not_report_a_divergence() => _metrics.For("chronicle-observer-claim-divergences").ShouldBeEmpty();
 }

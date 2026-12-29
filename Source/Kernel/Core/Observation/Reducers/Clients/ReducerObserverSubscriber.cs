@@ -70,6 +70,11 @@ public partial class ReducerObserverSubscriber(
     IProjectionChangesetNotifier _changesetNotifier = default!;
     DateTimeOffset _pipelineBuiltAt = DateTimeOffset.MinValue;
 
+    /// <summary>
+    /// Gets the limit on warnings about impossible observations.
+    /// </summary>
+    internal SuspectedSkipWarningLimiter ImpossibleObservationWarnings { get; init; } = ImpossibleObservations.SharedWarningLimiter;
+
     /// <inheritdoc/>
     public Task Drain() => Task.CompletedTask;
 
@@ -84,11 +89,12 @@ public partial class ReducerObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (bounds, legacy) = await ResolveBounds(context);
+        if (context.Rebuild is { } rebuild)
+        {
+            return await OnNextInRebuild(partition, events as IReadOnlyList<AppendedEvent> ?? [.. events], rebuild, context);
+        }
 
-        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
-        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
-        return await BoundedPageDelivery.Deliver(bounds, events, page => DeliverPartition(partition, page, context), legacy ? 0 : StateSizeOf(partition));
+        return await DeliverWithinBounds(partition, events, context, page => DeliverPartition(partition, page, context));
     }
 
     /// <summary>
@@ -108,16 +114,39 @@ public partial class ReducerObserverSubscriber(
     static ObserverSubscriberResult AsHandledByThePipeline(ObserverSubscriberResult result, IEnumerable<AppendedEvent> events) =>
         result.State switch
         {
-            ObserverSubscriberState.Failed => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable },
+            ObserverSubscriberState.Ok => result,
 
             // A reducer writes no state for a deferred batch either, so the whole batch is delivered again.
-            ObserverSubscriberState.Deferred => (result with
-            {
-                LastSuccessfulObservation = EventSequenceNumber.Unavailable,
-                Deferral = result.Deferral is { } deferral ? deferral with { ResumeFrom = EventSequenceNumber.Unavailable } : null
-            }).ResumingDeferralWithin(events),
-            _ => result
+            ObserverSubscriberState.Deferred => result.WithNothingHandled().ResumingDeferralWithin(events),
+            _ => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable }
         };
+
+    static ObserverSubscriberResult WithSinkFailurePosition(
+        ObserverSubscriberResult result, Key partition, IReadOnlyList<AppendedEvent> batch, Storage.Sinks.FailedPartition? failure)
+    {
+        if (failure is null)
+        {
+            return result;
+        }
+
+        // No event in the failed delivery is marked handled, so retry from its start or an earlier failure.
+        var first = batch.Count > 0 ? batch[0].Context.SequenceNumber : EventSequenceNumber.Unavailable;
+        return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
+    }
+
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    {
+        var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!result.HasImpossibleObservation(first, last)) return result;
+
+        if (ImpossibleObservationWarnings.TryAdmit(out var suppressed))
+        {
+            logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
+        }
+
+        return result.WithNothingHandled();
+    }
 
     /// <summary>
     /// Gets the bounds of the pages the connection receives: the bounds the client declared, capped by the kernel's maximums.
@@ -180,7 +209,20 @@ public partial class ReducerObserverSubscriber(
     /// <returns>The estimated size in bytes.</returns>
     long StateSizeOf(Key partition) => _pipeline?.StateSizeOf(partition) ?? 0;
 
-    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
+    async Task<ObserverSubscriberResult> DeliverWithinBounds(
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        Func<IEnumerable<AppendedEvent>, Task<ObserverSubscriberResult>> deliver)
+    {
+        var (bounds, legacy) = await ResolveBounds(context);
+
+        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
+        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
+        return await BoundedPageDelivery.Deliver(bounds, events, deliver, legacy ? 0 : StateSizeOf(partition));
+    }
+
+    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context, RebuildSession? rebuild = null)
     {
         var deliveryWait = new ClientDeliveryWait(_clock, logger, _key, partition, _metrics);
         if (!await PrepareDelivery(deliveryWait, context))
@@ -218,7 +260,20 @@ public partial class ReducerObserverSubscriber(
                 rehearsal.Events,
                 partition);
 
-            var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), await IsWatched());
+            // Nobody is told about a rebuild until it is committed.
+            var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
+            if (context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position } && rebuild is null && pipeline is ReducerPipeline retryPipeline &&
+                rehearsal.Events.Count > 0 &&
+                await retryPipeline.PositionRefusingRetry(position, rehearsal.Events[^1].Context.SequenceNumber) is { } storedPosition)
+            {
+                return ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, ObserverSubscriberResult.RefusedRetryReason) with
+                {
+                    RefusedRetry = (rehearsal.Events[0].Context.SequenceNumber, storedPosition)
+                };
+            }
+
+            var createNotification = rebuild is null && await IsWatched();
+            var notification = pipeline is null ? null : await pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), createNotification);
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
         }
         catch (AbandonedDeliveryDiscarded)
@@ -231,7 +286,7 @@ public partial class ReducerObserverSubscriber(
         }
         catch (ReducerSinkWriteFailed failed)
         {
-            return await RecordSinkWriteFailures(partition, failed, tcs.Task);
+            return await RecordSinkWriteFailures(partition, batch, failed, tcs.Task);
         }
     }
 
@@ -292,11 +347,16 @@ public partial class ReducerObserverSubscriber(
                     client.ConnectionId,
                     _key.EventStore,
                     _key.Namespace,
-                    new(reduction.Key, events, initialState) { DeliverWithin = context.RemainingDeliveryTime(_clock), Origin = context.Origin },
+                    new(reduction.Key, events, initialState)
+                    {
+                        DeliverWithin = context.RemainingDeliveryTime(_clock),
+                        Origin = context.Origin,
+                        TraceParent = context.TraceParent
+                    },
                     reducerSubscriberResultTCS);
 
                 var result = await deliveryWait.For(reducerSubscriberResultTCS.Task, result => result.ObserverResult, context);
-                completion.SetResult(AsHandledByThePipeline(result.ObserverResult, events));
+                completion.SetResult(AsHandledByThePipeline(RefuseImpossibleObservation(reduction.Key, result.ObserverResult, events), events));
                 return result;
             }
             finally
@@ -313,17 +373,22 @@ public partial class ReducerObserverSubscriber(
     /// retried; this partition fails only when its own write is among them, otherwise its result stands.
     /// </remarks>
     /// <param name="partition">The partition being reduced.</param>
+    /// <param name="batch">The original batch delivered for the partition.</param>
     /// <param name="failed">The <see cref="ReducerSinkWriteFailed"/> carrying the failures.</param>
     /// <param name="result">The result the client reported for this partition.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> to report to the observer.</returns>
-    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
+    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, IReadOnlyList<AppendedEvent> batch, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
     {
-        var others = failed.FailedPartitions.Where(failure => !Equals(failure.EventSourceId.Value, partition.Value)).ToArray();
-        await RecordFailedPartitions(others);
+        bool IsOwnFailure(Storage.Sinks.FailedPartition failure) => Equals(failure.EventSourceId.Value, partition.Value);
+        await RecordFailedPartitions([.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))]);
 
-        return others.Length == failed.FailedPartitions.Count && result.IsCompleted
-            ? await result
-            : ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message);
+        var ownFailure = failed.FailedPartitions.Where(IsOwnFailure).MinBy(failure => failure.EventSequenceNumber.Value);
+        if (ownFailure is null && result.IsCompleted)
+        {
+            return await result;
+        }
+
+        return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, batch, ownFailure);
     }
 
     /// <summary>

@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Subject">The subject, empty when none.</param>
 /// <param name="Content">The event content as JSON.</param>
 /// <param name="Tags">The tags.</param>
+/// <param name="NamedTags">The named tags, such as the audience an event is addressed to. A peer that predates this field sends none.</param>
 public record FederatedEvent(
     ulong SequenceNumber,
     string EventType,
@@ -30,4 +31,5 @@ public record FederatedEvent(
     string CorrelationId,
     string Subject,
     string Content,
-    IEnumerable<string> Tags);
+    IEnumerable<string> Tags,
+    IEnumerable<FederatedNamedTag>? NamedTags = null);

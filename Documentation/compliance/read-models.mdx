@@ -55,17 +55,27 @@ A projection can compose PII from events belonging to different subjects. Chroni
 
 In this example, `advisorName` is encrypted, released, and erased under `advisor-17`; every other PII property falls back to `employee-42`. The map is maintained automatically as projection events replace values. No read model attributes or manual migration are required. Rows written before this capability have no `__subjects` field and continue using `__subject` for every property.
 
+:::caution[A redirected key also moves the subject]
+Chronicle uses an event's explicit subject when it differs from the event source id. Otherwise the subject is the resolved document key, not the event source id. A projection that redirects the document key, for example with `UsingKey`, therefore encrypts such an event's PII under the redirected key. Erasing the person the event belongs to does not reach that copy, and nothing fails or warns when it is read.
+
+Keep the personal value on a read model that is keyed by its owner. In C#, [CHR0043](../code-analysis/CHR0043.mdx) reports this shape and explains how to clean up documents that are already stored.
+:::
+
 > **Do not** declare properties named `__subject` or `__subjects` in your read model records. Chronicle reserves both names for internal use.
 
 ## GDPR erasure
 
-Use the Compliance API to erase a subject's key; [Erasing a subject](erasing-a-subject.mdx) describes the operation. Chronicle's release path then returns empty values for PII encrypted under that key. The stored documents still contain ciphertext: this is crypto-shredding, making encrypted data unreadable by removing its key rather than deleting each stored value.
+Use the Compliance API to erase a subject's key; [Erasing a subject](erasing-a-subject.mdx) describes the operation. When Chronicle returns protected values to a client through a read, lookup, snapshot or watch, an erased GUID, date-time, date-time-offset, date, time or duration is `null` if nullable, or the type's zero value otherwise. An erased URI or geospatial value is `null`. Other types retain their usual release behavior, including non-nullable enums: if an enum has no member with value `0`, an erased value still cannot be read. The stored documents still contain ciphertext: this is crypto-shredding, making encrypted data unreadable by removing its key rather than deleting each stored value.
+
+Make a protected property nullable if you need to recognize an unavailable value. A zero ID or date for an erased person is not a real ID or date.
+
+A client reducer can receive `null` or a zero value in an event or its initial state and return that value. In a protected read model property belonging to the erased person, Chronicle stores nothing readable. In an unprotected property, Chronicle stores the value the reducer returned. If the reducer publishes that value to an event sequence, it is published and remains in that sequence.
 
 This boundary covers data genuinely encrypted under the erased key. Historical plaintext, unmarked projection fields and independently retained copies remain readable. Authorization is also separate: release does not decide whether the caller may access personal data.
 
 ## Rebuilding after erasure
 
-Projection and reducer replay can rebuild stored read models after erasure without authorizing a new key. Materialization writes an empty marker at the erased subject's PII boundary; it does not recreate the key or clear the erasure record that prevents new protection under that lifecycle. On release, an erased string leaf is empty and an erased protected array has no elements. Do not depend on a single null representation for erased protected objects. Public siblings and live subjects' protected values remain available. Per-property ownership keeps contributed PII under its originating subject, even when another subject owns the document.
+Projection and reducer replay can rebuild stored read models after erasure without authorizing a new key. Materialization writes an empty marker at the erased subject's PII boundary; it does not recreate the key or clear the erasure record that prevents new protection under that lifecycle. On release, an erased string leaf is empty and an erased protected array has no elements. Do not depend on a single null representation for erased protected objects. Public siblings and live subjects' protected values remain available. Per-property ownership keeps contributed PII under the subject recorded for that property in `__subjects`, even when another subject owns the document. It does not correct a [redirected key](#stored-subjects).
 
 :::caution[Replay over existing storage is not a scrub]
 Replay applies emitted changes. It does not prove that stale fields, orphan documents, legacy wrong-subject ciphertext, or copies outside Chronicle have disappeared. For cleanup, drop and rebuild the affected read-model storage into a clean container, rebuild into a new container and switch readers after validation, or perform an audited migration that proves ownership and rewrites or removes every affected copy. Retire the old container deliberately; a clean destination does not remove it for you.

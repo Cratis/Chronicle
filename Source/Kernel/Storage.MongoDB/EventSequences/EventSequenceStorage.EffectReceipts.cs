@@ -15,7 +15,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 public partial class EventSequenceStorage : IEffectReceiptStorage
 {
     /// <summary>
-    /// The number of attempts an effect receipt transaction gets when MongoDB reports a transient transaction error.
+    /// The number of attempts an effect receipt or batch transaction gets when MongoDB reports a transient transaction error.
     /// </summary>
     internal const int EffectReceiptTransactionAttempts = 5;
 

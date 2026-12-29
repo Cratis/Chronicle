@@ -86,10 +86,12 @@ public class EventCursor(
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
-        if (!_hasMore || _cancellationToken.IsCancellationRequested)
+        if (!_hasMore)
         {
             return false;
         }
+
+        _cancellationToken.ThrowIfCancellationRequested();
 
         var batchQuery = ContinueAfterLastRead()
             .OrderBy(e => e.SequenceNumber)

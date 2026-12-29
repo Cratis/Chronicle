@@ -33,6 +33,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using ObserverType = Cratis.Chronicle.Concepts.Observation.ObserverType;
+using ReduceOperationMessage = Cratis.Chronicle.Contracts.Observation.Reducers.ReduceOperationMessage;
 
 namespace Cratis.Chronicle.Services.Observation.Reducers;
 
@@ -208,7 +209,7 @@ internal sealed class Reducers(
                             var initialStateUnchanged = IsInitialStateUnchanged(stateFingerprints, partition, reduceOperation.InitialState);
 
                             // Compact JSON: JsonNode.ToString() writes indented JSON, which inflates every reduce's state by the whitespace.
-                            var initialState = reduceOperation.InitialState is null || initialStateUnchanged ? null : LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, reduceOperation.InitialState, model.GetSchemaForLatestGeneration()), jsonSerializerOptions, lastInitialStateSize);
+                            var initialState = reduceOperation.InitialState is null || initialStateUnchanged ? null : SerializeInitialState(reduceOperation.InitialState, model.GetSchemaForLatestGeneration(), lastInitialStateSize);
                             lastInitialStateSize = initialState?.Length ?? lastInitialStateSize;
                             if (initialState?.Length > LargeStateWarningThreshold)
                             {
@@ -228,12 +229,7 @@ internal sealed class Reducers(
                         {
                             var deliveryId = pendingDeliveries.Add(reduceOperation.Partition, tcs);
                             var reducerPartition = ToPartition(reduceOperation);
-                            var message = new ReduceOperationMessage()
-                            {
-                                DeliveryId = deliveryId,
-                                DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(reduceOperation.DeliverWithin),
-                                Origin = reduceOperation.Origin.ToContract()
-                            };
+                            var message = CreateDelivery(deliveryId, reduceOperation);
 
                             if (deliversPages)
                             {
@@ -254,13 +250,9 @@ internal sealed class Reducers(
                             deliverPage = (operations, completions) =>
                             {
                                 var deliveryId = pendingDeliveries.AddPage(completions.ToDictionary(_ => (Concepts.Events.EventSourceId)_.Key, _ => _.Value));
-                                observer.OnNext(new ReduceOperationMessage
-                                {
-                                    DeliveryId = deliveryId,
-                                    DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(operations[0].DeliverWithin),
-                                    Origin = operations[0].Origin.ToContract(),
-                                    Partitions = [.. operations.Select(ToPartition)]
-                                });
+                                var message = CreateDelivery(deliveryId, operations[0]);
+                                message.Partitions = [.. operations.Select(ToPartition)];
+                                observer.OnNext(message);
                             };
                         }
 
@@ -448,6 +440,14 @@ internal sealed class Reducers(
         }
     }
 
+    static ReduceOperationMessage CreateDelivery(ulong deliveryId, ReduceOperation operation) => new()
+    {
+        DeliveryId = deliveryId,
+        DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(operation.DeliverWithin),
+        Origin = operation.Origin.ToContract(),
+        TraceParent = operation.TraceParent
+    };
+
     static bool IsInitialStateUnchanged(ReducerStateFingerprints stateFingerprints, string partition, ExpandoObject? initialState)
     {
         if (!stateFingerprints.Enabled || initialState is null || !stateFingerprints.Has(partition))
@@ -609,4 +609,17 @@ internal sealed class Reducers(
 
     ExpandoObject? ToReadModelState(string? readModelState, ReadModelDefinition model) =>
         readModelState is null ? null : expandoObjectConverter.ToExpandoObject(LargeJson.ToUtf8(readModelState), model.GetSchemaForLatestGeneration());
+
+    string SerializeInitialState(ExpandoObject state, JsonSchema schema, int sizeHint)
+    {
+        var normalized = ReleasedClientValues.Normalize(state, schema);
+        if (ReferenceEquals(normalized, state))
+        {
+            return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
+        }
+
+        // Preserve the exact placeholder, including explicit nulls for formatted reference types.
+        var json = expandoObjectConverter.ToJsonObject(state, schema);
+        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+    }
 }

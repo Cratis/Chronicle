@@ -6,7 +6,7 @@ using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.Benchmarks.Storage;
 
-/// <summary>Appends batches to a fresh sequence and counts the commands per append.</summary>
+/// <summary>Appends batches to a sequence holding one event and counts the commands per append.</summary>
 [MemoryDiagnoser]
 public class AppendBatchBenchmark : AppendBenchmark
 {
@@ -20,14 +20,15 @@ public class AppendBatchBenchmark : AppendBenchmark
     [ParamsSource(nameof(Batches))]
     public int BatchSize { get; set; }
 
-    /// <summary>Starts the host and creates the sequence.</summary>
+    /// <summary>Starts the host and creates the sequence with its first event, so creating it is not measured.</summary>
     /// <returns>The task.</returns>
     [GlobalSetup]
     public async Task Setup()
     {
         await StartHost();
         _storage = Host.CreateSequence();
-        _next = 0;
+        await Seed(_storage, 1);
+        _next = 1;
     }
 
     /// <summary>Appends <see cref="BatchSize"/> events (a single append when it is 1, otherwise one AppendMany).</summary>

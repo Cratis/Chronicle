@@ -54,6 +54,13 @@ public static class ConstraintDefinitionComparison
     }
 
     /// <summary>
+    /// Compute the <see cref="ConstraintDefinitionRevision"/> of one constraint definition.
+    /// </summary>
+    /// <param name="definition">The definition to compute the revision for.</param>
+    /// <returns>A <see cref="ConstraintDefinitionRevision"/> derived from the content of the definition.</returns>
+    public static ConstraintDefinitionRevision ComputeRevision(IConstraintDefinition definition) => ComputeVersion([definition]).Value;
+
+    /// <summary>
     /// Derive the changes for the unique constraints that were added or changed and therefore need their index rebuilt
     /// for a specific event sequence.
     /// </summary>
@@ -80,20 +87,20 @@ public static class ConstraintDefinitionComparison
         {
             if (!previousUniqueByName.TryGetValue(unique.Name, out var existing))
             {
-                changes.Add(new ConstraintDefinitionChange(unique.Name, true, [ConstraintChangeType.EventAdded, ConstraintChangeType.IndexedPropertiesChanged]));
+                changes.Add(new ConstraintDefinitionChange(unique.Name, true, [ConstraintChangeType.EventAdded, ConstraintChangeType.IndexedPropertiesChanged], ComputeRevision(unique)));
                 continue;
             }
 
             if (!existing.AppliesTo(eventSequenceId))
             {
-                changes.Add(new ConstraintDefinitionChange(unique.Name, true, [ConstraintChangeType.EventSequencesChanged]));
+                changes.Add(new ConstraintDefinitionChange(unique.Name, true, [ConstraintChangeType.EventSequencesChanged], ComputeRevision(unique)));
                 continue;
             }
 
             var change = unique.CompareWith(existing with { EventSequences = unique.EventSequences });
             if (change.RequiresReindex)
             {
-                changes.Add(new ConstraintDefinitionChange(unique.Name, true, change.ChangeTypes));
+                changes.Add(new ConstraintDefinitionChange(unique.Name, true, change.ChangeTypes, ComputeRevision(unique)));
             }
         }
 

@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Specs.Webhooks.for_Webhooks.given;
 
 public class webhook_query_responses : Specification
 {
+    protected IWebhooks _service;
     protected Chronicle.Webhooks.Webhooks _webhooks;
     protected WebhookDetailsResponse _response;
     protected Chronicle.Webhooks.WebhookDefinition _definition;
@@ -23,9 +24,9 @@ public class webhook_query_responses : Specification
         var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
         var servicesAccessor = (IChronicleServicesAccessor)connection;
         var services = Substitute.For<IServices>();
-        var webhooks = Substitute.For<IWebhooks>();
+        _service = Substitute.For<IWebhooks>();
         servicesAccessor.Services.Returns(services);
-        services.Webhooks.Returns(webhooks);
+        services.Webhooks.Returns(_service);
         var eventStore = Substitute.For<IEventStore>();
         eventStore.Name.Returns(new EventStoreName("store"));
         eventStore.Connection.Returns(connection);
@@ -40,7 +41,7 @@ public class webhook_query_responses : Specification
             IsReplayable = true,
             IsActive = true
         };
-        webhooks.GetWebhooks(Arg.Any<GetWebhooksRequest>()).Returns(_ => QueryResult<IEnumerable<WebhookDetailsResponse>>.Success(Guid.Empty, [_response]));
+        _service.GetWebhooks(Arg.Any<GetWebhooksRequest>()).Returns(_ => QueryResult<IEnumerable<WebhookDetailsResponse>>.Success(Guid.Empty, [_response]));
         _webhooks = new(Substitute.For<IEventTypes>(), eventStore, Substitute.For<ILogger<Chronicle.Webhooks.Webhooks>>());
     }
 }

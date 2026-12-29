@@ -2,11 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Net;
-using System.Net.Sockets;
 using Cratis.Chronicle.Concepts.Clustering;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Server.Authentication;
+using Cratis.Chronicle.Server.given;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.SingleWriter;
 using Cratis.Chronicle.Storage;
@@ -123,12 +123,21 @@ public class a_held_silo : Specification
 
     protected async Task StartHeld()
     {
+        BeginStartup();
+        await WaitForActive();
+        CaptureBoundListeners();
+    }
+
+    protected void BeginStartup()
+    {
         _hold.Diagnostics.Record("host StartAsync invoked");
         _start = _app.StartAsync(_startup.Token);
         _hold.Diagnostics.ObserveStartup(_start);
-        await _hold.Diagnostics.WaitForActive(_start, _hold, _startup.Token);
-        CaptureBoundListeners();
     }
+
+    protected Task WaitForActive() => _hold.Diagnostics.WaitForActive(_start, _hold, _startup.Token);
+
+    protected Task WaitForStandby() => _hold.Diagnostics.WaitFor("refused lease attempt", _leaseContended.Task, _start, _hold, _startup.Token);
 
     protected void CaptureBoundListeners()
     {
@@ -150,21 +159,37 @@ public class a_held_silo : Specification
         {
             // Cancellation during the Active stage is an orderly requested stop.
         }
+        catch (Exception) when (!_hold.Entered.Task.IsCompleted)
+        {
+            // The wait for the Active stage has already reported why startup failed.
+        }
         finally
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _app.StopAsync(timeout.Token);
+            await Stop();
             await _app.DisposeAsync();
             _client?.Dispose();
             _startup.Dispose();
         }
     }
 
+    async Task Stop()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await _app.StopAsync(timeout.Token);
+        }
+        catch (Exception) when (!_hold.Entered.Task.IsCompleted)
+        {
+            // Orleans refuses to stop a silo that never ran, which would hide why it never ran.
+        }
+    }
+
     void ConfigureSilo(ISiloBuilder silo, IStorage storage)
     {
-        // Keep probing for Orleans ports: localhost clustering advertises a silo port and gateway port 0 disables the gateway.
+        // Orleans needs its ports before it binds: localhost clustering advertises a silo port and gateway port 0 disables the gateway.
         silo
-            .UseLocalhostClustering(FreePort(), FreePort(), serviceId: Guid.NewGuid().ToString(), clusterId: Guid.NewGuid().ToString())
+            .UseLocalhostClustering(LoopbackPorts.Take(), LoopbackPorts.Take(), serviceId: Guid.NewGuid().ToString(), clusterId: Guid.NewGuid().ToString())
             .Services.AddKeyedSingleton<IGrainStorage>(WellKnownGrainStorageProviders.DataProtectionKeys, (_, _) => new DataProtectionKeysStorageProvider(storage));
         silo.Services.AddSingleton(_hold.Diagnostics);
         silo.Services.AddSingleton<SiloLifecycleSubject, diagnostic_silo_lifecycle>();
@@ -179,10 +204,15 @@ public class a_held_silo : Specification
         _leaseStorage.TryAcquire(Arg.Any<SingleWriterLeaseClaim>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                if (_leaseFree) return Task.FromResult(new SingleWriterLeaseAttempt(true, null));
+                if (_leaseFree)
+                {
+                    _hold.Diagnostics.Record("lease attempt granted");
+                    return Task.FromResult(new SingleWriterLeaseAttempt(true, null));
+                }
 
                 // The kernel is waiting for the lease by the time it asks for it, and it only asks once its listeners
                 // are bound - so a refused attempt is the fact that the kernel is in standby.
+                _hold.Diagnostics.Record("lease attempt refused");
                 _leaseContended.TrySetResult();
                 return Task.FromResult(new SingleWriterLeaseAttempt(false, holder));
             });
@@ -190,12 +220,5 @@ public class a_held_silo : Specification
         services.AddSingleton(_leaseStorage);
         services.AddSingleton(Substitute.For<IShutdownDrainBudget>());
         services.AddSingleton(Substitute.For<ISingleWriterLeaseFailFast>());
-    }
-
-    static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.SingleWriter;
 using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Server;
@@ -71,7 +72,7 @@ internal static class KernelRun
         {
             try
             {
-                await Release(host);
+                await ReleaseUnstarted(host);
             }
             catch (Exception releaseFailure)
             {
@@ -83,7 +84,7 @@ internal static class KernelRun
 
         try
         {
-            await Release(host);
+            await (phase == KernelRunPhase.Starting ? ReleaseUnstarted(host) : Release(host));
             if (phase == KernelRunPhase.Disposing)
             {
                 phase = KernelRunPhase.Ended;
@@ -112,6 +113,36 @@ internal static class KernelRun
         await using var forward = stopRequest.Register(lifetime.StopApplication);
         await using var signal = lifetime.ApplicationStopping.Register(() => requested.TrySetResult());
         await requested.Task;
+    }
+
+    static async Task ReleaseUnstarted(IHost host)
+    {
+        try
+        {
+            // Before the services are released, because the lease storage needs them.
+            if (ResolveLease(host) is { } lease)
+            {
+                await lease.ReleaseAfterFailedStart();
+            }
+        }
+        finally
+        {
+            await Release(host);
+        }
+    }
+
+    static SingleWriterLeaseKeeper? ResolveLease(IHost host)
+    {
+        try
+        {
+            return host.Services.GetService<SingleWriterLeaseKeeper>();
+        }
+        catch (Exception)
+        {
+            // It is a singleton, so one that cannot be created now never existed and never took the lease.
+            // What prevents it usually failed the start too, and that failure is the one to report.
+            return null;
+        }
     }
 
     static async Task Release(IHost host)

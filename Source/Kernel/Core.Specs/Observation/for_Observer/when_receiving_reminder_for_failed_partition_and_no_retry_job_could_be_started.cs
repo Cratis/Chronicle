@@ -10,10 +10,6 @@ using Moq;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
-/// <summary>
-/// The retry reminder is unregistered when it is received. When no retry job comes out of it, nothing else drives
-/// the partition, so another retry has to be scheduled.
-/// </summary>
 public class when_receiving_reminder_for_failed_partition_and_no_retry_job_could_be_started : given.an_observer_with_subscription
 {
     const string Partition = "SomePartition";

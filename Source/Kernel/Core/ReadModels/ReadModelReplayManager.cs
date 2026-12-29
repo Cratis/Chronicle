@@ -22,8 +22,14 @@ public class ReadModelReplayManager : Grain<ReadModelReplayManagerState>, IReadM
             context.Type,
             context.ContainerName,
             context.RevertContainerName);
-        State.Occurrences.Add(occurrence);
-        State.NewOccurrences.Add(occurrence);
+
+        // Ending a replay is tried again when it failed after this. Still written, since the earlier write can be what failed.
+        if (!State.Occurrences.Contains(occurrence))
+        {
+            State.Occurrences.Add(occurrence);
+            State.NewOccurrences.Add(occurrence);
+        }
+
         return WriteStateAsync();
     }
 

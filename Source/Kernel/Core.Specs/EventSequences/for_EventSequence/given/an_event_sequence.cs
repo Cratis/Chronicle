@@ -165,6 +165,7 @@ public class an_event_sequence : Specification
                 callInfo.ArgAt<ExpandoObject>(2)));
 
         ConfigureSingleAppend();
+        ConfigureReadBack();
 
         _namespaces = Substitute.For<INamespaces>();
         _namespaces.EnsureCanonical(Arg.Any<EventStoreNamespaceName>()).Returns(_ => _.Arg<EventStoreNamespaceName>());
@@ -184,6 +185,17 @@ public class an_event_sequence : Specification
         _eventSequence = await CreateEventSequence();
         _eventSequence?.ConstraintIndexRetryJitterSample = () => 0.5;
     }
+
+    /// <summary>
+    /// Lets another writer hold every slot, so a sequence number that storage reports as taken is a real collision.
+    /// </summary>
+    void ConfigureReadBack() => _eventSequenceStorage.ReadBackAppend(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CancellationToken>())
+        .Returns(call => Task.FromResult<IEventCursor>(new Storage.InMemory.EventSequences.EventCursor(
+        [
+            new AppendedEvent(
+                EventContext.From(EventStore, EventStoreNamespace, new EventType("AnotherWritersEvent", EventTypeGeneration.First), EventSourceType.Default, EventSourceId.New(), EventStreamType.All, EventStreamId.Default, call.ArgAt<EventSequenceNumber>(0), CorrelationId.New()),
+                new ExpandoObject())
+        ])));
 
     void ConfigureSingleAppend() => _eventSequenceStorage.Append(
         Arg.Any<EventSequenceNumber>(),

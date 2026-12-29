@@ -16,7 +16,7 @@ What the Elixir Chronicle client and Arc backend do when the code says nothing. 
 | --- | --- |
 | Reactor, reducer, projection | The full module name |
 
-A module rename or move changes the id. The client logs a one-time warning for each defaulted id unless `warn_defaulted_ids: false` is set; treat that warning as a lead. An event type's `:id` is declared explicitly. Compare declared ids with `cratis chronicle event-types list` and `cratis chronicle observers list`.
+A module rename or move changes a derived id (full module path for reactors, reducers and projections; last segment for event types and read models). `mix chronicle.ids --otp-app my_app` lists each id and whether it is pinned; treat an unpinned observer id as a lead. Compare declared ids with `cratis chronicle event-types list` and `cratis chronicle observers list`.
 
 ## Identity drift check
 

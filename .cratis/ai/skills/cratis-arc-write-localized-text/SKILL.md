@@ -21,7 +21,7 @@ Every user-facing sentence is one message: a flat ID mapped to one ICU MessageFo
 
 Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the languages the project uses are installed.
 
-- **Frontend:** call the generated accessor `m.<feature>.<name>(values)`; use `t(id, values)` only for an ID known at runtime. Setup and wiring are in `cratis-arc-localize-application`.
+- **Frontend:** in the browser, use `m.<feature>.<name>(values)` for fixed IDs and `t(id, values)` for runtime IDs. On the server, use the request’s own `t` for every ID: generated accessors read a shared locale. See `cratis-arc-localize-application`.
 - **Refusals the server words:** send a message ID and arguments, and let the client render them. For a C# backend read `references/csharp.md` (Default: send an ID, render on the client).
 - **Model-facing text** (tool names and descriptions, prompts, schemas) stays English and outside the catalogs. See [model-facing text](references/model-facing-text.md).
 

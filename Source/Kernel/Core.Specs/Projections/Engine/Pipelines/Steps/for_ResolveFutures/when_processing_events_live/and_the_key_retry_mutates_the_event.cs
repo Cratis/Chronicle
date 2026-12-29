@@ -62,7 +62,7 @@ public class and_the_key_retry_mutates_the_event : Cratis.Chronicle.Projections.
         _parentEvent = await _storage.GetEventAt(1);
 
         var futures = Substitute.For<IProjectionFutures>();
-        futures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        futures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         futures.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker { HasPending = true };
         _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(futures), Substitute.For<ITypeFormats>(), new ObjectComparer(), Substitute.For<ICanProtectFutureChangesets>(), NullLogger<ResolveFutures>.Instance, _storage, _sink);

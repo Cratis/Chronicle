@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// <summary>
 /// Defines a queue for appended events.
 /// </summary>
-[Version(2)]
+[Version(3)]
 public interface IAppendedEventsQueue : IGrainWithIntegerCompoundKey
 {
     /// <summary>
@@ -64,6 +64,18 @@ public interface IAppendedEventsQueue : IGrainWithIntegerCompoundKey
     /// either way, and catch-up re-reads them from each observer's persisted cursor.
     /// </remarks>
     Task SpillToCatchup();
+
+    /// <summary>
+    /// Tells the queue that events stored before the given one may never have been handed over, so every subscription is
+    /// compared with storage again until it is known to have missed nothing up to that event.
+    /// </summary>
+    /// <param name="sequenceNumber">The <see cref="EventSequenceNumber"/> every subscription has to be verified through.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// An event is stored before it is handed over. When the silo of the event sequence is lost between the two, the queue
+    /// survives with its subscriptions and nothing else would tell it that an event is missing.
+    /// </remarks>
+    Task VerifyLiveDeliveryThrough(EventSequenceNumber sequenceNumber);
 
     /// <summary>
     /// Get a snapshot of the current subscriptions on the queue.

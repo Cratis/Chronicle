@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 using Orleans.Core;
 using Orleans.TestKit;
 using KernelStorage = Cratis.Chronicle.Storage.IStorage;
@@ -28,7 +29,8 @@ public class a_persisted_futures_store : Specification
     internal static async Task<(ProjectionFutures Grain, IStorage<ProjectionFuturesState> Storage)> CreateStore(
         FuturesTelemetry telemetry,
         ProjectionFuturesKey key,
-        KernelStorage? kernelStorage = null)
+        KernelStorage? kernelStorage = null,
+        IClusterReleases? releases = null)
     {
         var storage = Substitute.For<IStorage<ProjectionFuturesState>>();
         storage.State = new ProjectionFuturesState();
@@ -38,6 +40,11 @@ public class a_persisted_futures_store : Specification
         if (kernelStorage is not null)
         {
             silo.AddService(kernelStorage);
+        }
+
+        if (releases is not null)
+        {
+            silo.AddService(releases);
         }
 
         var grain = await silo.CreateGrainAsync<ProjectionFutures>(key.ToString());

@@ -18,6 +18,7 @@ public class and_a_pinned_future_is_released : a_first_level_child_future
     void Establish()
     {
         SetFutureKey("root-key");
+        _future = _future with { EventSequenceId = _projection.EventSequenceId };
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
         _projectionFutures.AddPinnedFuture(_future).Returns(1);
         _tracker.HasPending = false;

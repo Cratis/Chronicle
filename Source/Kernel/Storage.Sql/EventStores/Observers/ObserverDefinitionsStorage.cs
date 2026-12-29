@@ -20,7 +20,7 @@ public class ObserverDefinitionsStorage(EventStoreName eventStore, IDatabase dat
 {
     /// <inheritdoc/>
     public ISubject<IEnumerable<Observation.ObserverDefinition>> ObserveAll() =>
-        LiveQuery.Observe(GetAllRows, database, "observer-definitions", ObserverDefinitionRowComparer.Instance, MapAll);
+        LiveQuery.Observe(GetAllRows, database, "observer-definitions", ObserverDefinitionRowComparer.Instance, MapAll, WatchedTables.Of(() => database.EventStore(eventStore), context => context.Observers));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<Observation.ObserverDefinition>> GetAll()

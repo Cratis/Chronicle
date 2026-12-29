@@ -17,7 +17,7 @@ public abstract class a_database : Specification
 
     internal SchemaLockDbContext NewContext()
     {
-        var context = new SchemaLockDbContext(Configure(new DbContextOptionsBuilder<SchemaLockDbContext>()).Options);
+        var context = new SchemaLockDbContext(Configure(new DbContextOptionsBuilder<SchemaLockDbContext>().IgnoringManyServiceProviders()).Options);
         _contexts.Add(context);
         return context;
     }

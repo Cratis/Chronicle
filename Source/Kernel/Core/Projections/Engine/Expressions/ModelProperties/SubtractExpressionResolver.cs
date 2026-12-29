@@ -33,4 +33,17 @@ public partial class SubtractExpressionResolver(IEventValueProviderExpressionRes
         var match = SubtractRegEx.Match(expression);
         return PropertyMappers.SubtractWithEventValueProvider(typeFormats, targetProperty, targetPropertySchema, ArithmeticOperand.Resolve(eventValueProviderExpressionResolvers, targetPropertySchema, match.Groups["expression"].Value));
     }
+
+    /// <summary>
+    /// Tries to get the operand of the expression.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <param name="operand">The scalar or product operand.</param>
+    /// <returns>True when the expression is supported; otherwise false.</returns>
+    internal static bool TryGetOperand(string expression, out string operand)
+    {
+        var match = SubtractRegEx.Match(expression);
+        operand = match.Groups["expression"].Value;
+        return match.Success;
+    }
 }

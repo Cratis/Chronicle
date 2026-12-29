@@ -106,12 +106,7 @@ public partial class ReadModels(
                 },
                 ContainerName = GetContainerNameFor(typeof(TReadModel)),
                 DisplayName = typeof(TReadModel).Name,
-                Sink = new()
-                {
-                    ConfigurationId = Guid.Empty,
-                    TypeId = GetSinkTypeIdFor(typeof(TReadModel)),
-                    Name = GetSinkNameFor(typeof(TReadModel))
-                },
+                Sink = CreateSinkFor(typeof(TReadModel)),
                 Schema = schemaGenerator.GenerateForReadModel(typeof(TReadModel)).ToJson(),
                 Indexes = GetIndexesForType(typeof(TReadModel)),
                 ObserverType = observerType,
@@ -470,7 +465,7 @@ public partial class ReadModels(
                 EventSequenceId = eventSequenceId
             });
 
-        return response.Data.Select(snapshot => new ReadModelSnapshot<TReadModel>(
+        return response.EnsureSuccess().Select(snapshot => new ReadModelSnapshot<TReadModel>(
             JsonSerializer.Deserialize<TReadModel>(snapshot.Instance, jsonSerializerOptions)!,
             snapshot.Events.ToClient(eventStore.Name, eventStore.Namespace, eventTypes, jsonSerializerOptions),
             snapshot.Occurred,
@@ -616,6 +611,31 @@ public partial class ReadModels(
         projections is IKnowReadModelContainerNames containerNames && containerNames.GetContainerNameOverride(readModelType) is { } containerName
             ? containerName
             : namingPolicy.GetReadModelName(readModelType);
+
+    /// <summary>
+    /// Creates the sink definition for a read model type: the external service it declares as its storage, otherwise the configured sink.
+    /// </summary>
+    /// <param name="readModelType">The read model type to create the sink for.</param>
+    /// <returns>The sink definition to register the read model with.</returns>
+    Contracts.Sinks.SinkDefinition CreateSinkFor(Type readModelType)
+    {
+        if (!IsPassive(readModelType) && readModelType.GetExternalServiceSink() is { } externalService)
+        {
+            return new()
+            {
+                ConfigurationId = Guid.Empty,
+                TypeId = SinkTypeId.ExternalService,
+                ExternalService = externalService.ToContract()
+            };
+        }
+
+        return new()
+        {
+            ConfigurationId = Guid.Empty,
+            TypeId = GetSinkTypeIdFor(readModelType),
+            Name = GetSinkNameFor(readModelType)
+        };
+    }
 
     /// <summary>
     /// Resolves the <see cref="SinkTypeId"/> for a read model type.

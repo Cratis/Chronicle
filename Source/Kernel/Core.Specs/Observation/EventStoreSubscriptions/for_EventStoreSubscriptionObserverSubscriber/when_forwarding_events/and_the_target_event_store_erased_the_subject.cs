@@ -45,7 +45,10 @@ public class and_the_target_event_store_erased_the_subject : Specification
     {
         _silo = new TestKitSilo();
         _silo.AddNamespaceCasing();
-        _silo.AddService(Substitute.For<IStorage>());
+        var storage = Substitute.For<IStorage>();
+        await given.registered_target_event_types.Register(storage, "event-type-id");
+        storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("subscription", "Admin", [new("event-type-id", EventTypeGeneration.First)]));
+        _silo.AddService(storage);
         _silo.AddService(Substitute.For<IEventGenerationRelease>());
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(Substitute.For<ILogger<EventStoreSubscriptionObserverSubscriber>>());
@@ -118,4 +121,14 @@ public class and_the_target_event_store_erased_the_subject : Specification
 
     [Fact]
     void should_still_forward_the_event() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
+
+    [Fact]
+    Task should_append_the_event_to_the_inbox() =>
+        _inboxSequence.Received(1).AppendForwardedFromSubscription(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Concepts.Identities.Identity>(),
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>());
 }

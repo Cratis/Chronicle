@@ -32,7 +32,7 @@ Set an input only to change its default:
 | `close-resolved-issues` | `true` | `false` stops closing the issues a bullet ends with as `(#n)` |
 | `github-token` | the workflow token | Another identity must create the release |
 
-Outputs: `should-publish`, `version`, `tag` (version with the prefix), `prerelease`, `isolated-for-pull-request`, `previous-version`, `pull-requests` (the numbers in a batched decision) and `reason`.
+Outputs: `should-publish`, `version`, `tag` (version with the prefix), `prerelease`, `isolated-for-pull-request`, `previous-version`, `pull-requests` (the numbers in a batched decision), `reason`, and on `already-released` also `released-version` and `released-tag`.
 
 - Gate every pack, push and deploy job on `should-publish == 'true'`, and make them `needs` the release job so a run that lost a version race cannot publish.
 - Pass `version` down as a job output; never work it out twice.
@@ -47,7 +47,7 @@ Outputs: `should-publish`, `version`, `tag` (version with the prefix), `prerelea
 | `not-merged` | The pull request was closed unmerged | Nothing |
 | `no-release` | The merged pull request carries the no-release label | Nothing |
 | `dependabot` | Dependabot raised the pull request | Nothing |
-| `already-released` | A release exists for this commit; a re-run | Nothing |
+| `already-released` | A release exists for this commit; a re-run | Nothing by default; publishing jobs may opt in to resume at `released-version` and must fail when it is empty |
 | `no-prerelease-version` | An open pull request that yields no prerelease | Nothing |
 | `placeholder-version` | A placeholder input outside a manual batch flush | Nothing |
 | `batched` | Held for the release window | Nothing yet; not a publication |

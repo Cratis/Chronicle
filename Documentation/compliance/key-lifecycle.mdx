@@ -63,6 +63,15 @@ Reads have a different boundary. Individual stores' `TryGetFor`, `HasFor` and `G
 
 Sequence reads and observer deliveries release protected values in `GenerationalContent`, `OriginalContent` and revision content using each payload's generation schema and the event's subject. Erased values become empty values in history as well as current content. If a generation's schema is unavailable, its stored history content is returned unchanged.
 
+### When the fence cannot be read
+
+An append that needs a subject's key is refused when the fence cannot be read, and nothing is written. The append result depends on the cause:
+
+- The store is temporarily unavailable, for example because of a timeout: the result contains `EncryptionKeyFenceUnavailable` and is retryable. With composed stores, this applies only when every failing store is temporarily unavailable.
+- The stored fence is damaged, access is denied, or Chronicle cannot tell whether a fence write took effect: the result is not retryable. Read the error in the result and the kernel log before appending again.
+
+Chronicle does not recognize every temporary failure. A custom key store, or HashiCorp Vault, can report one as not retryable. See [Appending events](../events/appending) for how to handle a retryable refusal.
+
 ### What it does *not* refuse
 
 Erasure applies to the current key lifecycle, not to every future use of the subject identifier. If your application establishes a lawful basis to process new PII, it can explicitly authorize a fresh key. Chronicle provides the operation; deciding whether to use it remains your responsibility.
@@ -106,9 +115,10 @@ Chronicle logs completed erasures and new-key authorizations at information leve
 
 ```text
 Erased the encryption key for the subject bound to 'a3f1…' in namespace 'Default', across all 3 event stores
-in it: Sales, Support, Billing. Every PII value protected under that key is now permanently unreadable, and no
+in it: Sales, Support, Billing. Every PII value encrypted under that key can no longer be read with it, and no
 event store in the namespace will provision or accept a key for the subject until a new one is explicitly
-authorized
+authorized. Not covered: values stored before they were marked as PII, read model tables or collections kept
+from an earlier replay that hold such values, exported copies, and backups
 ```
 
 ```text

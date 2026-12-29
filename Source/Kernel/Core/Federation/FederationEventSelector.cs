@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 namespace Cratis.Chronicle.Federation;
@@ -31,17 +32,22 @@ public class FederationEventSelector
     /// Decide whether a pulled event is wanted by at least one subscription.
     /// </summary>
     /// <param name="eventType">The event type, as an id or as id plus generation.</param>
+    /// <param name="namedTags">The named tags the event carried over the link. A peer that predates named tags sends none.</param>
     /// <returns>True when the event is wanted.</returns>
     /// <remarks>
-    /// The federation wire carries plain tags only, never named tags, so an event has no named tags here. Like everywhere else in
-    /// Chronicle, an event without named tags never satisfies a non-empty filter: a subscription that filters on named tags
-    /// forwards nothing over federation rather than leaking events it was meant to hold back.
+    /// The named tags are evaluated against each subscription's named-tag filter exactly as for a subscription within one kernel. Like
+    /// everywhere else in Chronicle, an event without named tags never satisfies a non-empty filter: when the peer sends none, a
+    /// subscription that filters on named tags forwards nothing rather than leaking events it was meant to hold back.
     /// </remarks>
-    public bool Wants(string eventType)
+    public bool Wants(string eventType, IEnumerable<FederatedNamedTag>? namedTags = null)
     {
         var id = eventType.Split('+')[0];
+        var tags = (namedTags ?? [])
+            .Where(_ => !string.IsNullOrWhiteSpace(_.Name))
+            .Select(_ => new NamedTag(new TagName(_.Name), _.Value ?? string.Empty))
+            .ToArray();
         return _subscriptions.Any(_ =>
             _.EventTypeIds.Contains(id, StringComparer.Ordinal) &&
-            EventStoreSubscriptionTagFilter.Matches(_.NamedTags, []));
+            EventStoreSubscriptionTagFilter.Matches(_.NamedTags, tags));
     }
 }

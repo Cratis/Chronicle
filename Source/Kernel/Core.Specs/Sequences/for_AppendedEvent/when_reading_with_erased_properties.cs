@@ -6,10 +6,10 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
-using Cratis.Chronicle.Concepts.Observation.Webhooks;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using EventsToObserve = Cratis.Chronicle.Concepts.Observation.Webhooks.EventsToObserve;
 
 namespace Cratis.Chronicle.Sequences.for_AppendedEvent;
 

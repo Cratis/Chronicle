@@ -24,6 +24,8 @@ public class a_manager_over_several_namespaces : Specification
 
     protected EventStoreSubscriptionsManager _manager;
     protected TestKitSilo _silo;
+    protected IStorage _storage;
+    protected readonly RecordingLogger _logger = new();
     protected readonly List<string> _requestedKeys = [];
     protected readonly Dictionary<string, IObserver> _observers = [];
     protected readonly List<string> _sourceNamespacesRequested = [];
@@ -43,10 +45,11 @@ public class a_manager_over_several_namespaces : Specification
         var subscriptionAdmission = Substitute.For<ISubscriptionAdmission>();
         subscriptionAdmission.Limit.Returns(2);
         _silo.AddService(subscriptionAdmission);
-        var storage = Substitute.For<IStorage>();
-        storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>(_eventStores));
-        _silo.AddObserverDefinitions(storage);
-        _history = _silo.AddCommittedSubscriptions(storage, "Target");
+        _silo.AddService<Microsoft.Extensions.Logging.ILogger<EventStoreSubscriptionsManager>>(_logger);
+        _storage = Substitute.For<IStorage>();
+        _storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>(_eventStores));
+        _silo.AddObserverDefinitions(_storage);
+        _history = _silo.AddCommittedSubscriptions(_storage, "Target");
         _silo.AddProbe<IEventStoreSubscriptionsManager>(identity =>
         {
             var key = identity.ToString();

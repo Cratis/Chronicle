@@ -204,24 +204,6 @@ public class NamespaceRemover(
         }
     }
 
-    static async Task UnsubscribeAndRemove(IObserver observer)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            await observer.Unsubscribe();
-            try
-            {
-                await observer.Remove();
-                return;
-            }
-            catch (ObserverRemovalNotAllowed) when (attempt < MaxRemovalAttempts)
-            {
-                // Subscribed again by a subscription that was already on its way; unsubscribe once more.
-                await Task.Delay(_removalRetryDelay);
-            }
-        }
-    }
-
     static bool IsFatal(Exception exception) =>
         exception is OutOfMemoryException or InsufficientExecutionStackException or AccessViolationException;
 
@@ -490,7 +472,7 @@ public class NamespaceRemover(
         {
             if (definitions.TryGetValue(state.Identifier, out var sequence))
             {
-                await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(new ObserverKey(state.Identifier, eventStore, @namespace, sequence)));
+                await UnsubscribeAndRemove(new ObserverKey(state.Identifier, eventStore, @namespace, sequence));
                 progressed?.Invoke();
                 continue;
             }
@@ -505,7 +487,7 @@ public class NamespaceRemover(
         // pattern observers - are not found above, but they hold reminders all the same. Find them by their reminders.
         foreach (var (observerKey, _) in await GetObserverReminders(eventStore, @namespace))
         {
-            await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(observerKey));
+            await UnsubscribeAndRemove(observerKey);
             progressed?.Invoke();
         }
     }
@@ -514,12 +496,55 @@ public class NamespaceRemover(
     {
         try
         {
-            await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(key));
+            await UnsubscribeAndRemove(key, probingAddress: true);
             progressed?.Invoke();
         }
         catch (ObserverKeyDoesNotMatchDefinition)
         {
             logger.SkippingMismatchingObserverAddress(key);
+        }
+    }
+
+    async Task UnsubscribeAndRemove(ObserverKey key, bool probingAddress = false)
+    {
+        var observer = grainFactory.GetGrain<IObserver>(key);
+        var step = nameof(IObserver.Unsubscribe);
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                step = nameof(IObserver.Unsubscribe);
+                await observer.Unsubscribe();
+                step = nameof(IObserver.Remove);
+                try
+                {
+                    await observer.Remove();
+                    return;
+                }
+                catch (ObserverRemovalNotAllowed) when (attempt < MaxRemovalAttempts)
+                {
+                    // Subscribed again by a subscription that was already on its way; unsubscribe once more.
+                    await Task.Delay(_removalRetryDelay, TimeProvider.System);
+                }
+            }
+        }
+        catch (Exception error) when (!IsFatal(error) && !(probingAddress && error is ObserverKeyDoesNotMatchDefinition))
+        {
+            ReportObserverRemovalFailure(key, step, error);
+            throw;
+        }
+    }
+
+    void ReportObserverRemovalFailure(ObserverKey key, string step, Exception error)
+    {
+        try
+        {
+            var exceptionType = error.GetType();
+            logger.ObserverRemovalFailed(key, step, exceptionType.FullName ?? exceptionType.Name);
+        }
+        catch (Exception logFailure) when (!IsFatal(logFailure))
+        {
+            // Do not let a failing logger replace the removal failure.
         }
     }
 

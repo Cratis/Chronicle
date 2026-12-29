@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Federation;
 /// <summary>
 /// Defines the grain that pulls one binding's producer outbox into the local inbox. The key is the binding id, so there is one activation per binding in the cluster.
 /// </summary>
-[Version(1)]
+[Version(2)]
 public interface IFederationConsumer : IGrainWithStringKey
 {
     /// <summary>
@@ -25,4 +25,12 @@ public interface IFederationConsumer : IGrainWithStringKey
     /// <returns>Awaitable task.</returns>
     [AlwaysInterleave]
     Task Stop();
+
+    /// <summary>
+    /// Gets the state of the dialer session this consumer keeps. The consumer lives on one silo of the cluster and records the session there, so
+    /// whoever asks must ask the consumer rather than the silo it happens to be on.
+    /// </summary>
+    /// <returns>The <see cref="FederationDialStatus"/>.</returns>
+    [AlwaysInterleave]
+    Task<FederationDialStatus> GetDialStatus();
 }

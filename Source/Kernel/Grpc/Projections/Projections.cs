@@ -154,7 +154,7 @@ internal sealed class Projections(
         catch (RegistrationBusyException busy)
         {
             // A retryable answer in place of a call timeout; the caller retries after the interval.
-            throw new RpcException(new Status(StatusCode.Unavailable, busy.Message), new Metadata { { "retry-after", ((int)Math.Ceiling(busy.RetryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture) } });
+            throw RetryLater.Create(busy.Message, busy.RetryAfter);
         }
         catch (Exception exception)
         {

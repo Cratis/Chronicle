@@ -179,8 +179,9 @@ it('conforms to its declared renderer profile', async () => {
 | `metadata` | The package's `cratis` metadata; it must agree with the runtime manifest. |
 | `document` | DOM document for runtime checks. Defaults to `globalThis.document`; without one the run fails. |
 | `axe` | Accessibility checks; on by default. |
-| `wrapper` | Component receiving `children`; mount the application-owned vendor provider (theme, cache, license) here. |
-| `skips` | `{ checkId, slotId?, missingCapability? }[]`. Accepted only when the declared fidelity or a missing capability justifies it; never use a skip to hide a failure. |
+| `wrapper` | Component receiving `children`; mount the vendor provider (theme, cache, license) here. |
+| `rendererSetup` | Attestations the adapter's `Provider` requires. |
+| `skips` | `{ checkId, slotId?, missingCapability? }[]`, justified only by declared fidelity or a missing capability. |
 
 The `ConformanceReport` has `adapterId`, `abi`, `passed`, `summary` (passed, failed and skipped counts), `checks` and `limitations`. Each check has `id`, `family` (`ConformanceFamily`), `status` (`ConformanceStatus`: `Passed`, `Failed`, `Skipped`), `message`, and optional `slotId`, `evidence` and `skipBasis`. Each implemented atomic slot runs its own profile.
 

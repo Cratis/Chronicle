@@ -12,7 +12,8 @@ using Cratis.Chronicle.Properties;
 namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 
 /// <summary>
-/// With one hold owned by a partition job and the other ownerless, the watchdog routes; routing keeps the owned hold and releases the other (#5379).
+/// With one hold owned by a partition job and the other ownerless, the watchdog routes; routing keeps the owned hold. The other has no record of
+/// where it has to continue, so it is recorded as failed before its hold is released (#5379, #7054).
 /// </summary>
 public class and_one_held_partition_has_no_job : given.an_observer_with_client_owned_subscription
 {
@@ -32,8 +33,16 @@ public class and_one_held_partition_has_no_job : given.an_observer_with_client_o
         });
     }
 
-    async Task Because() => await _observer.RunWatchdogAsync();
+    async Task Because()
+    {
+        await _observer.RunWatchdogAsync();
+        await _observer.Handle(_ownerlessPartition, [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
+        await _silo.TimerRegistry.FireAllAsync();
+    }
 
     [Fact] void should_keep_the_owned_hold() => _stateStorage.State.CatchingUpPartitions.ShouldContain(_ownedPartition);
     [Fact] void should_release_the_ownerless_hold() => _stateStorage.State.CatchingUpPartitions.ShouldNotContain(_ownerlessPartition);
+    [Fact] void should_record_the_ownerless_partition_as_failed() => _failedPartitionsStorage.State.IsFailed(_ownerlessPartition).ShouldBeTrue();
+    [Fact] void should_not_record_the_owned_partition_as_failed() => _failedPartitionsStorage.State.IsFailed(_ownedPartition).ShouldBeFalse();
+    [Fact] void should_not_deliver_past_what_the_partition_still_waits_for() => _subscriber.DidNotReceive().OnNext(_ownerlessPartition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
 }

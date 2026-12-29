@@ -103,7 +103,7 @@ internal sealed class EventStoreSubscriptionContributionService(
     /// <returns>The <see cref="EventStoreSubscriptionContributionOutcome"/>.</returns>
     internal async Task<EventStoreSubscriptionContributionOutcome> Withdraw(EventStoreName authorizedSource, EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
     {
-        if (!SubscriptionContributionsFloor.IsReached(releases)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
+        if (!SubscriptionContributionsFloor.IsReached(releases)) return await WithdrawBeforeFloor(target, id, contributor);
 
         var history = HistoryFor(target);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target.Value);
@@ -140,6 +140,14 @@ internal sealed class EventStoreSubscriptionContributionService(
         return Identity.System;
     }
 
+    async Task<EventStoreSubscriptionContributionOutcome> WithdrawBeforeFloor(EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
+    {
+        var committed = await HistoryFor(target).Read(id);
+        return EventStoreSubscriptionContributionWithdrawal.EventsFor(committed.Lifecycle, contributor).Count == 0
+            ? EventStoreSubscriptionContributionOutcome.Succeeded(true)
+            : EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
+    }
+
     EventStoreSubscriptionHistory HistoryFor(EventStoreName target) =>
         new(storage.GetEventStore(target), serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
 
@@ -158,7 +166,7 @@ internal sealed class EventStoreSubscriptionContributionService(
         var result = await sequence.AppendMany(toAppend, CorrelationId.New(), [], CausedBy(), EventStoreSubscriptionWithdrawal.ScopeFor(id.Value, tail));
         if (!result.HasConcurrencyViolations && (!result.IsSuccess || !result.ConcurrencyCheckPerformed))
         {
-            throw new InvalidOperationException("The event store subscription contribution could not be appended.");
+            throw new InvalidOperationException($"The event store subscription contribution could not be appended ({result.GetRefusalCodes()}).");
         }
 
         return result;
@@ -192,7 +200,7 @@ internal sealed class EventStoreSubscriptionContributionService(
             NamedTags = contribution.NamedTags.Select(tag => new NamedTag(new TagName(tag.Name), tag.Value)).ToArray()
         };
         var store = storage.GetEventStore(target);
-        var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, target));
+        var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, storage, target));
         var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
         return await readiness.Wait(id, timeout, position, requested) == EventStoreSubscriptionReadiness.Outcome.Ready;
     }
