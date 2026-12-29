@@ -1,10 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.for_Observer.given;
+using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_a_partition_recovers_around_a_catch_up;
 
@@ -30,6 +33,23 @@ public class and_the_retry_finishes_before_the_walk_prepares : given.a_failing_p
     [Fact]
     public async Task should_not_start_another_retry_for_the_recovered_partition() =>
         (await _observer.TryStartRecoverJobForFailedPartition((Key)Partition)).ShouldEqual(PartitionRecoveryOutcome.PartitionNotFound);
+
+    /// <summary>A replay taking ownership does not inherit a recovered exclusion from catch-up.</summary>
+    /// <returns>Awaitable task.</returns>
+    [Fact]
+    public async Task should_not_exclude_the_recovered_partition_from_a_replay()
+    {
+        var replayId = JobId.New();
+        IEnumerable<Key> excludedByReplay = [(Key)Partition];
+        _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>()).Returns(async _ =>
+        {
+            excludedByReplay = await _observer.GetFailedPartitionKeys();
+            return Result<JobId, StartJobError>.Success(replayId);
+        });
+
+        (await _observer.Replay()).ShouldEqual(replayId);
+        excludedByReplay.ShouldBeEmpty();
+    }
 
     /// <summary>The walk passes later events; only those beyond the retry's reach need another read.</summary>
     /// <returns>Awaitable task.</returns>

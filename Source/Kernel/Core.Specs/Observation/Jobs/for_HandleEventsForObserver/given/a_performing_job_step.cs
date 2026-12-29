@@ -72,10 +72,11 @@ public class a_performing_job_step : Specification
         return storage;
     }
 
-    /// <summary>Provides the storage result for steps whose jobs predate saved exclusions.</summary>
-    /// <param name="namespaceStorage">The namespace that owns the job.</param>
-    void ConfigureJobStorage(Storage.IEventStoreNamespaceStorage namespaceStorage)
+    /// <summary>Provides event storage and the default result for jobs that predate saved exclusions.</summary>
+    /// <param name="namespaceStorage">The namespace that owns the sequence and job.</param>
+    void ConfigureNamespaceStorage(Storage.IEventStoreNamespaceStorage namespaceStorage)
     {
+        namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
         _jobStorage = Substitute.For<IJobStorage>();
         namespaceStorage.Jobs.Returns(_jobStorage);
         _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(
@@ -92,8 +93,7 @@ public class a_performing_job_step : Specification
         _storage = Substitute.For<Storage.IStorage>();
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
-        namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
-        ConfigureJobStorage(namespaceStorage);
+        ConfigureNamespaceStorage(namespaceStorage);
         eventStoreStorage.EventTypes.Returns(_eventTypesStorage);
         _eventTypesStorage.GetFor(Arg.Any<IEnumerable<EventType>>())
             .Returns(Task.FromResult<IEnumerable<EventTypeSchema>>([]));
