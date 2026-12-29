@@ -14,4 +14,5 @@ public class with_authorization_added : given.a_stored_webhook
 
     [Fact] void should_detect_the_change() => _result.Result.ShouldEqual(WebhookDefinitionCompareResult.Different);
     [Fact] void should_identify_the_authorization_change() => _result.ChangedProperties!.AuthorizationChanged.ShouldBeTrue();
+    [Fact] void should_not_affect_delivered_events() => _result.ChangedProperties!.AffectsDeliveredEvents.ShouldBeFalse();
 }

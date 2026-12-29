@@ -48,7 +48,8 @@ public class WebhookDefinitionComparer(
             EventSequenceIdChanged: first.EventSequenceId != second.EventSequenceId)
         {
             GenerationDeliveryChanged = first.GenerationDelivery != second.GenerationDelivery,
-            SigningChanged = first.Signing != second.Signing
+            SigningChanged = first.Signing != second.Signing,
+            AuthorizationAdded = first.Target.Authorization.IsT3 && !second.Target.Authorization.IsT3
         };
 
         // The object comparer compares text by culture and cannot compare two different kinds of authorization,

@@ -66,7 +66,7 @@ public class Webhook(
             // Counted as told before the call: a notification that was sent but not acknowledged is assumed delivered.
             _lastNotifiedDefinition = definition;
             await _definitionObservers.Notify(notifier => notifier.OnWebhookDefinitionsChanged());
-            if (compareResult.Result != WebhookDefinitionCompareResult.Different || compareResult.ChangedProperties is { SigningChanged: true, AffectsDeliveredEvents: false })
+            if (compareResult.Result != WebhookDefinitionCompareResult.Different || compareResult.ChangedProperties is { AffectsDeliveredEvents: false } and ({ SigningChanged: true } or { AuthorizationAdded: true }))
             {
                 _unfinishedChangeBaseline = null;
                 return;

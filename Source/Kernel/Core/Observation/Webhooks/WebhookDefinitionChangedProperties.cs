@@ -35,11 +35,19 @@ public record WebhookDefinitionChangedProperties(
     public bool SigningChanged { get; init; }
 
     /// <summary>
+    /// Gets whether the authorization change adds authorization to a webhook that had none.
+    /// </summary>
+    /// <remarks>
+    /// The first registration does this too: the webhook is recorded before its authorization.
+    /// </remarks>
+    public bool AuthorizationAdded { get; init; }
+
+    /// <summary>
     /// Gets whether the changes affect which events are delivered.
     /// </summary>
     public bool AffectsDeliveredEvents => HasTargetChanges() || HasSubscriptionChanges();
 
-    bool HasTargetChanges() => TargetUrlChanged || TargetHeadersChanged || AuthorizationChanged;
+    bool HasTargetChanges() => TargetUrlChanged || TargetHeadersChanged || (AuthorizationChanged && !AuthorizationAdded);
 
     bool HasSubscriptionChanges() => EventTypesChanged || IsReplayableChanged || IsActiveChanged ||
         OwnerChanged || EventSequenceIdChanged || GenerationDeliveryChanged;
