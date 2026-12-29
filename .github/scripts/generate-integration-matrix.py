@@ -193,7 +193,8 @@ def _test_class_counts(namespace_dir):
             if not filename.endswith(".cs"):
                 continue
             text = _read(os.path.join(dirpath, filename))
-            facts = text.count("[Fact]") + _inherited_fact_count(text)
+            # [InProcessFact] is a [Fact] that skips itself unless the kernel runs in the test process, so it still runs in this matrix.
+            facts = text.count("[Fact]") + text.count("[InProcessFact]") + _inherited_fact_count(text)
             if not facts:
                 continue
             namespace = _NAMESPACE_RE.search(text)

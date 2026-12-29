@@ -32,8 +32,10 @@ public abstract class non_replayable_context(ChronicleFixture fixture, bool grpc
         Service.LoseState();
         ReplayJob = await RequestReplay();
 
-        // Task.Delay: time-behavior; a refused replay starts nothing, so there is no state to wait for, only a quiet period to observe.
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        // A change after the refused replay is the fact to wait for: the service then receives exactly that one write and not the earlier state again.
+        var changed = await Append(new CustomerRegistered("Alice", 31));
+        await WaitUntilObserved(changed);
+        await Service.WaitForCalls(UpsertOperation, UpsertsBeforeReplay + 1);
         UpsertsAfterReplay = Service.Calls.Count(_ => _.Operation == UpsertOperation);
     }
 }
@@ -49,7 +51,7 @@ public abstract class and_the_sink_declares_no_replay<TContext>(TContext context
     [InProcessFact] public void should_have_written_the_state() => Context.UpsertsBeforeReplay.ShouldEqual(1);
     [InProcessFact] public void should_make_the_observer_non_replayable() => Context.Replayable.ShouldBeFalse();
     [InProcessFact] public void should_refuse_the_replay_by_starting_no_job() => Context.ReplayJob.ShouldEqual(JobId.NotSet);
-    [InProcessFact] public void should_not_send_the_state_again() => Context.UpsertsAfterReplay.ShouldEqual(Context.UpsertsBeforeReplay);
+    [InProcessFact] public void should_send_only_the_later_change_and_not_the_state_again() => Context.UpsertsAfterReplay.ShouldEqual(Context.UpsertsBeforeReplay + 1);
 }
 
 [Collection(ChronicleCollection.Name)]
