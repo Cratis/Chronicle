@@ -55,6 +55,16 @@ internal static partial class EventSequenceStorageLogMessages
     [LoggerMessage(LogLevel.Debug, "Getting tail sequence number for event sequence {EventSequenceId} for event types {EventTypes}")]
     internal static partial void GettingTailSequenceNumbersForEventTypes(this ILogger<EventSequenceStorage> logger, EventSequenceId eventSequenceId, IEnumerable<string> eventTypes);
 
+    [LoggerMessage(LogLevel.Warning, "Appending a batch to event sequence {EventSequenceId} in {EventStore}/{Namespace}: the transaction was aborted by a transient MongoDB error on attempt {Attempt} of {MaxAttempts}, retrying")]
+    internal static partial void RetryingTransientBatchTransaction(
+        this ILogger<EventSequenceStorage> logger,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        int attempt,
+        int maxAttempts,
+        Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Effect receipt {ReceiptId} on event sequence {EventSequenceId} in {EventStore}/{Namespace}: the transaction was aborted by a transient MongoDB error on attempt {Attempt} of {MaxAttempts}, retrying")]
     internal static partial void RetryingTransientEffectReceiptTransaction(
         this ILogger<EventSequenceStorage> logger,

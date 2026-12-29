@@ -36,7 +36,7 @@ Set `RoleAuthorities` on a service under `Cratis:AuthProxy:Services:<name>`:
 | `Url` | Absolute, asked with `GET`. HTTPS only, except a loopback address or the `LocalDevelopment` profile. No credentials or fragment. |
 | `IdentityVerification` | `BestEffort` (default) or `Required`. |
 | `Timeout` | Default `00:00:10`. Zero or negative waits without bound. |
-| `ForwardedIdentity` | The authority's own signing settings. It never borrows the service's; reusing a service's secret stops startup. Unset sends the call unsigned. |
+| `ForwardedIdentity` | The authority's own signing settings. It never borrows a service's or tenant selection's signing material or v2 key ID, and two authorities share them only with the same audience, key ID and normalized destination; otherwise startup stops. Unset sends the call unsigned. |
 
 The roles returned are added to the session's roles (provider roles plus `anonymous` and `authenticated`) and forwarded in `x-ms-client-principal` to that service only. Arc turns each into a role claim. An authority answers the `/.cratis/me` envelope; AuthProxy reads `roles`. Only non-blank strings of at most 128 characters without control characters or edge whitespace count, at most 100 per answer and 200 per service.
 

@@ -26,6 +26,7 @@ public class a_sqlite_database : Specification
     protected string _connectionString;
     protected string _directory;
     readonly List<Task> _operations = [];
+    readonly List<Database> _databases = [];
     ServiceProvider _services;
 
     protected static SemaphoreSlim MigrationSemaphore(string connectionString)
@@ -51,16 +52,24 @@ public class a_sqlite_database : Specification
 
     protected Database CreateDatabase() => CreateDatabase(_connectionString);
 
-    protected Database CreateDatabase(string connectionString, bool separateRecreatedNamespaceData = false) => new(
-        _services,
-        Options.Create(new ChronicleOptions
-        {
-            Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = connectionString },
-            Features = new() { SeparateRecreatedNamespaceData = separateRecreatedNamespaceData }
-        }),
-        _eventSequenceMigrator,
-        Substitute.For<IUniqueConstraintMigrator>(),
-        _readModelMigrator);
+    protected Database CreateDatabase(string connectionString, bool separateRecreatedNamespaceData = false) =>
+        CreateDatabase(_services, connectionString, separateRecreatedNamespaceData);
+
+    protected Database CreateDatabase(IServiceProvider services, string connectionString, bool separateRecreatedNamespaceData = false)
+    {
+        var database = new Database(
+            services,
+            Options.Create(new ChronicleOptions
+            {
+                Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = connectionString },
+                Features = new() { SeparateRecreatedNamespaceData = separateRecreatedNamespaceData }
+            }),
+            _eventSequenceMigrator,
+            Substitute.For<IUniqueConstraintMigrator>(),
+            _readModelMigrator);
+        _databases.Add(database);
+        return database;
+    }
 
     protected NamespaceDbContext Context(string? connectionString = null, params IInterceptor[] interceptors) => new(
         new DbContextOptionsBuilder<NamespaceDbContext>()
@@ -101,6 +110,9 @@ public class a_sqlite_database : Specification
     async Task Destroy()
     {
         await CompleteOperations();
+
+        // A background index build opens the database file on its own connection and would recreate files during the delete.
+        await Task.WhenAll(_databases.Select(database => database.IndexBuildCompletion)).WaitAsync(Deadline);
         await _services.DisposeAsync();
         Directory.Delete(_directory, recursive: true);
     }

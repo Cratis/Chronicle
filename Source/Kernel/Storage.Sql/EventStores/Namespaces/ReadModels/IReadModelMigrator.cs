@@ -46,6 +46,13 @@ public interface IReadModelMigrator
     Task EnsureSinkAppliedPositions(ReadModelDbContext context);
 
     /// <summary>
+    /// Ensures that a claimed write can use its optional column, without changing Verify-mode tables.
+    /// </summary>
+    /// <param name="context">The schema context for the read model table.</param>
+    /// <returns>Whether the optional column can be used.</returns>
+    Task<bool> EnsureSinkClaims(ReadModelDbContext context) => Task.FromResult(false);
+
+    /// <summary>
     /// Clears cached migration state for all tables whose connection string starts with the given prefix.
     /// </summary>
     /// <param name="connectionStringPrefix">

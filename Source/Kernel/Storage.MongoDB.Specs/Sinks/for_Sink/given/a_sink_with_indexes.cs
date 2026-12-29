@@ -38,6 +38,12 @@ public class a_sink_with_indexes : Specification
         _indexCursor = Substitute.For<IAsyncCursor<BsonDocument>>();
 
         _collections.GetCollection().Returns(_collection);
+        _collections.PromotingCollectionName.Returns("replay-Something-promoting");
+        var database = Substitute.For<IMongoDatabase>();
+        var collectionCursor = Substitute.For<IAsyncCursor<BsonDocument>>();
+        collectionCursor.MoveNextAsync(Arg.Any<CancellationToken>()).Returns(false);
+        database.ListCollectionsAsync(Arg.Any<ListCollectionsOptions>(), Arg.Any<CancellationToken>()).Returns(collectionCursor);
+        _collection.Database.Returns(database);
         _collection.Indexes.Returns(_indexManager);
         _collection.CollectionNamespace.Returns(new CollectionNamespace("System", "EventTypeStatistics"));
         _indexManager.ListAsync(Arg.Any<CancellationToken>()).Returns(_indexCursor);

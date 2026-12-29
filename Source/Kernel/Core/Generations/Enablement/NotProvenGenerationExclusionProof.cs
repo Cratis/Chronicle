@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Generations.Enablement;
 /// <summary>
 /// Refuses enablement until an operator supplies a real exclusion implementation.
 /// </summary>
+// Do not register a proof that can succeed before https://github.com/Cratis/Chronicle/issues/7208 is solved:
+// GenerationLegacyWork cannot yet tell a replay waiting for its client from a contradiction, and would block initialization.
 public sealed class NotProvenGenerationExclusionProof : IGenerationExclusionProof
 {
     /// <inheritdoc/>

@@ -153,11 +153,11 @@ A client reactor, client reducer, projection or event store subscription that is
 
 An observer that stays without a live subscription after it was woken, such as one whose client is gone, is not woken for every event: the queue waits a minute before it wakes it again, then twice as long each time, up to `dormantSafetyNetFullWake` seconds (an hour by default).
 
-**Clients that leave.** A record that names a client that is gone is repaired when the observer wakes: every client it names is checked against the clients connected at that moment, so nothing is swept while the observer is dormant. When the client that held the subscription is the one that is gone, the observer promotes the most recent standby whose client is still connected, under the definition that standby registered, and skips the standbys that have left; with none left it is disconnected until a client registers it again. None of this keeps anything in memory for a dormant observer. A client that is gone starts the clock of [removing unseen observers](#removing-observers-no-client-has-used) at the moment it left, and the removal sweep treats a dormant observer as held only while a client its record names is connected anywhere in the cluster: a record is not proof that a client is alive. A record that names no connected client starts the clock only once the observer has recorded the time it was last seen, so the record is kept until that write is confirmed and the observer stays active and retries it on each watchdog pass.
+**Clients that leave.** A record that names a client that is gone is repaired when the observer wakes: every client it names is checked against the clients connected at that moment, so nothing is swept while the observer is dormant. When the client that held the subscription is the one that is gone, the observer promotes the most recent standby whose client is still connected, under the definition that standby registered, and skips the standbys that have left. If the client that held it is connected again before a standby has taken over, that client gets the observer back and the standby keeps waiting. With no client left, the observer is disconnected until a client registers it again. A client that stopped observing but keeps its connection open is skipped only when every silo confirms it holds no stream of that client for the observer, even when saving its removal failed. Silos are asked only when all of them run the same release, 19.279.0 or later; otherwise, or when a silo gives no answer, a connected client the record names is taken to observe. None of this keeps anything in memory for a dormant observer. A client that is gone starts the clock of [removing unseen observers](#removing-observers-no-client-has-used) at the moment it left, and the removal sweep treats a dormant observer as held only while a client its record names is connected anywhere in the cluster: a record is not proof that a client is alive. A record that names no connected client starts the clock only once the observer has recorded the time it was last seen, so the record is kept until that write is confirmed and the observer stays active and retries it on each watchdog pass.
 
 **The keeper of a client stream.** The open stream of a client confirms that its subscriptions are intact. With `connectedClients.keeperMode` set to `SiloLocal` (the default) a dormant observer whose recorded subscription names this client on this silo is confirmed without being asked, so the check does not wake it. The queue that holds the observer as dormant is what says the record is its subscription: an observer that is resident, has no record, or has a record naming another connection or silo is asked, which restores whatever was lost, including the live subscription of an observer whose silo was lost. Projections that are dormant are not asked when the kernel starts or a silo leaves either. Set `connectedClients.keeperMode` to `Legacy` to ask the observer on every check, as earlier releases did.
 
-**What is not released.** Observers that are replaying, catching up or quarantined, have failed partitions or unfinished jobs, or serve a webhook, stay resident. So does an event store subscription that pins a generation of its event types. Which kinds are released is set with `observers.dormantKinds`. So does an observer in a cluster where any silo runs a release before 19.173.0, or that has not yet published its release: dormant release applies only while every silo of the cluster supports it, and is evaluated again at every decision, so a rolling upgrade is safe in both directions.
+**What is not released.** Observers that are replaying, catching up or quarantined, have failed partitions or unfinished jobs, or serve a webhook, stay resident. So does an event store subscription that pins a generation of its event types. Which kinds are released is set with `observers.dormantKinds`. So does an observer in a cluster where any silo runs a release before 19.178.0, or that has not yet published its release: dormant release applies only while every silo of the cluster supports it, and is evaluated again at every decision, so silos can be upgraded or rolled back one at a time. Two limits apply. Silos already running an earlier release keep the limit of that release. And a silo running a release before 19.178.0 that has been replaced but is still running can save an observer's state late, over a newer subscription; a woken observer can then resume with the filter of the earlier subscription and pass over events. Make sure such a silo has stopped before its replacement takes over.
 
 **A new observer.** An observer is not released until its alert reminder has ticked once, which Orleans schedules between one and two minutes after it subscribed, and then removed itself. Expect an observer to become dormant a few minutes after it subscribes.
 
@@ -205,7 +205,7 @@ While enabled, each active queue calls `GetAll` on namespace observer state stor
 | `cratis.chronicle.observer.stuck_behind` | Individual stuck-behind warnings by observer; does not count suppressed warnings |
 | `cratis.chronicle.observer.dormant_wakes_delayed` | Wakes that had to wait for a place under `maxConcurrentWakes`. Persistently high means the limit is too low for your bursts |
 | `cratis.chronicle.observer.catch_up_deferrals` | Catch-ups that did not start a job, by `cratis.chronicle.observer.catch_up_deferral_reason`: `no_client` (the client is not connected) or `capacity` (`maxConcurrentCatchUpJobs` jobs are already running) |
-| `cratis.chronicle.observer.dormant_resumes` | Woken observers by `cratis.chronicle.observer.resume_outcome`: `cursor` (read and delivered by the observer), `catch_up` (the gap was larger than `dormantResumeMaxEvents`) or `stale_record` (the record named a client that is gone) |
+| `cratis.chronicle.observer.dormant_resumes` | Woken observers by `cratis.chronicle.observer.resume_outcome`: `cursor` (read and delivered by the observer), `catch_up` (the gap was larger than `dormantResumeMaxEvents`), `stale_record` (the record named a client that is gone) or `outdated_record` (a later subscription may have replaced the recorded one, so the observer waits to be subscribed again) |
 
 A dormant observer is not a stuck observer: it reports as subscribed and its running state stays `Active`. If delivery to an observer stalls, look at its failed partitions and its last handled event sequence number as before. Many `behind` checks, rather than `event` wakes, mean wake-ups are being lost.
 
@@ -257,8 +257,8 @@ While the removal is off the sweep does nothing: it reads no storage and removes
 
 What is removed and what is not:
 
-- Chronicle removes the observer's definition, its state in every namespace, its failed partitions, handled counts, in-flight events, jobs and reminders, the same records as the `RemoveObserver` command.
-- A reducer's read model data is not deleted.
+- Chronicle removes the observer's definition, its state in every namespace, its failed partitions, handled counts, in-flight events, jobs and reminders.
+- The sweep keeps a reducer's definition, which still counts as a builder of its read model. Explicitly remove the reducer by id to delete that definition, even if its observer is no longer listed. Neither operation deletes the read model data.
 - Only reactors and reducers declared by clients are removed. Projections, webhooks, event store subscriptions and kernel observers never are.
 - An observer is never removed while a client is subscribed to it, while it is replaying, catching up or quarantined, while it has failed partitions or unfinished jobs, or when a client has been seen in any namespace within the period.
 - The sweep reads each namespace's durable records once per pass and checks the clients a record names (targets and standbys) across the cluster. A record that names no connected client is not trusted: the observer is asked to repair it, nothing is removed in that pass, and the `chronicle.observers.unseen_stale_durable_subscriptions` metric counts it. A candidate the sweep cannot check, because a lookup or a read failed, is left for the next sweep. Just before a removal the sweep reads the recorded time again, and a time within the period refuses it.
@@ -338,6 +338,8 @@ Chronicle compares every newly registered projection and reducer definition with
 
 `Automatic` applies every classification. `PartialOnly` applies no-action and partial plans, but creates a replay recommendation when a full replay is required. `Manual` creates a recommendation for both partial and full plans. No-action plans never create recommendations because history cannot be affected.
 
+The setting also applies to the Kernel's own projections, such as the event type statistics. A new Chronicle version can change their definitions. With `PartialOnly` or `Manual`, a change that needs a full replay then creates a recommendation in each namespace it affects, and the statistics can be incomplete until their projection has been replayed.
+
 Projection definition changes requiring historical backfill always use full replay, even for independent property mappings. Replaying selected historical events into the live container can reject writes behind its watermark or apply contributions twice. With `PartialOnly` or `Manual`, these changes therefore create a full-replay recommendation. Explicit partition replay is unchanged.
 
 Reducer registrations include a fingerprint of their reducer methods. Changing reducer code therefore triggers classification even when its event-type subscription is unchanged. Reducer methods are imperative, so Chronicle only chooses a partial reducer replay when history proves every newly consumed event follows all previously consumed events within its event source. Interleaved history falls back to full replay.
@@ -347,6 +349,12 @@ Reducer registrations include a fingerprint of their reducer methods. Changing r
 Every path that hands events to an observer's subscriber — live delivery, catch-up and replay — waits at most
 `subscriberTimeout` seconds for an answer. When it elapses, the batch is recorded as a failed partition of kind
 `Timeout` and the partition retries with the usual backoff.
+
+When a whole projection replays or catches up, it finishes the current event when it reaches about half of
+`subscriberTimeout`, then returns its progress so Chronicle can continue with the rest of the page.
+The timeout must cover preparing the page, the slowest single event and page completion, including notifications.
+When a single partition is replayed, caught up or retried, the projection does not stop early, so the timeout must
+cover the whole batch.
 
 Giving up abandons the wait, not the work. For gRPC reactors and reducers, Chronicle holds the subscriber turn
 open after the timeout and fences that partition before recovery can send another batch.
@@ -531,7 +539,7 @@ What can establish a fresh subscription depends on the observer:
 | Reactors and reducers of an application | When an instance of the application's client connects or reconnects, including after a Kernel restart, and when the client registers a changed definition |
 | Projections | When the Kernel starts, when a client registers a changed definition, and when a namespace is added |
 | Webhooks | When a client registers a new or changed webhook, when a webhook is added or edited (target URL, headers, authorization or event types), and when a namespace is added |
-| Event store subscriptions | When the Kernel starts, when a namespace is added, and by the check the Kernel runs every minute, which subscribes one again if it is no longer subscribed or its event types changed. None of these ends quarantine; clear it with `cratis chronicle observers clear-quarantine` or from the Workbench |
+| Event store subscriptions | When the Kernel starts, when a namespace is added, and by the check the Kernel runs every 15 minutes, which subscribes one again if it is no longer subscribed or its event types changed. None of these ends quarantine; clear it with `cratis chronicle observers clear-quarantine` or from the Workbench |
 | The Kernel's own reactors and pattern capture | When the Kernel starts, when an event store is added, and when a namespace that already holds events is added. Pattern capture is also subscribed again when a client registers new event types |
 
 These actions do **not** end quarantine:
@@ -541,7 +549,7 @@ These actions do **not** end quarantine:
 - Unsubscription or observer grain deactivation and reactivation.
 - Webhook startup reconciliation, which preserves quarantine and the durable recovery probe.
 - Automatic event-store-subscription reconciliation, whether triggered by startup, manager reactivation,
-  source availability, namespace notifications, definition reconciliation, or the minute check.
+  source availability, namespace notifications, definition reconciliation, or the 15-minute check.
 
 A Kernel restart ends quarantine only for observers that receive a fresh subscription as listed above;
 webhook startup reconciliation preserves quarantine, and event store subscriptions remain quarantined until an operator clears them.

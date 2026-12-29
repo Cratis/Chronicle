@@ -3,7 +3,6 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -18,6 +17,7 @@ using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Federation;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Server.given;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -97,7 +97,7 @@ public class a_hosted_federation_link : Specification
         }
 
         _cancellation = new(TimeSpan.FromSeconds(60));
-        var port = FreePort();
+        var port = LoopbackPorts.Take();
         var endpoint = new Uri($"https://localhost:{port}/");
         _authority = FederationCertificateAuthority.CreateAuthority("example", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
 
@@ -159,7 +159,7 @@ public class a_hosted_federation_link : Specification
         builder.Services.AddSingleton<IFederationServeService>(provider => CreateOperatorServeService(operatorOptions, admission, meterFactory, provider.GetRequiredService<IFederationCaller>()));
         builder.Services.AddSingleton(_pullTally);
         builder.Services.AddSingleton<TestFederationPull>();
-        builder.Services.AddSingleton<Cratis.Chronicle.Services.Federation.FederationServe>();
+        builder.Services.AddSingleton<Services.Federation.FederationServe>();
         builder.Services.AddSingleton(Substitute.For<IFederationStatus>());
         builder.Services.AddSingleton(Substitute.For<IFederationRegistry>());
         builder.WebHost.UseKestrel(kestrel =>
@@ -194,7 +194,7 @@ public class a_hosted_federation_link : Specification
             }));
         _app = builder.Build();
         _app.MapGrpcService<TestFederationPull>();
-        _app.MapGrpcService<Cratis.Chronicle.Services.Federation.FederationServe>();
+        _app.MapGrpcService<Services.Federation.FederationServe>();
         await _app.StartAsync();
 
         CreateCustomerKernel(endpoint, identity, serial);
@@ -328,15 +328,6 @@ public class a_hosted_federation_link : Specification
         }
     }
 
-    static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     FederationPullService CreateOperatorPullService(IOptions<ChronicleOptions> options, IFederationPeerAdmission admission, IMeterFactory meterFactory, IFederationCaller caller)
     {
         var outbox = Substitute.For<IEventSequenceStorage>();
@@ -352,7 +343,7 @@ public class a_hosted_federation_link : Specification
             Arg.Any<EventSequenceNumber>(),
             Arg.Any<EventSourceId?>(),
             Arg.Any<IEnumerable<EventType>?>(),
-            Arg.Any<IEnumerable<Concepts.Events.Tag>?>(),
+            Arg.Any<IEnumerable<Tag>?>(),
             Arg.Any<CancellationToken>()).Returns(callInfo =>
             {
                 var start = callInfo.ArgAt<EventSequenceNumber>(0);
@@ -369,11 +360,10 @@ public class a_hosted_federation_link : Specification
                 {
                     lock (_gate)
                     {
-                        return _operatorOutbox
+                        return [.. _operatorOutbox
                             .Where(e => e.SequenceNumber >= start.Value && e.SequenceNumber <= end.Value)
                             .OrderBy(e => e.SequenceNumber)
-                            .Select(e => AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType(EventTypeId, 1), e.SequenceNumber))
-                            .ToArray();
+                            .Select(e => AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType(EventTypeId, 1), e.SequenceNumber))];
                     }
                 });
                 return Task.FromResult(cursor);
@@ -394,7 +384,7 @@ public class a_hosted_federation_link : Specification
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
 
         var converter = Substitute.For<IExpandoObjectConverter>();
-        converter.ToJsonObject(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
+        converter.ToJsonObjectWithEnumerationValues(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
 
         return new FederationPullService(
             caller,
@@ -403,6 +393,7 @@ public class a_hosted_federation_link : Specification
             Substitute.For<IFederationStatus>(),
             storage,
             converter,
+            Substitute.For<IJsonSchemaMetadataManager>(),
             new FederationRateLimiter(TimeProvider.System),
             new FederationMetrics(meterFactory),
             options,
@@ -416,14 +407,14 @@ public class a_hosted_federation_link : Specification
         {
             lock (_gate)
             {
-                return Task.FromResult<FederationResumePoint?>(_operatorInbox.Count == 0 ? null : new FederationResumePoint(_operatorInbox[^1].Origin, _operatorInbox[^1].SequenceNumber));
+                return Task.FromResult(_operatorInbox.Count == 0 ? null : new FederationResumePoint(_operatorInbox[^1].Origin, _operatorInbox[^1].SequenceNumber));
             }
         });
-        inbox.Append(Arg.Any<FederationBindingState>(), Arg.Any<string>(), Arg.Any<Cratis.Chronicle.Federation.FederatedEvent>()).Returns(call =>
+        inbox.Append(Arg.Any<FederationBindingState>(), Arg.Any<string>(), Arg.Any<FederatedEvent>()).Returns(call =>
         {
             lock (_gate)
             {
-                _operatorInbox.Add((call.ArgAt<string>(1), call.ArgAt<Cratis.Chronicle.Federation.FederatedEvent>(2).SequenceNumber, call.ArgAt<Cratis.Chronicle.Federation.FederatedEvent>(2).Content));
+                _operatorInbox.Add((call.ArgAt<string>(1), call.ArgAt<FederatedEvent>(2).SequenceNumber, call.ArgAt<FederatedEvent>(2).Content));
                 _operatorInboxTargets.Add((call.ArgAt<FederationBindingState>(0).TargetEventStore, call.ArgAt<FederationBindingState>(0).TargetNamespace));
             }
 
@@ -493,14 +484,14 @@ public class a_hosted_federation_link : Specification
         {
             lock (_gate)
             {
-                return Task.FromResult<FederationResumePoint?>(_customerInbox.Count == 0 ? null : new FederationResumePoint(_customerInbox[^1].Origin, _customerInbox[^1].SequenceNumber));
+                return Task.FromResult(_customerInbox.Count == 0 ? null : new FederationResumePoint(_customerInbox[^1].Origin, _customerInbox[^1].SequenceNumber));
             }
         });
-        inbox.Append(Arg.Any<FederationBindingState>(), Arg.Any<string>(), Arg.Any<Cratis.Chronicle.Federation.FederatedEvent>()).Returns(call =>
+        inbox.Append(Arg.Any<FederationBindingState>(), Arg.Any<string>(), Arg.Any<FederatedEvent>()).Returns(call =>
         {
             lock (_gate)
             {
-                _customerInbox.Add((call.ArgAt<string>(1), call.ArgAt<Cratis.Chronicle.Federation.FederatedEvent>(2).SequenceNumber, call.ArgAt<Cratis.Chronicle.Federation.FederatedEvent>(2).Content));
+                _customerInbox.Add((call.ArgAt<string>(1), call.ArgAt<FederatedEvent>(2).SequenceNumber, call.ArgAt<FederatedEvent>(2).Content));
             }
 
             return Task.FromResult<string?>(null);

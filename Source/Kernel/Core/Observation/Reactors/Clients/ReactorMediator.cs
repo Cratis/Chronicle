@@ -73,19 +73,20 @@ public class ReactorMediator : IReactorMediator
         IReadOnlyList<ObserverPartitionBatch> batches,
         IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions,
         TimeSpan? deliverWithin = null,
-        ObservationOrigin origin = ObservationOrigin.Unknown)
+        ObservationOrigin origin = ObservationOrigin.Unknown,
+        string? traceParent = null)
     {
         var key = new ReactorMediatorKey(reactorId, connectionId, eventStore, @namespace);
         if (_pageObservers.TryGetValue(key, out var pageObserver))
         {
-            pageObserver(batches, completions, deliverWithin, origin);
+            pageObserver(batches, completions, deliverWithin, origin, traceParent);
             return;
         }
 
         // The client did not declare pages, so it gets one partition at a time.
         foreach (var batch in batches)
         {
-            OnNext(reactorId, connectionId, eventStore, @namespace, batch.Partition, batch.Events, completions[batch.Partition], deliverWithin, origin);
+            OnNext(reactorId, connectionId, eventStore, @namespace, batch.Partition, batch.Events, completions[batch.Partition], deliverWithin, origin, traceParent);
         }
     }
 
@@ -110,11 +111,12 @@ public class ReactorMediator : IReactorMediator
         IEnumerable<AppendedEvent> events,
         TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource,
         TimeSpan? deliverWithin = null,
-        ObservationOrigin origin = ObservationOrigin.Unknown)
+        ObservationOrigin origin = ObservationOrigin.Unknown,
+        string? traceParent = null)
     {
         if (_observers.TryGetValue(new(reactorId, connectionId, eventStore, @namespace), out var observable))
         {
-            observable(partition, events, taskCompletionSource, deliverWithin, origin);
+            observable(partition, events, taskCompletionSource, deliverWithin, origin, traceParent);
         }
         else
         {
@@ -137,6 +139,10 @@ public class ReactorMediator : IReactorMediator
     /// <inheritdoc/>
     public void OnEndReplayPartition(ReactorId reactorId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition) =>
         NotifyReplayObservers(reactorId, eventStore, @namespace, ReplayState.EndReplayPartition, partition.Value.ToString()!);
+
+    /// <inheritdoc/>
+    public bool IsObserving(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        _observers.ContainsKey(new(reactorId, connectionId, eventStore, @namespace));
 
     /// <inheritdoc/>
     public bool Disconnected(

@@ -63,7 +63,7 @@ public sealed class ShapeSubscriber
             : new()
             {
                 DeliveryId = delivery.DeliveryId,
-                Partition = delivery.Partition,
+                Partition = delivery.Partition!, // Echo the partition unchanged, including omission, as the .NET client does.
                 State = ObservationState.Success,
                 LastSuccessfulObservation = LastObserved(delivery.Events),
                 ExceptionStackTrace = string.Empty
@@ -89,7 +89,7 @@ public sealed class ShapeSubscriber
             : new()
             {
                 DeliveryId = delivery.DeliveryId,
-                Partition = delivery.Partition,
+                Partition = delivery.Partition!, // Echo the partition unchanged, including omission, as the .NET client does.
                 State = ObservationState.Success,
                 LastSuccessfulObservation = LastObserved(delivery.Events),
                 ExceptionStackTrace = string.Empty,

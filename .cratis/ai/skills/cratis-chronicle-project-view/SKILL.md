@@ -41,7 +41,7 @@ A read model has one builder: a projection or a reducer.
 - **Version guard.** Chronicle stores each definition with the registering client's software version and compares by semantic-version precedence. A registration older than the stored one is ignored (warning logged, Workbench recommendation); an equal, missing or unparseable version replaces it: identical versions give no protection. A version change never replays. Roll back by redeploying the old code under a higher version. Only the .NET client sends a version today (see its reference); other SDKs always replace.
 - **Counters see events, not transitions.** A duplicate "added" or "closed" event drifts a counter and replay reproduces the drift. Refuse the non-transition in the producing command.
 - **Joins consume events, not other read models.** An unmatched join creates nothing.
-- **No Chronicle form for Screenplay `update only`** (ESM v82, must not backfill): [join precedence](references/join-precedence.md#screenplay-update-only-handlers).
+- **Update only** (no create, no backfill): C# root `From` `UpdateOnly()`; Screenplay: [join precedence](references/join-precedence.md#screenplay-update-only-handlers).
 - **Graph writes are watermarked.** Each node and edge remembers the sequence number that last wrote it, so a redelivered event is skipped and an increment is not applied twice.
 
 ## Default path
@@ -64,7 +64,7 @@ Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Nod
 | Declarative projection (fluent builder) | A separate projection definition. Use when the model cannot carry the mapping, or for operations with no model-bound form. |
 | Explicit registration | Supply the model or separate mapping when discovery does not own registration. |
 | Generation delivery | Compatibility delivery is the default: events match by type regardless of generation. An active, typed projection can instead pin one generation per event type; passive and sequence-wide mappings stay on compatibility. C# SDK only. |
-| Tags | Label the definition for discovery by people; labels do not filter input or trigger rebuilds. |
+| Tags | Label the definition for people; labels do not filter input or trigger rebuilds. |
 | Projection id | Explicit stable id; set it before a rename or move. |
 | Event sequence | Read one other sequence instead of the event log (for example an inbox), by exactly the id the appends use. Sequences never merge: append every mapped event type there (the same type appended elsewhere never reaches it), or use one projection per sequence. |
 | Passive | Compute on read, store nothing; event-source-id key only. |
@@ -86,7 +86,7 @@ Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Nod
 | Join | Copy values from an event of another event source, matched through a property of the read model that holds that source's id. On a root event each joined type also supplies its latest earlier event, not merged by time: one field per type ([join precedence](references/join-precedence.md)). |
 | FromEvery | Apply a mapping on every event type the projection already handles (last changed, last sequence number). Can exclude child events. |
 | FromAll | Subscribe to every type, including unrelated events that can create otherwise empty instances, keyed by event source id by default. Use for sequence-wide statistics. |
-| FromAll with other mappings | An event with its own From mapping or a declared join applies the all-events mappings once, through that mapping and its key; an unmatched join still creates nothing. A child-only event applies them once to the parent; child events cannot be excluded (use FromEvery for that). |
+| FromAll with other mappings | An event with its own From mapping or a declared join applies the all-events mappings once, through that mapping and its key; an unmatched join creates nothing unless C# opts in to the fallback. A child-only event applies them once to the parent; child events cannot be excluded (use FromEvery for that). |
 | RemovedWith | Delete the instance, or one child, on an event. The key can come from an event property, so an event of another source can remove a root. Removal changes the read model only; events stay in the log. |
 | RemovedWithJoin | Remove a child from every parent holding it, on an event of the child's own source. Children only: at the root it removes nothing. |
 
@@ -127,7 +127,7 @@ Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Nod
 | Ordering | Append (default), prepend, or sorted by one child property ascending or descending. One ordering per collection; a second one is rejected. The order is stored, not computed on read: a sorted collection is re-sorted whenever a child is inserted, and equal sort values are ordered by the identifying property ascending. Updating a child never moves it; a child whose sort value changed takes its place at the next insert. |
 | FromEventProperty / AddChild | The child is a value or object already carried on the event; also collections of primitive values. |
 | Nested + ClearWith | One optional object on the parent, created or updated by events and cleared by others. |
-| VariantOf / EntersOn / GlobalFor | Separate read models for mutually exclusive stages of one identity. The entering event creates a variant and removes the entity from the others; other events are update-only; GlobalFor shares mappings across variants. Map an updating event with an ordinary From mapping: it becomes an update-only join on the variant key that is also resolved from stored history when the entering event creates the variant. |
+| VariantOf / EntersOn / GlobalFor | Separate read models for mutually exclusive stages of one identity. The entering event creates a variant and removes the others; other events only update; GlobalFor shares mappings across variants. Map an updating event with an ordinary From mapping: it becomes an update-only join on the variant key that is also resolved from stored history when the entering event creates the variant. |
 
 ### Graphs
 

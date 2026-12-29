@@ -143,4 +143,23 @@ public class an_event_sequence_with_idempotency_keys : appending_many_events
         .Throws(new EventsNotCommitted(new Exception("proven non-commit")));
 
     protected async Task ShouldNotWrite() => await _publications.DidNotReceive().AppendManyWithIdentities(Arg.Any<IEnumerable<EventToAppendToStorage>>());
+
+    protected void AnotherWriterHoldsTheTakenNumbers() => _eventSequenceStorage.ReadBackAppend(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CancellationToken>())
+        .Returns(call => Task.FromResult<IEventCursor>(new Storage.InMemory.EventSequences.EventCursor(
+        [
+            new AppendedEvent(
+                EventContext.From(EventStore, EventStoreNamespace, new EventType("AnotherWritersEvent", EventTypeGeneration.First), EventSourceType.Default, EventSourceId.New(), EventStreamType.All, EventStreamId.Default, call.ArgAt<EventSequenceNumber>(0), CorrelationId.New()),
+                new ExpandoObject())
+        ])));
+
+    /// <summary>Stores the first write as submitted and then answers as storage that ran the write again and met its own rows.</summary>
+    protected void StorageMeetsItsOwnRows() => _publications.AppendManyWithIdentities(Arg.Any<IEnumerable<EventToAppendToStorage>>()).Returns(async call =>
+    {
+        _writes++;
+        var submitted = call.Arg<IEnumerable<EventToAppendToStorage>>().ToArray();
+        await _log.AppendManyWithIdentities(submitted);
+        return await _log.AppendManyWithIdentities(submitted);
+    });
+
+    protected void LookUpStoredKeys() => _publications.TryGetPublications(Arg.Any<IEnumerable<string>>()).Returns(call => _log.TryGetPublications(call.Arg<IEnumerable<string>>()));
 }

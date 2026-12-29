@@ -62,7 +62,7 @@ public class a_live_query : Specification
         _listener.Dispose();
     }
 
-    Task<IEnumerable<int>> Query()
+    protected Task<IEnumerable<int>> Query()
     {
         Interlocked.Increment(ref _calls);
         var next = _script.Count > 1 ? _script.Dequeue() : _script.Peek();

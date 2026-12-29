@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <summary>
 /// Represents an implementation of <see cref="IConstraintIndexes"/>.
 /// </summary>
-/// <param name="grainFactory"><see cref="IGrainFactory"/> for getting the namespaces, event sequences and jobs managers.</param>
+/// <param name="grainFactory"><see cref="IGrainFactory"/> for getting the namespaces, event sequences and reindex admission.</param>
 /// <param name="storage"><see cref="IStorage"/> for checking whether a namespace holds any data.</param>
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
 /// <remarks>
@@ -62,10 +62,9 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
     /// <inheritdoc/>
     public async Task<JobId> Reindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes)
     {
-        var jobsManager = grainFactory.GetJobsManager(eventStore, @namespace);
         await RefreshConstraints(eventStore, @namespace, eventSequenceId);
-        var result = await StartReindex(eventStore, @namespace, eventSequenceId, changes, jobsManager);
-        return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}."));
+        var result = await StartReindex(eventStore, @namespace, eventSequenceId, changes);
+        return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}"));
     }
 
     async Task RebuildStaleIndexes(
@@ -82,30 +81,47 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
             }
 
             var eventSequences = await grainFactory.GetEventSequences(eventStore, @namespace).GetEventSequences();
-            var jobsManager = grainFactory.GetJobsManager(eventStore, @namespace);
             foreach (var eventSequenceId in eventSequences)
             {
-                var changes = ConstraintDefinitionComparison.GetReindexChanges(previous, current, eventSequenceId);
-                if (changes.Count == 0)
-                {
-                    continue;
-                }
-
-                // A successful refresh drains earlier appends; later appends maintain the new index themselves.
-                // Only a tail read after that barrier can prove there is no history to rebuild.
-                var refreshed = await RefreshConstraints(eventStore, @namespace, eventSequenceId);
-                if (refreshed && !await HasEvents(eventStore, @namespace, eventSequenceId))
-                {
-                    logger.SkippingReindexForEmptySequence(eventStore, @namespace, eventSequenceId);
-                    continue;
-                }
-
-                await StartReindex(eventStore, @namespace, eventSequenceId, changes, jobsManager);
+                await RebuildStaleIndexes(eventStore, @namespace, eventSequenceId, previous, current);
             }
         }
         catch (Exception ex)
         {
             logger.FailedRebuildingStaleIndexes(eventStore, @namespace, ex);
+        }
+    }
+
+    async Task RebuildStaleIndexes(
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        IReadOnlyCollection<IConstraintDefinition> previous,
+        IReadOnlyCollection<IConstraintDefinition> current)
+    {
+        // A rebuild is only asked for once, so a failure for one event sequence must not keep the others from being rebuilt.
+        try
+        {
+            var changes = ConstraintDefinitionComparison.GetReindexChanges(previous, current, eventSequenceId);
+            if (changes.Count == 0)
+            {
+                return;
+            }
+
+            // A successful refresh drains earlier appends; later appends maintain the new index themselves.
+            // Only a tail read after that barrier can prove there is no history to rebuild.
+            var refreshed = await RefreshConstraints(eventStore, @namespace, eventSequenceId);
+            if (refreshed && !await HasEvents(eventStore, @namespace, eventSequenceId))
+            {
+                logger.SkippingReindexForEmptySequence(eventStore, @namespace, eventSequenceId);
+                return;
+            }
+
+            await StartReindex(eventStore, @namespace, eventSequenceId, changes);
+        }
+        catch (Exception ex)
+        {
+            logger.FailedRebuildingStaleIndexesForEventSequence(eventStore, @namespace, eventSequenceId, ex);
         }
     }
 
@@ -123,12 +139,13 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
         }
     }
 
-    async Task<Result<JobId, string>> StartReindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes, IJobsManager jobsManager)
+    async Task<Result<JobId, string>> StartReindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes)
     {
         logger.StartingReindex(eventStore, @namespace, eventSequenceId);
 
         // Two reindexes of one constraint must not run at once: the first to finish reopens appends while the second is still rebuilding.
-        var result = await jobsManager.StartReindexUnlessCovered(new(eventSequenceId, changes));
+        // IConstraintReindexAdmission serializes every producer to guarantee that.
+        var result = await grainFactory.StartReindexUnlessCovered(eventStore, @namespace, new(eventSequenceId, changes));
         if (result.TryGetError(out var error))
         {
             logger.FailedStartingReindex(eventStore, @namespace, eventSequenceId, error);

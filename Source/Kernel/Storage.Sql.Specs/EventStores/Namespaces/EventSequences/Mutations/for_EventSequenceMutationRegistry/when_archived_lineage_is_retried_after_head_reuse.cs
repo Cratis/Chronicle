@@ -55,7 +55,7 @@ public class when_archived_lineage_is_retried_after_head_reuse : ArchivedLineage
                 break;
         }
 
-        return new(options.AddConceptAsSupport().Options);
+        return new(options.AddConceptAsSupport().IgnoringManyServiceProviders().Options);
     }
 
     static void ApplyMigration(NamespaceDbContext context, MigrationBuilder builder)

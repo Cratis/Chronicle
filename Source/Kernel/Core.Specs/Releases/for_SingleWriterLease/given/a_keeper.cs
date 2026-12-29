@@ -16,6 +16,7 @@ public class a_keeper : Specification
     protected ManualTimeProvider Time;
     protected SingleWriterLeaseKeeper Keeper;
     protected ILifecycleObserver Observer;
+    protected ILifecycleObserver BecomeActiveObserver;
     protected ISiloLifecycle Lifecycle;
     protected IHostApplicationLifetime Lifetime;
     protected ISingleWriterLeaseFailFast FailFast;
@@ -53,7 +54,16 @@ public class a_keeper : Specification
         Lifecycle = Substitute.For<ISiloLifecycle>();
         Lifecycle.Subscribe(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<ILifecycleObserver>()).Returns(call =>
         {
-            Observer = call.ArgAt<ILifecycleObserver>(2);
+            var observer = call.ArgAt<ILifecycleObserver>(2);
+            if (call.ArgAt<int>(1) == ServiceLifecycleStage.BecomeActive)
+            {
+                BecomeActiveObserver = observer;
+            }
+            else
+            {
+                Observer = observer;
+            }
+
             return Substitute.For<IDisposable>();
         });
         Keeper.Participate(Lifecycle);

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
+using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
@@ -62,7 +63,7 @@ public static class ProjectionEventContextExtensions
     {
         return Observable.Create<ProjectionEventContext>(observer =>
             observable.Subscribe(
-                _ =>
+                ProjectionDispatch.Guard(_ =>
                 {
                     var changeset = _.Changeset.Join(onModelProperty, _.JoinKey ?? _.Key.Value, _.Key.ArrayIndexers);
                     if (hasKeyedFrom)
@@ -74,7 +75,7 @@ public static class ProjectionEventContextExtensions
                     }
 
                     observer.OnNext(_ with { Changeset = changeset });
-                },
+                }),
                 observer.OnError,
                 observer.OnCompleted));
     }
@@ -119,7 +120,7 @@ public static class ProjectionEventContextExtensions
         // continuation tries to schedule itself back onto the blocked scheduler.
         return Observable.Create<ProjectionEventContext>(observer =>
             observable.Subscribe(
-                context =>
+                ProjectionDispatch.Guard(context =>
                 {
                     var onValue = onModelProperty.GetValue(context.Changeset.CurrentState, context.Key.ArrayIndexers);
                     if (onValue is null) return;
@@ -152,9 +153,9 @@ public static class ProjectionEventContextExtensions
                         error =>
                         {
                             logger.ResolveJoinFailed(error);
-                            observer.OnError(error);
+                            ExceptionDispatchInfo.Throw(error);
                         });
-                },
+                }),
                 observer.OnError,
                 observer.OnCompleted));
     }
@@ -182,13 +183,13 @@ public static class ProjectionEventContextExtensions
         IDisposable subscription;
         if (childrenProperty.IsRoot)
         {
-            subscription = observable.Subscribe(context =>
-                context.Changeset.SetProperties(propertyMappers, context.Key.ArrayIndexers));
+            subscription = observable.Subscribe(ProjectionDispatch.Guard(context =>
+                context.Changeset.SetProperties(propertyMappers, context.Key.ArrayIndexers)));
         }
         else
         {
-            subscription = observable.Subscribe(context =>
-                ProjectToChild(context, childrenProperty, identifiedByProperty, propertyMappers, childInitialState, ordering));
+            subscription = observable.Subscribe(ProjectionDispatch.Guard(context =>
+                ProjectToChild(context, childrenProperty, identifiedByProperty, propertyMappers, childInitialState, ordering)));
         }
 
         subscriptions?.Add(subscription);
@@ -209,7 +210,7 @@ public static class ProjectionEventContextExtensions
         ValueProvider<AppendedEvent> valueProvider,
         ChildrenOrdering? ordering = null)
     {
-        return observable.Do(_ =>
+        return observable.Do(ProjectionDispatch.Guard(_ =>
         {
             var value = valueProvider(_.Event);
             if (!value.GetType().IsAPrimitiveType())
@@ -218,7 +219,7 @@ public static class ProjectionEventContextExtensions
             }
 
             _.Changeset.AddChild(childrenProperty, value, ordering);
-        });
+        }));
     }
 
     /// <summary>
@@ -227,7 +228,7 @@ public static class ProjectionEventContextExtensions
     /// <param name="observable"><see cref="IObservable{T}"/> to work with.</param>
     /// <returns>The observable for continuation.</returns>
     public static IObservable<ProjectionEventContext> Remove(this IObservable<ProjectionEventContext> observable) =>
-        observable.Do(_ => _.Changeset.Remove());
+        observable.Do(ProjectionDispatch.Guard(_ => _.Changeset.Remove()));
 
     /// <summary>
     /// Remove child based on event.
@@ -241,7 +242,7 @@ public static class ProjectionEventContextExtensions
         PropertyPath childrenProperty,
         PropertyPath identifiedByProperty)
     {
-        return observable.Do(_ =>
+        return observable.Do(ProjectionDispatch.Guard(_ =>
         {
             var resolvedChildrenProperty = ResolvedCollectionPath.ForChild(childrenProperty, _.Key.ArrayIndexers);
             var items = _.Changeset.InitialState.EnsureCollection<object>(resolvedChildrenProperty, _.Key.ArrayIndexers);
@@ -255,7 +256,7 @@ public static class ProjectionEventContextExtensions
                     childrenPropertyIndexer.Identifier,
                     _.Key.ArrayIndexers);
             }
-        });
+        }));
     }
 
     /// <summary>
@@ -269,7 +270,7 @@ public static class ProjectionEventContextExtensions
         this IObservable<ProjectionEventContext> observable,
         PropertyPath childrenProperty,
         PropertyPath identifiedByProperty) =>
-        observable.Do(_ => _.Changeset.RemoveChildFromAll(childrenProperty, identifiedByProperty, _.Key.Value, _.Key.ArrayIndexers));
+        observable.Do(ProjectionDispatch.Guard(_ => _.Changeset.RemoveChildFromAll(childrenProperty, identifiedByProperty, _.Key.Value, _.Key.ArrayIndexers)));
 
     /// <summary>
     /// Project properties from event onto a nested single-object model.
@@ -281,7 +282,7 @@ public static class ProjectionEventContextExtensions
     public static IObservable<ProjectionEventContext> ProjectNested(
         this IObservable<ProjectionEventContext> observable,
         IEnumerable<PropertyMapper<AppendedEvent, ExpandoObject>> propertyMappers) =>
-        observable.Do(context => context.Changeset.SetProperties(propertyMappers, context.Key.ArrayIndexers));
+        observable.Do(ProjectionDispatch.Guard(context => context.Changeset.SetProperties(propertyMappers, context.Key.ArrayIndexers)));
 
     /// <summary>
     /// Clear (set to null) a nested single-object property based on event.
@@ -292,7 +293,7 @@ public static class ProjectionEventContextExtensions
     public static IObservable<ProjectionEventContext> ClearNested(
         this IObservable<ProjectionEventContext> observable,
         PropertyPath nestedProperty) =>
-        observable.Do(_ => _.Changeset.ClearNested(nestedProperty, _.Key.ArrayIndexers));
+        observable.Do(ProjectionDispatch.Guard(_ => _.Changeset.ClearNested(nestedProperty, _.Key.ArrayIndexers)));
 
     /// <summary>
     /// Releases a stored join's current content and history using the schemas of the stored generations.
@@ -309,9 +310,14 @@ public static class ProjectionEventContextExtensions
         bool fillRecordedDefaults = true)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
-        var released = storedSchemas.TryGetValue(@event.Context.EventType, out var schema)
-            ? await eventCompliance.Release(@event, schema.Schema)
-            : @event;
+        var released = @event;
+        if (storedSchemas.TryGetValue(@event.Context.EventType, out var schema))
+        {
+            released = StoredFutureReleaseScope.IsActive
+                ? await eventCompliance.ReleaseReportingErasure(@event, schema.Schema)
+                : await eventCompliance.Release(@event, schema.Schema);
+        }
+
         if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
         {
             return released;

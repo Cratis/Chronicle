@@ -21,6 +21,7 @@ import os
 from statistics import median
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPT_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
@@ -122,6 +123,41 @@ class for_inherited_storage_specs(unittest.TestCase):
         self.assertEqual({"mssql"}, _databases_of(parity))
         self.assertEqual(1, len(parity))
         self.assertTrue(all("and_competing_inserts_arrive" in entry["filter"] for entry in parity))
+
+
+class for_classes_no_job_would_run(unittest.TestCase):
+    """A class that matches no filter never runs, and a green run does not show it."""
+
+    @staticmethod
+    def _write_classes(root, namespace, attribute):
+        os.makedirs(os.path.join(root, namespace))
+        for name, test in (("counted", "[Fact]"), ("other", attribute)):
+            with open(os.path.join(root, namespace, f"{name}.cs"), "w", encoding="utf-8") as file:
+                file.write(f"namespace Specs.{namespace};\n\npublic class {name}\n{{\n    {test}\n    public void should_run() {{ }}\n}}\n")
+
+    def _check(self, attribute):
+        with tempfile.TemporaryDirectory() as root:
+            self._write_classes(root, "for_Things", attribute)
+            # What a sharded namespace gets: only the class with a counted fact.
+            return matrix.check_nothing_is_left_out({"for_Things": [("1of1", "FullyQualifiedName~Specs.for_Things.counted.")]}, root)
+
+    def test_a_class_that_is_not_counted_fails_the_run_by_name(self):
+        for attribute in ("[Theory]", "[OldKernelFact]", '[Fact(DisplayName = "Named")]',
+                          '[Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB.")]',
+                          '[Fact(Skip = "Requires [MongoDB].",\n        SkipUnless = nameof(UsesMongoDB))]'):
+            with self.subTest(attribute=attribute), self.assertRaisesRegex(ValueError, r"Specs\.for_Things\.other"):
+                self._check(attribute)
+
+    def test_an_always_skipped_class_is_listed(self):
+        self.assertEqual(["Specs.for_Things.other: every test is always skipped"], self._check('[Fact(Skip = "Does not work")]'))
+
+    def test_the_run_lists_the_always_skipped_client_specs(self):
+        with tempfile.TemporaryDirectory() as root:
+            # A sharded namespace, since a plain namespace filter also selects its skipped classes.
+            self._write_classes(os.path.join(root, matrix.CLIENT_ROOT), "for_Reactors", '[Fact(Skip = "Does not work")]')
+            completed = subprocess.run(
+                [sys.executable, SCRIPT, "--namespaces", "for_Reactors"], cwd=root, capture_output=True, text=True, check=True)
+        self.assertIn("Not in the matrix: Specs.for_Reactors.other: every test is always skipped", completed.stderr)
 
 
 class for_generating_the_matrix(unittest.TestCase):
@@ -252,10 +288,11 @@ class for_batched_namespaces(unittest.TestCase):
         # timings justify a batch (a new namespace never joins a batch silently). NamespaceFencing is new as well and
         # runs alone for the same reason, and so does Branches (rehearsals and branches).
         self.assertEqual(12, len(_run("--suite", "kernel")))
-        # The shared batch, for_Occurrences and seven namespaces added with the all-in-on-Orleans program
-        # (client observer serving, client registration, event type registry, many client observers,
-        # multiplexed observation, observer definition registry, silo supervisor), each alone until timed.
-        self.assertEqual(9, len(_run("--suite", "clustering")))
+        # The shared batch, for_Occurrences and eight namespaces, each alone until timed. Seven were added
+        # with the all-in-on-Orleans program (client observer serving, client registration, event type registry,
+        # many client observers, multiplexed observation, observer definition registry, silo supervisor);
+        # the eighth is for_OwnerlessPartitionReplay.
+        self.assertEqual(10, len(_run("--suite", "clustering")))
 
     def test_kernel_and_clustering_filters_end_with_a_dot_so_a_namespace_is_not_a_prefix(self):
         for suite in ("kernel", "clustering"):

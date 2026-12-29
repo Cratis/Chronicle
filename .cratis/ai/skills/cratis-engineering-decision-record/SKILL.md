@@ -71,7 +71,7 @@ Do not write a record for:
   API contracts, or gates.
 - **Status is not implementation progress.** In Markdown, a revised `returned`
   record goes back to `proposed`; `stage` separately tracks evidence that an
-  accepted choice was implemented and verified. Direct has no `stage`.
+  accepted choice was implemented and verified.
 - **Acceptance is a human verdict.** Draft a proposal, never grant acceptance.
   A successor binds only after acceptance; until then the predecessor stands.
 - **Preserve what people relied on.** Freeze accepted text and preserve historical
@@ -231,15 +231,15 @@ follow, but none of these is dropped.
 Use the Direct MCP server for an interactive session (connect via
 `cratis-platform-build-application`). Scope narrows applicability, not access.
 
-- **`direct_decisions_in_force` (`direct:read`)** — consult visible accepted records, in full. Omitted filters include records that might apply.
+- **`direct_decisions_in_force` (`decisions:read`)** — consult visible accepted records, in full. Omitted filters include records that might apply.
   - `product` — optional visible product name or id (up to 100 characters); omit when unknown or spanning products.
   - `repository` — optional `owner/name` (up to 200 characters); omit when unknown or spanning repositories.
   - `path` — optional repository-relative changed path (up to 500 characters); ignored without `repository`. For multiple paths, query each and deduplicate, or omit `path` and check the returned scope.
   - `cursor` — omit on the first page; send `nextCursor` from the previous page with the same filters until `complete` is true and `nextCursor` is empty.
   - `limit` — page size from 1 to 50; omit unless a different page size is needed.
-- **`direct_decision_get` (`direct:read`)** — read one visible record in any status, including complete text, return reason, replacement links and revision.
+- **`direct_decision_get` (`decisions:read`)** — read one visible record in any status, including complete text, return reason, replacement links and revision.
   - `record` — required decision number (such as `DR-012`) or identity, up to 100 characters.
-- **`direct_decision_propose` (`direct:write`)** — submit a nonbinding proposal when Direct owns the choice and the write is authorized. Each Markdown text section can be up to 8,000 characters.
+- **`direct_decision_propose` (`decisions:propose`)** — submit a nonbinding proposal when Direct owns the choice and the write is authorized. Each Markdown text section can be up to 8,000 characters.
   - `title` — required headline, up to 200 characters.
   - `kind` — required class: `strategy`, `contract`, `product` or `working`.
   - `reversibility` — required cost of undoing it: `reversible`, `costly` or `irreversible`.
@@ -254,15 +254,16 @@ Use the Direct MCP server for an interactive session (connect via
   - `verification` — optional to the API; supply `Done when` and `Verify by` so implementation can be checked.
   - `consequences` — optional to the API; record tradeoffs for later readers.
   - `product` — optional visible product name or id; omitting removes the product restriction.
-  - `repositories` — optional array of strings: `owner/name` for an entire repository or `owner/name:path-glob,another-glob` for specific paths; at most 50 repositories and 50 globs per repository. Omitting removes the repository restriction. Omitting both scope fields makes the proposal organization-wide.
+  - `repositories` — required array of strings, home repository first: `owner/name` for an entire repository or `owner/name:path-glob,another-glob` for specific paths; at most 50 repositories and 50 globs per repository. A proposal that names no repository is refused.
   - `replaces` — optional number or identity of an accepted predecessor; acceptance replaces the whole record, not just the changed text.
 - **`direct://knowledge/decisions`** — read-only index of visible records in all statuses; use to discover records, not as a substitute for reading them.
 - **Single-record resource** — append `/{record}` to the index URI to read the full record by number or identity instead of calling the tool.
 - **Direct REST** — on `/v1/decisions`, use GET for in-force records or POST to propose; append `/{record}` for a single-record GET.
-- **Direct worker callback** — use the assigned work's authenticated decision URL for the same three operations when running as a Direct worker, not as a signed-in member.
+- **`direct_decision_revise` and `direct_decision_withdraw` (`decisions:propose`)** — the proposer revises or takes back their own open proposal, passing the `revision` from `direct_decision_get`.
+- **Direct worker** — reads the records in force from its prompt and cannot propose; it writes any proposal in its final summary for a person to record.
 - **Direct Inbox** — an active signed-in member other than the proposer accepts the persisted proposal or sends it back with a reason. Either verdict on a `strategy` or `irreversible` proposal requires a maintainer; there is no machine verdict.
 
-Direct has `proposed`, `returned`, `accepted` and `superseded`, not Markdown stages.
+Direct also has `outpaced`, `rejected`, `deferred`, `withdrawn` and `deprecated`, and the same `stage` values.
 A submission result of `returned` without a record id is not a verdict on a
 persisted proposal.
 

@@ -1,13 +1,17 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_waking_from_dormancy.given;
 
@@ -20,10 +24,31 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
     protected List<(Key Partition, AppendedEvent[] Events)> _delivered = [];
     protected EventSequenceNumber _tail = EventSequenceNumber.Unavailable;
     protected ObserverState _stored;
+    protected readonly IObserverStreams _observerStreams = Substitute.For<IObserverStreams>();
 
     protected virtual bool FloorIsReachedWhenWaking => true;
 
     protected virtual int ResumeMaxEvents => 1000;
+
+    protected virtual int LiveDeliveryBudget => 100;
+
+    /// <summary>
+    /// Gets the release every silo runs when the observer wakes.
+    /// </summary>
+    protected virtual Concepts.System.SemanticVersion ReleaseWhenWaking => new(19, 178, 0);
+
+    protected override void ConfigureProbes(TestKitSilo silo)
+    {
+        base.ConfigureProbes(silo);
+        silo.AddProbe<IObserverStreams>(identity => ObserverStreamsOf(identity.ToString()));
+    }
+
+    /// <summary>
+    /// Gets what answers for the streams of a silo. By default one substitute answers for every silo.
+    /// </summary>
+    /// <param name="silo">The silo address the grain is keyed by.</param>
+    /// <returns>The substitute.</returns>
+    protected virtual IObserverStreams ObserverStreamsOf(string silo) => _observerStreams;
 
     protected override Observers CreateObserversConfig() => new()
     {
@@ -31,6 +56,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
         IdleDeactivationAfter = 0,
         DormantAfter = DormantAfter,
         DormantResumeMaxEvents = ResumeMaxEvents,
+        LiveDeliveryBudget = LiveDeliveryBudget,
         DurableSubscriptions = Mode
     };
 
@@ -70,6 +96,25 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
     }
 
     /// <summary>
+    /// Gets what the client answers to the events delivered to it after the observer woke.
+    /// </summary>
+    /// <param name="events">The delivered events.</param>
+    /// <returns>The result of the client.</returns>
+    protected virtual ObserverSubscriberResult ResultOf(AppendedEvent[] events) => ObserverSubscriberResult.Ok(events[^1].Context.SequenceNumber);
+
+    /// <summary>
+    /// Runs the turn the woken observer scheduled for what it could not do while it was activating.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected Task FinishWake() => _silo.TimerRegistry.FireAllAsync();
+
+    /// <summary>
+    /// Gets how many observer-wide catch-ups were asked for since the observer woke.
+    /// </summary>
+    protected int CatchUpsStarted => _jobsManager.ReceivedCalls().Count(call =>
+        call.GetMethodInfo().Name == nameof(IJobsManager.Start) && call.GetArguments()[0] is CatchUpObserverRequest);
+
+    /// <summary>
     /// Activates a new observer from what the dormant one left in storage, the way an event or the safety net does.
     /// </summary>
     /// <returns>Awaitable task.</returns>
@@ -80,7 +125,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
         {
             var events = callInfo.Arg<IEnumerable<AppendedEvent>>().ToArray();
             _delivered.Add((callInfo.Arg<Key>(), events));
-            return ObserverSubscriberResult.Ok(events[^1].Context.SequenceNumber);
+            return ResultOf(events);
         });
 
         _eventSequence.GetTailSequenceNumber().Returns(_ => _tail);
@@ -100,7 +145,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
             });
 
         _clusterReleases.Summarize().Returns(FloorIsReachedWhenWaking
-            ? new Releases.ClusterReleaseSummary([(new Concepts.System.SemanticVersion(19, 173, 0), 1)], 0, 0)
+            ? new Releases.ClusterReleaseSummary([(ReleaseWhenWaking, 1)], 0, 0)
             : new Releases.ClusterReleaseSummary([(new Concepts.System.SemanticVersion(19, 172, 0), 1), (new Concepts.System.SemanticVersion(19, 173, 0), 1)], 0, 0));
         _appendedEventsQueues.ClearReceivedCalls();
         _appendedEventsQueues

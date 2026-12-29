@@ -52,6 +52,17 @@ message EventType {
    uint32 Generation = 2;
    bool Tombstone = 3;
 }
+enum ExternalServiceReplay {
+   Allowed = 0;
+   Disallowed = 1;
+}
+message ExternalServiceSinkConfiguration {
+   string Service = 1;
+   string Upsert = 2;
+   string Remove = 3;
+   string Read = 4;
+   ExternalServiceReplay Replay = 5;
+}
 message FromDefinition {
    map<string,string> Properties = 1;
    string Key = 2;
@@ -293,6 +304,7 @@ message SinkDefinition {
    string TypeId = 2;
    EventSequenceSinkConfiguration EventSequence = 3;
    string Name = 4;
+   ExternalServiceSinkConfiguration ExternalService = 5;
 }
 enum SortDirection {
    Ascending = 0;

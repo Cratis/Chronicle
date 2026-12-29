@@ -11,6 +11,9 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
 using Microsoft.Extensions.Logging;
@@ -33,6 +36,8 @@ public class a_performing_job_step : Specification
     protected IEventTypesStorage _eventTypesStorage;
     protected IEventCompliance _eventCompliance;
     protected IEventGenerationRelease _eventGenerationRelease;
+    protected IClusterReleases _clusterReleases;
+    protected IProjectionFactory _projectionFactory;
     protected HandleEventsForPartitionState _performState;
     protected static readonly EventSequenceNumber first_event_sequence_number = 42ul;
 
@@ -104,6 +109,11 @@ public class a_performing_job_step : Specification
         _silo.AddService(_eventCompliance);
         _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
         _silo.AddService(_eventGenerationRelease);
+        _clusterReleases = Substitute.For<IClusterReleases>();
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([], 0, 0));
+        _silo.AddService(_clusterReleases);
+        _silo.AddService(Substitute.For<IReadModelSinkProvenance>());
+        _projectionFactory = _silo.AddService(Substitute.For<IProjectionFactory>());
 
         _silo.AddService<ILogger<HandleEventsForPartition>>(WarningCapture);
         var loggerFactory = Substitute.For<ILoggerFactory>();

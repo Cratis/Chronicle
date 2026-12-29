@@ -77,13 +77,14 @@ internal sealed class ReducerDispatcher(
                 StateCache.Forget(stream, handler.Id, operation.Partition);
             }
 
-            await HandleReplayNotification(handler, @namespace, operation.ReplayState, operation.Partition);
+            await HandleReplayNotification(handler, @namespace, operation.ReplayState, operation.Partition ?? string.Empty);
             return;
         }
 
         using var span = activitySource.Handle(
             new(eventStore.Name, @namespace, handler.EventSequenceId, handler.Id),
-            SpanNames);
+            SpanNames,
+            ClientSpanCompatibility.ParseDeliveryParent(operation.TraceParent));
 
         var partitions = operation.PartitionsOf();
         var batchContext = CreateBatchContext();
@@ -110,7 +111,7 @@ internal sealed class ReducerDispatcher(
             }
             : new ReducerResult
             {
-                Partition = operation.Partition,
+                Partition = operation.Partition!, // Echo the legacy partition unchanged, including omission.
                 DeliveryId = operation.DeliveryId,
                 ReadModelState = outcomes[0].ReadModelState,
                 State = outcomes[0].State == ObservationState.Deferred ? ObservationState.Failed : outcomes[0].State,
@@ -326,7 +327,7 @@ internal sealed class ReducerDispatcher(
             }
             : new ReducerResult
             {
-                Partition = operation.Partition,
+                Partition = operation.Partition!, // Echo the legacy partition unchanged, including omission.
                 DeliveryId = operation.DeliveryId,
                 State = ObservationState.Failed,
                 LastSuccessfulObservation = EventSequenceNumber.Unavailable,

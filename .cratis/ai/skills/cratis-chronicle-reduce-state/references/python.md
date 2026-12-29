@@ -25,7 +25,7 @@ class BookLoansReducer:
 
 - Methods may be `async`. Keep them pure: no I/O, clock or randomness, because the kernel replays them; read time from `context`.
 - Never mutate `current` in place; return a new instance (`dataclasses.replace`).
-- Only active reducers exist; a passive reducer is not supported.
+- `active=False` only stops maintenance; passive (on-demand) reducers are not supported.
 - Pinned generation delivery: `@reducer(BookLoans, generation_delivery=EventGenerationDelivery.PINNED)` (`cratis-chronicle-evolve-event`).
 - Read the result with `await store.read_models.get_instance_by_key(BookLoans, str(book_id))`; it is eventually consistent with the log.
 - Done when appending the events changes the instance for that key and a method that raises leaves other event sources flowing.

@@ -2,10 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Server.given;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,10 +28,10 @@ public class two_silos : Specification
     protected void Establish()
     {
         _firstCertificate = SelfSigned("CN=chronicle");
-        _primaryPort = FreePort();
-        _secondPort = FreePort();
-        _secondGatewayPort = FreePort();
-        _first = CreateSilo(_primaryPort, FreePort(), _firstCertificate);
+        _primaryPort = LoopbackPorts.Take();
+        _secondPort = LoopbackPorts.Take();
+        _secondGatewayPort = LoopbackPorts.Take();
+        _first = CreateSilo(_primaryPort, LoopbackPorts.Take(), _firstCertificate);
     }
 
     protected async Task Destroy()
@@ -92,13 +92,6 @@ public class two_silos : Specification
     }
 
     static int CountActive(ClusterMembershipSnapshot snapshot) => snapshot.Members.Values.Count(member => member.Status == SiloStatus.Active);
-
-    static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     static async Task StopQuietly(IHost? host)
     {

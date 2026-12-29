@@ -18,6 +18,7 @@ using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -42,6 +43,16 @@ public class EventStoreSubscriptionObserverSubscriber(
     INamespaceCasing namespaceCasing) : Grain, IEventStoreSubscriptionObserverSubscriber
 {
     const string ForwardKeyPrefix = "event-store-subscription:";
+
+    /// <summary>
+    /// The tail through which the history held no live registration of a subscription for the source of this observer. Only a new
+    /// lifecycle event changes that, and it moves the tail, so an unchanged tail makes reading the history again unnecessary.
+    /// Changing an earlier event in place does not, for any history the kernel writes: a redacted registration blocks the
+    /// subscription instead of bringing back an earlier one, and <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions
+    /// of these events. Redaction could only make this source live if a contribution for it followed a live registration for
+    /// another source, which <see cref="EventStoreSubscriptionContributionCompatibility"/> refuses.
+    /// </summary>
+    readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notRegisteredThrough = [];
 
     ObserverKey _key = ObserverKey.NotSet;
 
@@ -71,10 +82,19 @@ public class EventStoreSubscriptionObserverSubscriber(
         var inboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
 
         var generation = new EventStoreSubscriptionTargetGeneration(storage.GetEventStore(_key.EventStore).EventTypes, storage.GetEventStore(targetEventStore).EventTypes, generationRelease, _key.EventStore, targetEventStore, storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).GetEventSequence(_key.EventSequenceId));
-        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
+        var state = new ForwardingState(_key, inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
         try
         {
             var definition = await ResolveDefinition(targetEventStore);
+            if (definition is not null && definition.SourceEventStore != _key.EventStore)
+            {
+                // The subscription writes the source in another casing. Its inbox and keys follow the written name, as they do for an
+                // observer subscribed under it, so an event delivered by both is still one event in the inbox.
+                state.DeliveryKey = _key with { EventStore = definition.SourceEventStore };
+                inboxSequenceId = new EventSequenceId($"{EventSequenceId.InboxPrefix}{definition.SourceEventStore}");
+                state.InboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
+            }
+
             (var subscribedTypes, state.Pins) = BuildDeliveryPolicy(definition);
             var group = new ForwardGroup();
             foreach (var incoming in events)
@@ -235,7 +255,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         {
             var result = await state.InboxSequence.AppendForwardedBatchFromSubscription(
                 forwarded.Select(entry => ToAppend(entry.Prepared!.Event, entry.Prepared.Content)).ToArray(),
-                forwarded.Select(entry => ForwardKey(_key, entry.Incoming, state.ReplayEpoch)).ToArray(),
+                forwarded.Select(entry => ForwardKey(state.DeliveryKey, entry.Incoming, state.ReplayEpoch)).ToArray(),
                 first.CorrelationId,
                 first.Causation,
                 first.CausedBy);
@@ -259,7 +279,7 @@ public class EventStoreSubscriptionObserverSubscriber(
 
         return await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
-            ForwardKey(_key, incoming, state.ReplayEpoch),
+            ForwardKey(state.DeliveryKey, incoming, state.ReplayEpoch),
             @event.Context.CorrelationId,
             @event.Context.Causation,
             @event.Context.CausedBy,
@@ -270,31 +290,111 @@ public class EventStoreSubscriptionObserverSubscriber(
     {
         // Read committed policy, not the manager grain: replay/reconciliation can await this delivery.
         // Resolve on every batch so an old Compatibility job also observes a deliberate mode update.
-        var definitions = storage.GetEventStore(targetEventStore).EventStoreSubscriptions;
+        var target = storage.GetEventStore(targetEventStore);
         var subscriptionId = EventStoreSubscriptionObserverIds.GetSubscriptionId(_key.ObserverId, targetEventStore);
-        var definition = subscriptionId is null ? null : await GetMatchingDefinition(subscriptionId);
-        definition ??= await GetMatchingDefinition(_key.ObserverId);
+        EventStoreSubscriptionId legacyId = _key.ObserverId;
+        EventStoreSubscriptionId[] ids = subscriptionId is null ? [legacyId] : [subscriptionId, legacyId];
+        EventStoreSubscriptionDefinition? definition = null;
+        EventStoreSubscriptionDefinition? inOtherCasing = null;
+        foreach (var id in ids)
+        {
+            var published = await target.EventStoreSubscriptions.Get(id);
+            if (IsDefinitionOf(published, id))
+            {
+                definition = published;
+                break;
+            }
+
+            if (IsDefinitionInOtherCasing(published, id))
+            {
+                inOtherCasing ??= published;
+            }
+        }
+
+        // The published definition is a copy of the committed registration. It can be missing, or still name an earlier source,
+        // while the registration is live for this one. Skipping would then acknowledge the events without forwarding them, so
+        // the registration decides.
+        if (definition is null)
+        {
+            (definition, var registeredInOtherCasing) = await ResolveRegisteredDefinition(target, targetEventStore, ids);
+            definition ??= await UnlessSourceIsAnotherStore(registeredInOtherCasing ?? inOtherCasing);
+        }
+
         if (definition?.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             EventStoreSubscriptionGenerationValidation.ValidatePins(definition.EventTypes);
         }
 
         return definition;
-
-        async Task<EventStoreSubscriptionDefinition?> GetMatchingDefinition(EventStoreSubscriptionId id)
-        {
-            var candidate = await definitions.Get(id);
-            return candidate is not null && candidate.Identifier.Value == id.Value && candidate.SourceEventStore == _key.EventStore
-                ? candidate
-                : null;
-        }
     }
+
+    async Task<EventStoreSubscriptionDefinition?> UnlessSourceIsAnotherStore(EventStoreSubscriptionDefinition? inOtherCasing)
+    {
+        if (inOtherCasing is null)
+        {
+            return null;
+        }
+
+        // Registered in one casing there is one event store. Registered in more, the events may come from the wrong one,
+        // whichever casing the subscription uses. Asking for the storage of the written name would register it, so only
+        // the registered names are read.
+        var registered = (await storage.GetEventStores())
+            .Where(name => CaseInsensitiveEventStoreNameComparer.Instance.Equals(name, _key.EventStore))
+            .Distinct()
+            .ToArray();
+        if (registered.Length > 1)
+        {
+            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
+        }
+
+        return inOtherCasing;
+    }
+
+    async Task<(EventStoreSubscriptionDefinition? Definition, EventStoreSubscriptionDefinition? InOtherCasing)> ResolveRegisteredDefinition(IEventStoreStorage target, EventStoreName targetEventStore, IEnumerable<EventStoreSubscriptionId> ids)
+    {
+        // The proof only decides who is recorded as the creator, which forwarding does not use.
+        var history = new EventStoreSubscriptionHistory(target, ServiceProvider.GetService<IEventSerializer>(), null);
+        EventStoreSubscriptionDefinition? inOtherCasing = null;
+        foreach (var id in ids)
+        {
+            var key = (targetEventStore, id);
+            if (_notRegisteredThrough.TryGetValue(key, out var tail) && await history.TailOf(id) == tail)
+            {
+                continue;
+            }
+
+            var committed = await history.Read(id);
+            if (IsDefinitionOf(committed.Definition, id))
+            {
+                _notRegisteredThrough.Remove(key);
+                return (committed.Definition, null);
+            }
+
+            if (IsDefinitionInOtherCasing(committed.Definition, id))
+            {
+                // Live, so never remembered as not registered.
+                inOtherCasing ??= committed.Definition;
+                continue;
+            }
+
+            _notRegisteredThrough[key] = committed.Tail;
+        }
+
+        return (null, inOtherCasing);
+    }
+
+    bool IsDefinitionOf(EventStoreSubscriptionDefinition? definition, EventStoreSubscriptionId id) =>
+        definition is not null && definition.Identifier.Value == id.Value && definition.SourceEventStore == _key.EventStore;
+
+    bool IsDefinitionInOtherCasing(EventStoreSubscriptionDefinition? definition, EventStoreSubscriptionId id) =>
+        definition is not null && definition.Identifier.Value == id.Value && definition.SourceEventStore != _key.EventStore
+            && CaseInsensitiveEventStoreNameComparer.Instance.Equals(definition.SourceEventStore, _key.EventStore);
 
     bool IsForSubscription(EventStoreSubscriptionDefinition? definition, HashSet<EventTypeId> subscribedTypes, AppendedEvent incoming)
     {
-        // Not for this subscription: no committed definition (fail closed - a removed subscription whose observer could not
-        // be revoked must not keep forwarding unfiltered), a malformed source namespace (defense in depth behind the
-        // manager revoking the observer), or a type or tag mismatch.
+        // Not for this subscription: neither a matching published definition nor a live registration (fail closed - a removed
+        // subscription whose observer could not be revoked must not keep forwarding unfiltered), a malformed source namespace
+        // (defense in depth behind the manager revoking the observer), or a type or tag mismatch.
         if (definition is null)
         {
             logger.NoDefinitionForObserver(_key);
@@ -429,9 +529,11 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
     }
 
-    sealed class ForwardingState(IEventSequence inboxSequence, EventStoreName targetEventStore, EventStoreNamespaceName targetNamespace, EventStoreSubscriptionTargetGeneration generation)
+    sealed class ForwardingState(ObserverKey deliveryKey, IEventSequence inboxSequence, EventStoreName targetEventStore, EventStoreNamespaceName targetNamespace, EventStoreSubscriptionTargetGeneration generation)
     {
-        public IEventSequence InboxSequence { get; } = inboxSequence;
+        public ObserverKey DeliveryKey { get; set; } = deliveryKey;
+
+        public IEventSequence InboxSequence { get; set; } = inboxSequence;
 
         public EventStoreName TargetEventStore { get; } = targetEventStore;
 

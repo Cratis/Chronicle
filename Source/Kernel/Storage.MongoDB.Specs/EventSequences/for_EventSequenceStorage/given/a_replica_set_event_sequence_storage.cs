@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -31,6 +32,8 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
 
     IMongoClient _client;
     string _databaseName;
+
+    protected virtual Func<long> BatchRetryTimestamp => Stopwatch.GetTimestamp;
 
     void Establish()
     {
@@ -71,7 +74,10 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
             _expandoObjectConverter,
             new JsonSerializerOptions(),
             Substitute.For<ILogger<EventSequenceStorage>>(),
-            _schedules);
+            _schedules)
+        {
+            BatchRetryTimestamp = BatchRetryTimestamp
+        };
     }
 
     async Task Destroy()

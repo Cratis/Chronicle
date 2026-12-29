@@ -65,7 +65,9 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
     {
         logger.RemovingSubscription(eventContext.EventSourceId);
 
-        await ReconcileSubscription(eventContext);
+        var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
+        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
+        await subscriptionsManager.Remove(subscriptionId);
 
         logger.SubscriptionRemoved(eventContext.EventSourceId);
     }
@@ -107,14 +109,14 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
         await Task.WhenAll(tasks);
     }
 
-    Task ReconcileSubscription(EventContext eventContext)
+    Task<bool> ReconcileSubscription(EventContext eventContext)
     {
         var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
         var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
 
-        // Remove triggers reconciliation by id; it does not unconditionally delete the subscription.
-        // The manager applies the latest committed history, not the revision delivered to the reactor.
-        return subscriptionsManager.Remove(subscriptionId);
+        // An unmatched token is a no-op on older silos. Here it triggers reconciliation without deleting a live row
+        // below the release floor, where only a removal event can delete it.
+        return subscriptionsManager.ReleaseReservation(subscriptionId, Guid.Empty);
     }
 
     async Task<EventStoreSubscriptionCreator?> ProvenCreator(EventStoreSubscriptionAdded @event, EventContext eventContext)

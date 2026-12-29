@@ -4,10 +4,13 @@
 using System.Reflection;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Storage;
+using Cratis.Metrics;
 using Cratis.Monads;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,6 +32,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver;
 /// <param name="logger">The logger.</param>
 /// <param name="eventGenerationRelease">The pinned generation release boundary.</param>
 /// <param name="timeProvider">The delivery fence clock.</param>
+/// <param name="observerMeter">The meter the observer metrics are recorded with.</param>
 public class TestableHandleEventsForObserver(
     [PersistentState(nameof(JobStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<HandleEventsForObserverState> state,
@@ -42,8 +46,9 @@ public class TestableHandleEventsForObserver(
     IOptions<ChronicleOptions> options,
     ILogger<HandleEventsForObserver> logger,
     IEventGenerationRelease? eventGenerationRelease = null,
-    TimeProvider? timeProvider = null)
-    : HandleEventsForObserver(GuardedState(state), throttle, storage, eventCompliance, grainFactory, subscriberSelector, configurationProvider, observerServiceClient, options, logger, eventGenerationRelease, timeProvider), IGrainType
+    TimeProvider? timeProvider = null,
+    [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null)
+    : HandleEventsForObserver(GuardedState(state), throttle, storage, eventCompliance, grainFactory, subscriberSelector, configurationProvider, observerServiceClient, options, logger, eventGenerationRelease, timeProvider, observerMeter), IGrainType
 {
     static readonly FieldInfo _observerField = typeof(HandleEventsForObserver).GetField("_observer", BindingFlags.NonPublic | BindingFlags.Instance)!;
     static readonly FieldInfo _subscriptionField = typeof(HandleEventsForObserver).GetField("_subscription", BindingFlags.NonPublic | BindingFlags.Instance)!;

@@ -17,7 +17,7 @@ public class when_an_operator_retry_of_an_exhausted_partition_is_deferred : give
 
     void Establish()
     {
-        _blocker = given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition);
+        _blocker = given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition, recoveryToken: FailedPartition.RetryStart!.Token);
         HasOutstandingJobs(_blocker);
     }
 

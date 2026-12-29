@@ -32,7 +32,11 @@ public class and_a_markerless_long_name_backup_collides_on_postgresql(PostgreSql
         {
             _preservedCount = await StoredCount(_preservedNames[0]);
         }
-        _currentBackupCount = await StoredCount(_newReplay.RevertContainerName.Value);
+        var currentBackup = await context.ReplayPromotions
+            .Where(promotion => promotion.RevertContainerName == _newReplay.RevertContainerName.Value)
+            .Select(promotion => promotion.BackupTableName)
+            .SingleOrDefaultAsync();
+        _currentBackupCount = currentBackup is null ? null : await StoredCount(currentBackup);
     }
 
     [Fact] void should_have_removed_the_old_versions_marker() => _removedMarkers.ShouldEqual(1);

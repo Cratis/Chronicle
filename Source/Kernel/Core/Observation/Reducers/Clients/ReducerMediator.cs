@@ -133,6 +133,10 @@ public class ReducerMediator : IReducerMediator
         NotifyReplayObservers(reducerId, eventStore, @namespace, ReplayState.EndReplayPartition, partition.Value.ToString()!);
 
     /// <inheritdoc/>
+    public bool IsObserving(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        _observers.ContainsKey(new(reducerId, connectionId, eventStore, @namespace));
+
+    /// <inheritdoc/>
     public bool Disconnected(
         ReducerId reducerId,
         ConnectionId connectionId,

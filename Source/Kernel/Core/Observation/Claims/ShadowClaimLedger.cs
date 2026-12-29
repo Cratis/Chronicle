@@ -46,6 +46,28 @@ internal sealed class ShadowClaimLedger
     }
 
     /// <summary>
+    /// Restores the partition claims that can be read of a record that <see cref="Restore"/> could not restore as a whole.
+    /// </summary>
+    /// <param name="claims">The persisted partition claims.</param>
+    /// <param name="wide">The persisted observer-wide claim.</param>
+    /// <param name="revision">The persisted revision.</param>
+    /// <returns>The ledger holding the readable partition claims.</returns>
+    /// <remarks>
+    /// The observer-wide claim is left out even when it can be read. It would present a catch-up hold whose own claim was
+    /// lost as one of its registrations, and such a hold is released. New epochs continue after every epoch the record
+    /// still shows, including those of the claims that are left out, so that an old job never matches a new claim.
+    /// </remarks>
+    internal static ShadowClaimLedger RestoreReadable(IEnumerable<PartitionClaim>? claims, ObserverWideClaim? wide, OwnershipRevision? revision)
+    {
+        var recorded = (claims ?? []).ToArray();
+        var highest = recorded.Select(_ => _?.Epoch?.Value ?? 0UL)
+            .Append(wide?.Epoch?.Value ?? 0UL)
+            .Append(revision?.Value ?? 0UL)
+            .Max();
+        return Restore(recorded.Where(_ => _ is { Partition.Value: not null, Epoch: not null }), null, new(highest), out var _);
+    }
+
+    /// <summary>
     /// Compares claims with authoritative sets without changing the ledger.
     /// </summary>
     /// <param name="replaying">The replaying partitions.</param>
@@ -82,10 +104,16 @@ internal sealed class ShadowClaimLedger
     /// <param name="kind">The work holding the claim.</param>
     /// <param name="job">The job, when known.</param>
     /// <param name="resume">The resume position.</param>
+    /// <param name="pendingWork">Further work recorded with the claim, if any.</param>
     /// <returns>Any exclusion violation, without preventing the grant.</returns>
-    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(Key partition, ClaimHolderKind kind, JobId? job, EventSequenceNumber resume)
+    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(
+        Key partition,
+        ClaimHolderKind kind,
+        JobId? job,
+        EventSequenceNumber resume,
+        IReadOnlyList<PendingPartitionWork>? pendingWork = null)
     {
-        SetClaim(partition, new(partition, kind, job, NextEpoch(), resume, []));
+        SetClaim(partition, new(partition, kind, job, NextEpoch(), resume, pendingWork ?? []));
         return _wide is null ? [] : [(partition, ShadowClaimDivergence.ExclusionViolated)];
     }
 
@@ -221,10 +249,7 @@ internal sealed class ShadowClaimLedger
     internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Reconcile(ISet<Key> replaying, ISet<Key> catchingUp, bool observerReplaying, EventSequenceNumber defaultResume)
     {
         var divergences = ReconcileHeldClaims(replaying, catchingUp, defaultResume);
-        foreach (var partition in replaying.Where(_ => !_claims.ContainsKey(_)))
-        {
-            Grant(partition, ClaimHolderKind.PartitionReplay, null, defaultResume);
-        }
+        ClaimUnclaimedReplays(replaying, defaultResume);
 
         if (_wide?.Holder != ClaimHolderKind.ObserverCatchUp)
         {
@@ -244,6 +269,19 @@ internal sealed class ShadowClaimLedger
         }
 
         return divergences;
+    }
+
+    /// <summary>
+    /// Grants a claim to every replaying partition that has none, and leaves every other claim as it is.
+    /// </summary>
+    /// <param name="replaying">The authoritative replaying partitions.</param>
+    /// <param name="defaultResume">The resume position for the granted claims.</param>
+    internal void ClaimUnclaimedReplays(ISet<Key> replaying, EventSequenceNumber defaultResume)
+    {
+        foreach (var partition in replaying.Where(_ => !_claims.ContainsKey(_)))
+        {
+            Grant(partition, ClaimHolderKind.PartitionReplay, null, defaultResume);
+        }
     }
 
     /// <summary>

@@ -16,4 +16,7 @@ internal static class DormantResumeOutcomes
 
     /// <summary>The record named a client that is gone or the state could not be resumed, so the record was dropped.</summary>
     internal const string Stale = "stale_record";
+
+    /// <summary>The record may describe a subscription that a later one replaced, so it was dropped.</summary>
+    internal const string Outdated = "outdated_record";
 }

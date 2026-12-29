@@ -47,8 +47,11 @@ public class but_not_second_time(context context) : Given<context>(context)
             await EventStore.Jobs.WaitForThereToBeNoJobs(RetryWaits.Timeout);
             await Observers[1].WaitTillHandledEventReaches(1, RetryWaits.Timeout);
 
+            // The handler succeeding is seen by the client before the kernel records the recovery, and the failure is
+            // removed before the kernel stores the next position, so wait for both.
+            await RetryWaits.Until(async () => !(await GetFailedPartitions()).Any());
             FailedPartitionsAfterRetry = await GetFailedPartitions();
-            ReactorState = await reactor.GetState();
+            ReactorState = await ReadinessWait.Until(() => reactor.GetState(), _ => _.NextEventSequenceNumber.Value == 1ul, RetryWaits.Timeout);
         }
     }
 

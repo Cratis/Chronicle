@@ -109,7 +109,7 @@ public record AddItemToOrder(OrderId OrderId, ProductId Product, Quantity Quanti
 | --- | --- |
 | `Apply(event)` | Enrol an event and run its `On` method. |
 | `Failed(message, severity)` | Record a refusal. `Error` (the default) blocks `Commit()`; `Warning` and `Information` are reported without blocking. |
-| `Commit()` | Commit and return `AggregateRootCommitResult`: `IsSuccess`, `Events`, `SequenceNumbers`, `ValidationResults`, `ConstraintViolations`, `ConcurrencyViolations`, `Errors`. Arc turns it into the command result. |
+| `Commit()` | Commit and return `AggregateRootCommitResult`: `IsSuccess`, `Events`, `SequenceNumbers`, `ValidationResults`, `ConstraintViolations`, `ConcurrencyViolations`, `Errors`, and `IsRetryable` with `RetryAfter` when the kernel refused the commit temporarily without writing. Arc turns it into the command result (a temporary refusal alone answers 503). |
 | `IsNew` | True when the aggregate has no history. |
 | `OnActivate()` | Override to run code after the history was replayed. |
 | `void` or `Task` `On…(TEvent)` / `On…(TEvent, EventContext)` | Event handlers. The first parameter's event type selects the method; the name is free. |

@@ -12,7 +12,7 @@ public partial class when_running_the_sqlite_contract
     [Fact]
     public async Task should_leave_real_v1_claims_metadata_and_schema_unchanged()
     {
-        await using var metadata = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().Options);
+        await using var metadata = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().IgnoringManyServiceProviders().Options);
         await metadata.Database.EnsureCreatedAsync();
         metadata.UniqueConstraintEncodingKey.Add(new() { Id = 1, KeyId = new byte[16], Material = Enumerable.Repeat((byte)7, 32).ToArray() });
         await metadata.SaveChangesAsync();
@@ -20,8 +20,8 @@ public partial class when_running_the_sqlite_contract
             new TableMigrator<UniqueConstraintDbContext>(NullLogger<TableMigrator<UniqueConstraintDbContext>>.Instance),
             new TableMigrator<UniqueConstraintValuesDbContext>(NullLogger<TableMigrator<UniqueConstraintValuesDbContext>>.Instance),
             NullLogger<UniqueConstraintMigrator>.Instance);
-        await using var owners = new UniqueConstraintDbContext(new DbContextOptionsBuilder<UniqueConstraintDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().Options, "log_constraint_constraint", migrator);
-        await using var values = new UniqueConstraintValuesDbContext(new DbContextOptionsBuilder<UniqueConstraintValuesDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().Options, "log_constraint_constraint_values", migrator);
+        await using var owners = new UniqueConstraintDbContext(new DbContextOptionsBuilder<UniqueConstraintDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().IgnoringManyServiceProviders().Options, "log_constraint_constraint", migrator);
+        await using var values = new UniqueConstraintValuesDbContext(new DbContextOptionsBuilder<UniqueConstraintValuesDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().IgnoringManyServiceProviders().Options, "log_constraint_constraint_values", migrator);
         await owners.EnsureTableExists();
         await values.EnsureTableExists();
         owners.Entries.Add(new() { EventSourceId = "v1-owner", Value = "plaintext-v1", SequenceNumber = 7, Subject = "v1-subject" });

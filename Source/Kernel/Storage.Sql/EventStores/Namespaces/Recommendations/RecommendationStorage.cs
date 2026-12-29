@@ -55,7 +55,7 @@ public class RecommendationStorage(EventStoreName eventStore, EventStoreNamespac
     }
 
     /// <inheritdoc/>
-    public ISubject<IEnumerable<RecommendationState>> ObserveRecommendations() => LiveQuery.Observe(GetAllInternal, database, "recommendations");
+    public ISubject<IEnumerable<RecommendationState>> ObserveRecommendations() => LiveQuery.Observe(GetAllInternal, database, "recommendations", watch: WatchedTables.Of(() => database.Namespace(eventStore, @namespace), context => context.Recommendations));
 
     async Task<IEnumerable<RecommendationState>> GetAllInternal()
     {

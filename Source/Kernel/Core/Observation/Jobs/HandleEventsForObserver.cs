@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
@@ -79,6 +80,7 @@ public partial class HandleEventsForObserver(
     EventType[] _generationPins = [];
     EventStoreName _generationEventStore = EventStoreName.NotSet;
 
+    int _pageLimit;
     EventSequenceNumber _lastHandled = EventSequenceNumber.Unavailable;
     EventSequenceNumber _lastDurableCheckpoint = EventSequenceNumber.Unavailable;
     JobStepCheckpointDebounce _durableCheckpoints = new(1);
@@ -198,6 +200,7 @@ public partial class HandleEventsForObserver(
         };
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
+        State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;
         State.EventTypes = request.EventTypes.ToArray();
         State.ReaderScope = request.ReaderScope;
         State.StartEventSequenceNumber = request.StartEventSequenceNumber;
@@ -315,6 +318,15 @@ public partial class HandleEventsForObserver(
 
     static HandleEventsForPartitionResult CreateResult(EventSequenceNumber lastSuccessfullyHandled) => new(lastSuccessfullyHandled);
 
+    static ObserverSubscriberResult RequirePageProgress(ObserverSubscriberResult answer, int handled) =>
+        // A successful reply must acknowledge a prefix of this slice, not an earlier or unsent position.
+        answer.State == ObserverSubscriberState.Ok && handled == 0
+            ? ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not acknowledge an event in the page slice")
+            : answer;
+
+    static int AcknowledgedPrefixLength(AppendedEvent[] slice, EventSequenceNumber position) =>
+        position.IsActualValue ? Array.FindIndex(slice, @event => @event.Context.SequenceNumber == position) + 1 : 0;
+
     async Task ResolveSubscriberSubject(ObserverKey key, bool restoreMeasurement = false)
     {
         if (_subscriberSubjectResolved) return;
@@ -415,6 +427,8 @@ public partial class HandleEventsForObserver(
                 : [];
 
             var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
+            var maximumPageSize = _options.Value.ReadModels.MaxBatchSize;
+            _pageLimit = maximumPageSize;
             await DrainAbandonedDeliveriesBeforeHandling(currentState.ObserverKey, cancellationToken);
 
             var lastEventSequenceNumberAttempted = EventSequenceNumber.Unavailable;
@@ -436,14 +450,9 @@ public partial class HandleEventsForObserver(
                     eventsToHandle = eventsToHandle.Where(_ => !failedPartitions.Contains(_.Context.EventSourceId)).ToArray();
                 }
 
-                foreach (var unit in usePages ? eventsToHandle.Chunk(_options.Value.ReadModels.MaxBatchSize) : Enumerable.Repeat(eventsToHandle, 1))
+                foreach (var page in usePages ? eventsToHandle.Chunk(maximumPageSize) : Enumerable.Repeat(eventsToHandle, 1))
                 {
-                    if (usePages && cancellationToken.IsCancellationRequested)
-                    {
-                        if (!await FlushReplayReports()) return ClosedResult();
-                        LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
-                        return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
-                    }
+                    var unit = page;
 
                     if (usePartitionPages)
                     {
@@ -463,31 +472,14 @@ public partial class HandleEventsForObserver(
 
                     if (usePages)
                     {
-                        var dispatched = false;
-                        var pageResult = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, unit, subscriberTimeout, page: true, onPageDispatch: () => dispatched = true);
-                        if (dispatched && pageResult.TryGetException(out var pageException))
-                        {
-                            return await HandlePageDispatchException(unit[0], pageException);
-                        }
+                        var (result, settled, lastSuccessful) = await HandlePage(
+                            currentState, page, lastSuccessfullyHandledEventSequenceNumber, (subscriberTimeout, cancellationToken));
+                        lastSuccessfullyHandledEventSequenceNumber = lastSuccessful;
+                        if (result is not null) return result;
+                        if (settled == page.Length) continue;
 
-                        if (pageResult.TryGetResult(out var pageHandled))
-                        {
-                            var (result, lastSuccessful) = await HandleSubscriberResult(
-                                currentState,
-                                unit[0].Context.EventSourceId,
-                                pageHandled.Result,
-                                pageHandled.HandledEvents,
-                                lastSuccessfullyHandledEventSequenceNumber,
-                                cancellationToken,
-                                delivery: (true, null));
-                            lastSuccessfullyHandledEventSequenceNumber = lastSuccessful;
-                            if (result is not null) return result;
-                            if (!await FlushReplayReports()) return ClosedResult();
-                            continue;
-                        }
-
-                        // Only preparation failures can fall back: a dispatched page may still be applying events,
-                        // so re-sending its runs could apply them twice.
+                        // Only preparation failures can fall back, and only the still unhandled suffix can be sent again.
+                        unit = page[settled..];
                     }
 
                     // Dispatch consecutive same-partition batches sequentially, in global sequence order, and return
@@ -516,8 +508,9 @@ public partial class HandleEventsForObserver(
                         var slices = await SlicesOf(partitionEvents);
                         for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
                         {
-                            // The first slice was checked with the partition above; later ones are checked like later partitions.
-                            if (sliceIndex > 0 && cancellationToken.IsCancellationRequested)
+                            // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                            await FollowCollapsingProjection(cancellationToken);
+                            if (cancellationToken.IsCancellationRequested)
                             {
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
@@ -553,8 +546,10 @@ public partial class HandleEventsForObserver(
                                         string.Empty));
                                 }
 
+                                logger.FailedPerforming(handleEventsException, nameof(HandleEventsForObserver));
                                 if (!await FlushReplayReports()) return ClosedResult();
-                                await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
+                                if (!Advanced(await ConfirmFromWork())) return ClosedResult();
+                                await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
                                 if (!Advanced(await FlushFromWork()))
                                 {
                                     return ClosedResult();
@@ -599,6 +594,8 @@ public partial class HandleEventsForObserver(
                     lastScannedEventSequenceNumber = eventsRead[^1].Context.SequenceNumber;
                 }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (lastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable)
             {
@@ -675,7 +672,13 @@ public partial class HandleEventsForObserver(
     /// <exception cref="ObserverFlushFailed">A previous flush failed and the failure is still retained.</exception>
     bool RecordHandled(EventSequenceNumber lastHandled)
     {
-        _lastHandled = lastHandled;
+        // The partitions of a page settle one after the other, and one that settles later can have handled less. Everything
+        // up to the highest position is already handled or recorded as failed, so progress never moves back.
+        if (!_subscription.DeliversPartitionPages || !_lastHandled.IsActualValue || lastHandled > _lastHandled)
+        {
+            _lastHandled = lastHandled;
+        }
+
         if (_durableCheckpoints.Report(CheckpointAfterEveryBatch))
         {
             return true;
@@ -765,9 +768,9 @@ public partial class HandleEventsForObserver(
                 _bulkWindowPin = windows.ToDictionary(_ => _.Key, _ => _.Value.ToArray());
                 _bulkWindowPinnedAt = _clock.GetUtcNow();
             }
-            else if (!MatchesBulkWindowPin(windows))
+            else
             {
-                throw LostWindow(capture, windows);
+                EnsurePinnedWindows(capture, windows);
             }
             var handled = capture.Handled;
             var previousCheckpoint = State.LastSuccessfullyHandledEventSequenceNumber;
@@ -797,6 +800,16 @@ public partial class HandleEventsForObserver(
         {
             _checkpointFailure = error;
             throw;
+        }
+    }
+
+    void EnsurePinnedWindows(FlushCapture capture, IReadOnlyDictionary<SiloAddress, Guid[]> windows)
+    {
+        if (!MatchesBulkWindowPin(windows))
+        {
+            var error = LostWindow(capture, windows);
+            _checkpointFailure = error;
+            throw error;
         }
     }
 
@@ -832,8 +845,9 @@ public partial class HandleEventsForObserver(
     /// is refused, and so records nothing, when the run was stopped in between.
     /// </summary>
     /// <param name="start">Whether to establish the window baseline before handling a new range.</param>
-    /// <returns>The last confirmed durable event sequence number, or why the step refused a callback.</returns>
-    async Task<Result<EventSequenceNumber, ActivationCallbackRejected>> FlushFromWork(bool start = false)
+    /// <param name="commit">Whether to save the confirmed checkpoint, rather than only check the windows.</param>
+    /// <returns>The durable event sequence number, or why the step refused a callback.</returns>
+    async Task<Result<EventSequenceNumber, ActivationCallbackRejected>> FlushFromWork(bool start = false, bool commit = true)
     {
         await _flushGate.WaitAsync();
         try
@@ -860,7 +874,10 @@ public partial class HandleEventsForObserver(
             return await TryInvokeOnActivation(async () =>
             {
                 using var scope = logger.BeginJobStepScope(State);
-                return await CommitFlush(capture, windows);
+                if (commit) return await CommitFlush(capture, windows);
+
+                EnsurePinnedWindows(capture, windows);
+                return State.LastSuccessfullyHandledEventSequenceNumber;
             });
         }
         finally
@@ -868,6 +885,8 @@ public partial class HandleEventsForObserver(
             _flushGate.Release();
         }
     }
+
+    Task<Result<EventSequenceNumber, ActivationCallbackRejected>> ConfirmFromWork() => FlushFromWork(commit: false);
 
     bool Advanced(Result<EventSequenceNumber, ActivationCallbackRejected> outcome)
     {
@@ -925,6 +944,63 @@ public partial class HandleEventsForObserver(
         }
     }
 
+    async Task<(JobStepResult? Result, int Settled, EventSequenceNumber LastSuccessful)> HandlePage(
+        HandleEventsForObserverState currentState,
+        AppendedEvent[] page,
+        EventSequenceNumber lastSuccessful,
+        (TimeSpan Timeout, CancellationToken Cancellation) delivery)
+    {
+        var offset = 0;
+        while (offset < page.Length)
+        {
+            await FollowCollapsingProjection(delivery.Cancellation);
+            if (delivery.Cancellation.IsCancellationRequested)
+            {
+                return (await CancelPage(lastSuccessful), offset, lastSuccessful);
+            }
+
+            var slice = page[offset..(offset + Math.Min(_pageLimit, page.Length - offset))];
+            var dispatched = false;
+            var reply = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, slice, delivery.Timeout, page: true, onPageDispatch: () => dispatched = true);
+            if (dispatched && reply.TryGetException(out var exception))
+            {
+                return (await HandlePageDispatchException(slice[0], exception), offset, lastSuccessful);
+            }
+
+            if (!reply.TryGetResult(out var handled))
+            {
+                return (null, offset, lastSuccessful);
+            }
+
+            var (answer, releasedEvents) = handled;
+            var handledCount = AcknowledgedPrefixLength(slice, answer.LastSuccessfulObservation);
+            answer = RequirePageProgress(answer, handledCount);
+
+            var (result, last) = await HandleSubscriberResult(
+                currentState, slice[0].Context.EventSourceId, answer, releasedEvents, lastSuccessful, delivery.Cancellation, delivery: (true, null));
+            lastSuccessful = last;
+            if (result is not null) return (result, offset, lastSuccessful);
+            if (!await FlushReplayReports()) return (ClosedResult(), offset, lastSuccessful);
+
+            offset += handledCount;
+            ResizePageLimit(handledCount, slice.Length);
+        }
+
+        RecordSuccessfulObservation(currentState.ObserverKey);
+        return (null, offset, lastSuccessful);
+    }
+
+    async Task<JobStepResult> CancelPage(EventSequenceNumber lastSuccessful)
+    {
+        if (!await FlushReplayReports()) return ClosedResult();
+        LogCancelled(lastSuccessful);
+        return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
+    }
+
+    void ResizePageLimit(int handled, int sent) => _pageLimit = handled < sent
+        ? Math.Max(1, handled)
+        : (int)Math.Min(_options.Value.ReadModels.MaxBatchSize, 2L * _pageLimit);
+
     async Task<(JobStepResult? Result, EventSequenceNumber LastSuccessfullyHandledEventSequenceNumber)> HandleSubscriberResult(
         HandleEventsForObserverState currentState,
         Key partition,
@@ -935,17 +1011,22 @@ public partial class HandleEventsForObserver(
         (bool Page, HashSet<Key>? PartitionsToSkip) delivery = default)
     {
         var page = delivery.Page;
-        var handledCount = EventCount.Zero;
-        if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
-        {
-            handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
-        }
 
         switch (eventObserverResult.State)
         {
             case ObserverSubscriberState.Ok:
                 LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
-                RecordSuccessfulObservation(currentState.ObserverKey);
+
+                // A page can take several calls, so HandlePage counts it once when all of it is handled.
+                if (!page) RecordSuccessfulObservation(currentState.ObserverKey);
+
+                // An accepted batch can hold nothing the subscriber handled. The progress already made still stands, including what
+                // is not durable yet, and there is nothing to count.
+                if (!eventObserverResult.LastSuccessfulObservation.IsActualValue)
+                {
+                    return (null, lastSuccessfullyHandledEventSequenceNumber);
+                }
+
                 if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
                 {
                     // This batch is neither checkpointed nor counted here. The next run resumes from the last durable
@@ -962,7 +1043,6 @@ public partial class HandleEventsForObserver(
                     partition,
                     eventObserverResult,
                     handledEvents,
-                    handledCount,
                     lastSuccessfullyHandledEventSequenceNumber,
                     cancellationToken,
                     page);
@@ -971,7 +1051,8 @@ public partial class HandleEventsForObserver(
                 var lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
                 logger.EventHandlerDisconnected(partition, lastSuccessfullyHandledEventSequenceNumber);
                 if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-                await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, [SubscriberDisconnected], string.Empty, FailureKind.Disconnected);
+                if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+                await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, [SubscriberDisconnected], string.Empty, FailureKind.Disconnected);
                 if (!Advanced(await FlushFromWork()))
                 {
                     return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
@@ -1017,6 +1098,7 @@ public partial class HandleEventsForObserver(
             lastHandled = answer.LastSuccessfulObservation;
         }
 
+        if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastHandled);
         await _observer.PartitionDeferred(partition, deferral);
         partitionsToSkip.Add(partition);
         return (null, lastHandled);
@@ -1071,57 +1153,63 @@ public partial class HandleEventsForObserver(
         Key partition,
         ObserverSubscriberResult eventObserverResult,
         AppendedEvent[] handledEvents,
-        EventCount handledCount,
         EventSequenceNumber lastSuccessfullyHandledEventSequenceNumber,
         CancellationToken cancellationToken,
         bool page = false)
     {
         LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
-        var lastEventSequenceNumberAttempted = EventSequenceNumber.Unavailable;
-        if (eventObserverResult.HandledAnyEvents)
+        var claimedHandledEvents = eventObserverResult.HandledAnyEvents;
+        eventObserverResult = eventObserverResult with { LastSuccessfulObservation = FailedDelivery.LastHandled(eventObserverResult.LastSuccessfulObservation, handledEvents) };
+        var lastEventSequenceNumberAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, handledEvents);
+        var handledCount = EventCount.Zero;
+        try
         {
-            var failedEvent = handledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
-            lastEventSequenceNumberAttempted = failedEvent is not null
-                ? failedEvent.Context.SequenceNumber
-                : eventObserverResult.LastSuccessfulObservation.Next();
-
-            if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
+            // Reporting handled progress can itself trigger the checkpoint flush before explicit confirmation.
+            if (eventObserverResult.HandledAnyEvents)
             {
+                handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
+                if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
+                {
+                    return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+                }
+
+                lastSuccessfullyHandledEventSequenceNumber = eventObserverResult.LastSuccessfulObservation;
+            }
+            else if (claimedHandledEvents && !Advanced(await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber))))
+            {
+                // Recording handled events tells whether the run was closed in the meantime. There is nothing to record here, so it is
+                // asked for directly: a closed run must not report a failure.
                 return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
             }
 
-            lastSuccessfullyHandledEventSequenceNumber = eventObserverResult.LastSuccessfulObservation;
+            if (eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
+            {
+                partition = eventObserverResult.FailedPartition;
+                lastEventSequenceNumberAttempted = eventObserverResult.FailedAt;
+            }
+
+            logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
+            if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+            if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
         }
-        else
+        catch (Exception error) when (error.GetType() == typeof(BulkWindowHasFailedWrites) || error.GetType() == typeof(ObserverFlushFailed))
         {
-            lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
+            var originalError = await RecordNamedFailureForMarkedWindow(currentState, eventObserverResult, error);
+            if (!ReferenceEquals(originalError, error)) ExceptionDispatchInfo.Throw(originalError);
+
+            throw;
         }
 
-        if (page && eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
-        {
-            partition = eventObserverResult.FailedPartition;
-            lastEventSequenceNumberAttempted = eventObserverResult.FailedAt;
-        }
-
-        logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
-        if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        if (eventObserverResult.WebhookGone is { } gone)
-        {
-            await _observer.PartitionFailed(
-                partition,
-                eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
-                eventObserverResult.ExceptionMessages,
-                eventObserverResult.ExceptionStackTrace,
-                FailureKind.Handling,
-                null,
-                null,
-                new PartitionFailureContext(eventObserverResult.FailurePolicy) { WebhookGone = gone });
-        }
-        else
-        {
-            await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicy);
-        }
+        await ReportPartitionFailure(
+            currentState,
+            partition,
+            eventObserverResult.WebhookGone is not null && eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
+            eventObserverResult.ExceptionMessages,
+            eventObserverResult.ExceptionStackTrace,
+            FailureKind.Handling,
+            eventObserverResult.FailurePolicy,
+            eventObserverResult.WebhookGone);
 
         if (!Advanced(await FlushFromWork()))
         {
@@ -1135,6 +1223,68 @@ public partial class HandleEventsForObserver(
                 eventObserverResult.ExceptionStackTrace)),
             lastSuccessfullyHandledEventSequenceNumber);
     }
+
+    async Task<Exception> RecordNamedFailureForMarkedWindow(
+        HandleEventsForObserverState currentState,
+        ObserverSubscriberResult result,
+        Exception error)
+    {
+        if (result.FailedPartition is not { } failedPartition || !result.FailedAt.IsActualValue) return error;
+
+        try
+        {
+            // A timer may have already seen the marked window. Read its retained failure with the saved position.
+            var saved = await TryInvokeOnActivation(() => Task.FromResult((
+                Position: State.LastSuccessfullyHandledEventSequenceNumber,
+                Failure: error is ObserverFlushFailed ? _checkpointFailure : error)));
+            if (!saved.TryGetResult(out var checkpoint)) return error;
+            if (checkpoint.Failure is not BulkWindowHasFailedWrites markedWindow || markedWindow.GetType() != typeof(BulkWindowHasFailedWrites)) return error;
+
+            error = markedWindow;
+
+            // The reply identifies the partition but may name a later event than the failed write.
+            // Retry only from the uncheckpointed part of this step's range.
+            var retryFrom = checkpoint.Position.IsActualValue ? checkpoint.Position.Next() : EventSequenceNumber.First;
+            var stepStart = currentState.StartEventSequenceNumber;
+            if (stepStart.IsActualValue && stepStart > retryFrom)
+            {
+                retryFrom = stepStart;
+            }
+
+            await ReportPartitionFailure(
+                currentState,
+                failedPartition,
+                retryFrom,
+                result.ExceptionMessages,
+                result.ExceptionStackTrace,
+                FailureKind.Handling,
+                result.FailurePolicy,
+                result.WebhookGone);
+        }
+        catch (Exception recordingError)
+        {
+            logger.FailedPerforming(recordingError, nameof(ReportPartitionFailure));
+        }
+
+        return error;
+    }
+
+    Task ReportPartitionFailure(
+        HandleEventsForObserverState currentState,
+        Key partition,
+        EventSequenceNumber failedAt,
+        IEnumerable<string> messages,
+        string stackTrace,
+        FailureKind kind,
+        WebhookDeliveryFailurePolicy policy = WebhookDeliveryFailurePolicy.Retry,
+        WebhookGoneDelivery? gone = null) =>
+        currentState.ReplayJobId is not null || gone is not null
+            ? _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, null, null, new PartitionFailureContext(policy)
+            {
+                WebhookGone = gone,
+                ReplayJobId = currentState.ReplayJobId
+            })
+            : _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, failurePolicy: policy);
 
     async Task<JobStepResult> HandlePageDispatchException(AppendedEvent firstEvent, Exception exception)
     {
@@ -1154,6 +1304,34 @@ public partial class HandleEventsForObserver(
             },
             messages,
             string.Empty));
+    }
+
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Only the address is taken: the step keeps the event types, filters and subscriber it started with.
+    /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
+    /// address is no reason to stop, let alone to fail the partition.
+    /// </remarks>
+    async Task FollowCollapsingProjection(CancellationToken cancellationToken)
+    {
+        if (!_subscription.IsCollapsingProjection || cancellationToken.IsCancellationRequested) return;
+        try
+        {
+            var subscription = await _observer.GetSubscription();
+            if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+            {
+                _subscription = _subscription with { SiloAddress = subscription.SiloAddress };
+            }
+        }
+        catch (Exception error)
+        {
+            logger.KeepingAddressOfCollapsingProjection(error);
+        }
     }
 
     async Task DrainAbandonedDeliveriesBeforeHandling(ObserverKey observerKey, CancellationToken cancellationToken)
@@ -1189,14 +1367,41 @@ public partial class HandleEventsForObserver(
         }
     }
 
-    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
-        _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
-            ? TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared)
-            : TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken)
+    {
+        if (_subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)))
+        {
+            return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
+
+    ObserverSubscriberContext CreateSubscriberContext(object? metadata, TimeSpan timeout, bool page) =>
+        new ObserverSubscriberContext(metadata)
+        {
+            Origin = _origin,
+            HandlingBudget = page && timeout > TimeSpan.Zero ? timeout / 2 : null
+        }.WithDeadlines(timeout, _abandonedDeliveryHold, _clock);
 
     async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> TryHandleEvents(
         Key partition,
@@ -1217,8 +1422,7 @@ public partial class HandleEventsForObserver(
             // violation" when accessed here, so an explicitly injected IGrainFactory (a plain thread-safe
             // service) is used instead of the ambient property.
             var subscriber = grainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(partition, target.SiloAddress)) as IObserverSubscriber;
-            var subscriberContext = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = _origin }
-                .WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);
+            var subscriberContext = CreateSubscriberContext(target.ConnectedClient ?? _subscription.Arguments, subscriberTimeout, page);
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, subscriberContext);
             if (page) onPageDispatch?.Invoke();
             var result = page
@@ -1275,12 +1479,19 @@ public partial class HandleEventsForObserver(
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
-        var strict = _subscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
+        var kind = _subscription.SubscriberType.GetSubscriptionKind();
+        var external = kind.UsesClientReleaseValues();
+        var strict = kind == ObserverSubscriptionKind.EventStoreSubscription;
         if (_subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
-            return strict
-                ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
+            if (strict)
+            {
+                return await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events));
+            }
+
+            return external
+                ? await release.ReleaseForExternalObserver(_generationEventStore, _generationPins, _eventTypeSchemas, events)
                 : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
         }
 
@@ -1292,8 +1503,13 @@ public partial class HandleEventsForObserver(
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         }
 
-        return strict
-            ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
+        if (strict)
+        {
+            return await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas));
+        }
+
+        return external
+            ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
             : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 

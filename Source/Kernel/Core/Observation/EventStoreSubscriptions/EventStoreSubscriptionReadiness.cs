@@ -8,12 +8,17 @@ using Cratis.Chronicle.Storage;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 /// <summary>
-/// Waits for a caller's committed registration without holding the subscriptions manager's turn.
+/// Waits for a caller's registration without holding the subscriptions manager's turn.
 /// </summary>
 /// <param name="eventStore">The target event store storage.</param>
 /// <param name="history">The subscription lifecycle reader.</param>
 /// <param name="observers">The subscription observers in the source stores.</param>
-internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventStore, EventStoreSubscriptionHistory history, EventStoreSubscriptionObservers observers)
+/// <param name="historyApplies">Whether committed history, rather than the published definition, governs readiness.</param>
+internal sealed class EventStoreSubscriptionReadiness(
+    IEventStoreStorage eventStore,
+    EventStoreSubscriptionHistory history,
+    EventStoreSubscriptionObservers observers,
+    bool historyApplies = true)
 {
     /// <summary>
     /// The result of waiting for a committed registration.
@@ -38,7 +43,10 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
     /// <param name="sequence">The position at which the requested registration was committed.</param>
     /// <param name="requested">The registration to wait for.</param>
     /// <returns>The readiness outcome.</returns>
-    internal async Task<Outcome> Wait(EventStoreSubscriptionId id, TimeSpan timeout, EventSequenceNumber? sequence = null, EventStoreSubscriptionDefinition? requested = null)
+    internal Task<Outcome> Wait(EventStoreSubscriptionId id, TimeSpan timeout, EventSequenceNumber? sequence = null, EventStoreSubscriptionDefinition? requested = null) =>
+        historyApplies ? WaitForCommitted(id, timeout, sequence, requested) : WaitForPublished(id, timeout, requested);
+
+    async Task<Outcome> WaitForCommitted(EventStoreSubscriptionId id, TimeSpan timeout, EventSequenceNumber? sequence, EventStoreSubscriptionDefinition? requested)
     {
         var polling = new EventStoreSubscriptionPolling(TimeProvider.System, timeout);
         do
@@ -72,6 +80,27 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
         while (await polling.WaitToRetry() && polling.HasTimeLeft);
 
         return Outcome.TimedOut;
+    }
+
+    async Task<Outcome> WaitForPublished(EventStoreSubscriptionId id, TimeSpan timeout, EventStoreSubscriptionDefinition? requested)
+    {
+        var polling = new EventStoreSubscriptionPolling(TimeProvider.System, timeout);
+        do
+        {
+            if (await eventStore.EventStoreSubscriptions.Get(id) is { } published && await PublishedRegistrationEstablished(published, requested))
+            {
+                return Outcome.Ready;
+            }
+        }
+        while (await polling.WaitToRetry() && polling.HasTimeLeft);
+
+        return Outcome.TimedOut;
+    }
+
+    async Task<bool> PublishedRegistrationEstablished(EventStoreSubscriptionDefinition published, EventStoreSubscriptionDefinition? requested)
+    {
+        var coversRequest = requested is null || EventStoreSubscriptionCoverage.Covers(published, requested);
+        return coversRequest && await observers.AllEstablished(published);
     }
 
     async Task<bool> PublishedCovers(EventStoreSubscriptionDefinition requested) =>

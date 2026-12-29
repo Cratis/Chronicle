@@ -26,13 +26,15 @@ public class a_bulk_sink(MongoDBFixture fixture) : Specification
     readonly string _databaseName = MongoDBSpecDatabaseNames.New();
     IMongoClient _client;
 
+    protected virtual ReadModelObserverType ObserverType => ReadModelObserverType.Projection;
+
     async Task Establish()
     {
         _client = new MongoClient(fixture.ConnectionString);
         var schema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{"id":{"type":"string"},"count":{"type":"integer"},"info":{"type":"object","properties":{"name":{"type":"string"}}}}}
             """);
-        var readModel = new ReadModelDefinition("model", "model", "Model", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, schema } }, []);
+        var readModel = new ReadModelDefinition("model", "model", "Model", ReadModelOwner.Client, ReadModelSource.Code, ObserverType, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, schema } }, []);
         var formats = new TypeFormats();
         var expando = new ExpandoObjectConverter(formats);
         var converter = new MongoDBConverter(expando, formats, readModel, NullLogger<MongoDBConverter>.Instance);

@@ -21,12 +21,13 @@ public static class stopped_retry_jobs
     /// <param name="observerKey">The observer the job belongs to.</param>
     /// <param name="partition">The partition the job retries.</param>
     /// <param name="episodeId">The optional failure episode that owns the job.</param>
+    /// <param name="recoveryToken">The optional token of the retry start the job was created for.</param>
     /// <returns>The <see cref="JobState"/>.</returns>
-    public static JobState NeverPrepared(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId = null) => new()
+    public static JobState NeverPrepared(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId = null, Guid? recoveryToken = null) => new()
     {
         Id = JobId.New(),
         Status = JobStatus.Stopped,
-        Request = RequestFor(observerKey, partition, episodeId)
+        Request = RequestFor(observerKey, partition, episodeId, recoveryToken)
     };
 
     /// <summary>
@@ -35,15 +36,16 @@ public static class stopped_retry_jobs
     /// <param name="observerKey">The observer the job belongs to.</param>
     /// <param name="partition">The partition the job retries.</param>
     /// <param name="episodeId">The optional failure episode that owns the job.</param>
+    /// <param name="recoveryToken">The optional token of the retry start the job was created for.</param>
     /// <returns>The <see cref="JobState"/>.</returns>
-    public static JobState Prepared(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId = null) => new()
+    public static JobState Prepared(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId = null, Guid? recoveryToken = null) => new()
     {
         Id = JobId.New(),
         Status = JobStatus.Stopped,
-        Request = RequestFor(observerKey, partition, episodeId),
+        Request = RequestFor(observerKey, partition, episodeId, recoveryToken),
         StatusChanges = [new JobStatusChanged { Status = JobStatus.StartingSteps, Occurred = DateTimeOffset.UtcNow }]
     };
 
-    static RetryFailedPartitionRequest RequestFor(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId) =>
-        new(observerKey, ObserverType.Reactor, partition, EventSequenceNumber.First, []) { EpisodeId = episodeId };
+    static RetryFailedPartitionRequest RequestFor(ObserverKey observerKey, Key partition, FailedPartitionId? episodeId, Guid? recoveryToken) =>
+        new(observerKey, ObserverType.Reactor, partition, EventSequenceNumber.First, []) { EpisodeId = episodeId, RecoveryToken = recoveryToken };
 }

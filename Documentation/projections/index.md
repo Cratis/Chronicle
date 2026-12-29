@@ -39,6 +39,15 @@ Language (PDL) fits.
 Projections join events, never other read models. Fluent mappings use AutoMap by default;
 model-bound projections opt into event mappings with attributes such as `[FromEvent<T>]`.
 
+## One builder per read model
+
+A read model has one builder: a projection or a reducer. Do not let a second projection or a reducer
+write to a read model that a projection already maintains. A full replay of one of them replaces the
+stored read model, including the values the other one wrote. Give each its own read model instead.
+
+[Graph projections](graph-projections.mdx) are different: several can share a graph, because a replay
+only removes elements of its own projection.
+
 ## Choose your consistency
 
 Decide whether readers can use the stored view while it catches up or need state computed from the

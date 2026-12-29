@@ -888,6 +888,9 @@ public partial class ProjectionsManager(
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(definition.Identifier, _eventStoreName, namespaceName, definition.EventSequenceId));
         var pair = (definition.Identifier, namespaceName);
 
+        // State stored in an external service that cannot be replayed makes the observer that writes it non-replayable.
+        var isReplayable = readModelDefinition.Sink.ExternalService?.IsReplayable ?? true;
+
         // Always call Subscribe even when the observer thinks it is already
         // subscribed. For [KeepAlive] grains that survive deactivation
         // collection, the in-memory subscription state can be stale after
@@ -898,20 +901,20 @@ public partial class ProjectionsManager(
         {
             if (reconcile)
             {
-                return observer.ReconcileSubscription<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, definition.SubscribesToAllEvents, definition.GenerationDelivery);
+                return observer.ReconcileSubscription<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, definition.SubscribesToAllEvents, definition.GenerationDelivery, isReplayable: isReplayable);
             }
 
             if (definition.SubscribesToAllEvents)
             {
-                return observer.SubscribeToAllEvents<TSubscriber>(ObserverType.Projection, localSiloDetails.SiloAddress, reactivateRetired: reactivateRetired);
+                return observer.SubscribeToAllEvents<TSubscriber>(ObserverType.Projection, localSiloDetails.SiloAddress, isReplayable: isReplayable, reactivateRetired: reactivateRetired);
             }
 
             if (definition.GenerationDelivery == EventGenerationDelivery.Pinned)
             {
-                return observer.SubscribeWithGenerationDelivery<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, definition.GenerationDelivery, reactivateRetired: reactivateRetired);
+                return observer.SubscribeWithGenerationDelivery<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, definition.GenerationDelivery, isReplayable: isReplayable, reactivateRetired: reactivateRetired);
             }
 
-            return observer.Subscribe<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, reactivateRetired: reactivateRetired);
+            return observer.Subscribe<TSubscriber>(ObserverType.Projection, EventTypeSet.From(projection.EventTypes), localSiloDetails.SiloAddress, isReplayable: isReplayable, reactivateRetired: reactivateRetired);
         }
 
         // The throttle is taken before the projection is built: building one per definition x namespace pair ahead of

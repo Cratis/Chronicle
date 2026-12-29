@@ -39,7 +39,12 @@ public partial class Observer
             var outstanding = await ClaimStillOwnsCatchUpWalk(claim);
             if (version != _catchUpRegistrationVersion || claim != _shadowClaims.ObserverWide) continue;
             if (!IsWalkingEveryPartition) return false;
-            if (outstanding) return true;
+            if (outstanding || _catchUpConclusionsInFlight != 0) return true;
+
+            await AbandonCatchUpSkipRound(_catchUpSkipRound);
+            if (version != _catchUpRegistrationVersion || claim != _shadowClaims.ObserverWide) continue;
+            if (!IsWalkingEveryPartition) return false;
+            if (_catchUpConclusionsInFlight != 0) return true;
 
             // Keep holding live events until routing has checked for a gap left by the walk.
             _registeredCatchUpJob = JobId.NotSet;
@@ -59,7 +64,9 @@ public partial class Observer
     /// </remarks>
     internal void ResumeLiveDeliveryAfterWalk()
     {
-        if (_catchUpWalkConcluded) _walkingEveryPartition = false;
+        if (!_catchUpWalkConcluded) return;
+        _walkingEveryPartition = false;
+        QueueRecoveriesReleasedByCatchUp();
     }
 
     async Task<bool> ClaimStillOwnsCatchUpWalk(ObserverWideClaim? claim)

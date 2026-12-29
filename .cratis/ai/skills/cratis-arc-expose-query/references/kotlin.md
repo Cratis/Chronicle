@@ -67,6 +67,7 @@ data class ParkingPermit(val id: String, val zone: String) {
 | --- | --- |
 | Unannotated | The caller, by name (case-insensitive) |
 | `@FromServices` | The Spring container |
+| `@CallerIdentity(CallerIdentityPart.ID)` or `USER_NAME` (non-null `String`) | The verified principal (`sub`, or `preferred_username` then the principal name); not a client argument, so a request value is discarded and a caller without the claim gets 403 |
 | `QueryRequest` (exact, non-null) | The request: `arguments`, `paging`, `sorting` |
 | `QueryContext` (exact, non-null) | The execution context: principal, tenant, correlation |
 | Spring Data `Pageable` / `Sort` (exact, non-null) | The request's paging and sorting; requires an exact Spring Data `Page<T>` return; see `cratis-arc-page-query` (where installed) |
@@ -86,7 +87,7 @@ data class ParkingPermit(val id: String, val zone: String) {
 | `QueryPage<T>` or Spring Data `Page<T>` | A page the store already cut |
 | `Flow<T>`, `Flow<List<T>>` | A live query |
 | `java.util.concurrent.Flow.Publisher<T>` / `Publisher<List<T>>` | A live query |
-| RxJava 3 `Observable<T>`, `ObservableSource<T>`, `Subject<T>` | A live query; needs the optional `arc-rxjava3` artifact |
+| RxJava 3 `Observable<T>`, `ObservableSource<T>`, `Subject<T>` | A live query; needs the optional `io.cratis:arc-rxjava3` artifact (Maven Central from 7.28.0) |
 
 An RxJava `Observable` cannot be slowed down: Arc buffers 64 values, and a producer that outruns the subscriber beyond that fails the stream. Slow a fast source down before returning it (for example `throttleLatest`), or expose a `Flow`. To consume an RxJava source inside your own `Flow` code, `asKotlinFlow()` (`io.cratis.arc.rxjava3`) gives the same bridge.
 

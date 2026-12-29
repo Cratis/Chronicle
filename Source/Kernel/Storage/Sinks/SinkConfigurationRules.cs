@@ -25,7 +25,7 @@ public static class SinkConfigurationRules
     /// </summary>
     /// <param name="type">The <see cref="SinkTypeId"/> the read model declares.</param>
     /// <returns>False for passive read models (<see cref="SinkTypeId.None"/>) and event targets; true otherwise.</returns>
-    public static bool CanBeNamed(SinkTypeId type) => !Same(type, SinkTypeId.None) && !Same(type, WellKnownSinkTypes.EventSequence);
+    public static bool CanBeNamed(SinkTypeId type) => !Same(type, SinkTypeId.None) && !Same(type, WellKnownSinkTypes.EventSequence) && !Same(type, WellKnownSinkTypes.ExternalService);
 
     /// <summary>
     /// Check whether a sink type is one of the graph sink types.

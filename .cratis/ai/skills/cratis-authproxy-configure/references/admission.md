@@ -124,7 +124,7 @@ A service can narrow who reaches it, never widen it. The root requirements are a
 
 ## Let the application decide
 
-After sign-in the proxy calls `GET /.cratis/me` on each service that has a `Backend` and has not set `ResolveIdentityDetails: false`. With the default `IdentityVerification: Required` the answer is the admission verdict for that person in that tenant:
+After sign-in the proxy calls `GET /.cratis/me` on each service that has a `Backend`, unless it sets `Tenantless: true` or `ResolveIdentityDetails: false`. With the default `IdentityVerification: Required` the answer is the admission verdict for that person in that tenant:
 
 - Only a positive answer admits.
 - A refusal, an error or no answer within the timeout (10 seconds by default) keeps the person out.
@@ -140,7 +140,7 @@ In an Arc backend the answer comes from the identity details provider: `IsUserAu
 - A positive verdict is reused: `Session:IdentityRevalidationInterval` (10 minutes by default) bounds the verdict stored with the session, and `Session:IdentityResultCacheDuration` (30 seconds by default) bounds the proxy's in-memory copy. Removing a person's access does not take effect on the next request, and neither setting is an exact deadline. Lower both to shorten the delay.
 - When a `Required` service cannot be asked, the person gets `503` and keeps the session. That is an outage, not a refusal.
 - `Required` needs a tenant: the proxy refuses to start with a `Required` service and no entry in `TenantResolutions`. See [tenant-resolution.md](tenant-resolution.md).
-- A `roles` field in the answer is ignored. Roles reach backends only from the sign-in provider's claims.
+- A `roles` field in the answer is ignored unless the service sets `TrustServiceRoles: true`, and then it reaches only that service. Roles otherwise come from the sign-in provider's claims and the service's role authorities: see [role-authorities.md](role-authorities.md).
 
 ## What a refused caller sees
 
@@ -165,6 +165,6 @@ By default the sign-in surface answers anyone, because a person has to reach it 
 
 - A public host with a social provider and neither a required claim nor a `Required` identity verdict. Every account at that provider gets in.
 - Treating the proxy gate as the application's authorization. It is the first gate; operations still declare `[Authorize]` or roles.
-- Returning roles from `/.cratis/me` and expecting them on the forwarded principal.
+- Returning roles from `/.cratis/me` and expecting them on the forwarded principal without `TrustServiceRoles`.
 - Switching a service to `BestEffort` to get past a failing `/.cratis/me`. It admits exactly when the proxy knows least. Fix the endpoint.
 - A broad prefix such as `/api` in `AnonymousPaths`. It opens every operation under it.

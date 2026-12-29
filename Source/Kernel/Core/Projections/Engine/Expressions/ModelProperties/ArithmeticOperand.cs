@@ -61,6 +61,20 @@ internal static partial class ArithmeticOperand
             : format(expression);
     }
 
+    /// <summary>
+    /// Gets the event content properties the expression reads.
+    /// </summary>
+    /// <param name="expression">The scalar or product expression.</param>
+    /// <returns>The content operands; empty when no operand reads event content.</returns>
+    internal static IEnumerable<string> GetContentOperands(string expression)
+    {
+        var match = OperandPattern.Match(expression);
+        var resolver = new EventContentExpressionResolver();
+        return new[] { match.Groups["left"], match.Groups["right"] }
+            .Where(group => group.Success && resolver.CanResolve(group.Value))
+            .Select(group => group.Value);
+    }
+
     static decimal ToDecimal(object? value)
     {
         var primitive = value?.IsConcept() == true ? value.GetConceptValue() : value;

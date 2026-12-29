@@ -19,6 +19,24 @@ public class when_listing_with_custom_headers : given.stored_headers
     [Fact] void should_report_an_empty_value_as_unset() => _result.HeaderValuesSet["x-empty"].ShouldBeFalse();
     [Fact] void should_report_whitespace_as_set() => _result.HeaderValuesSet["x-whitespace"].ShouldBeTrue();
     [Fact] void should_exclude_header_values_and_authorization_from_json() => JsonSerializer.Serialize(_result).ShouldNotContain("synthetic-");
+    [Fact] void should_return_operation_header_names_without_values()
+    {
+        var operation = _result.Operations["upsert"];
+        operation.Headers.Keys.ShouldContainOnly(_operationHeaders.Keys);
+        operation.Headers.Values.All(_ => _.Length == 0).ShouldBeTrue();
+    }
+
+    [Fact] void should_report_which_operation_header_values_are_set()
+    {
+        var valuesSet = _result.Operations["upsert"].HeaderValuesSet;
+        valuesSet.Keys.ShouldContainOnly(_operationHeaders.Keys);
+        valuesSet["x-operation-set"].ShouldBeTrue();
+        valuesSet["x-operation-empty"].ShouldBeFalse();
+        valuesSet["x-operation-whitespace"].ShouldBeTrue();
+    }
+
     [Fact] void should_leave_stored_values_untouched() => _headers["x-first"].ShouldEqual("synthetic-first");
     [Fact] void should_leave_registration_values_untouched() => _definition.ToContract().Endpoint.Http!.Headers["x-second"].ShouldEqual("synthetic-second");
+    [Fact] void should_leave_operation_header_values_untouched_for_registration() =>
+        _definition.ToContract().Endpoint.Writes!.Operations["upsert"].Headers["x-operation-set"].ShouldEqual("synthetic-operation-value");
 }

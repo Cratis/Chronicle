@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
@@ -21,8 +22,20 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Warning, "No events were handled after performing '{JobName}' job")]
     internal static partial void NoEventsWereHandled(this ILogger<IJob> logger, string jobName);
 
+    [LoggerMessage(LogLevel.Warning, "Catch-up for observer {Observer} left {Count} incomplete partitions, exceeding the storage limit; catch-up will restart")]
+    internal static partial void CatchUpIncompletePartitionLimitExceeded(this ILogger<CatchUpObserver> logger, ObserverKey observer, int count);
+
+    [LoggerMessage(LogLevel.Warning, "Replay for observer {Observer} left {Count} incomplete partitions, exceeding the limit; the whole replay will run again")]
+    internal static partial void ReplayIncompletePartitionLimitExceeded(this ILogger<ReplayObserver> logger, ObserverKey observer, int count);
+
+    [LoggerMessage(LogLevel.Warning, "Replay for observer {Observer} left {Count} incomplete partitions, and a server of an earlier release in the cluster can not continue them; the whole replay will run again")]
+    internal static partial void ReplayCanNotBeContinuedBesideEarlierRelease(this ILogger<ReplayObserver> logger, ObserverKey observer, int count);
+
     [LoggerMessage(LogLevel.Information, "Replay progress: {CompletedSteps}/{TotalSteps} partitions completed ({PercentComplete:F1}%). Last handled sequence number: {LastSequenceNumber}")]
     internal static partial void ReplayProgress(this ILogger<ReplayObserver> logger, int completedSteps, int totalSteps, double percentComplete, EventSequenceNumber lastSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Replay job {JobId} for observer {ObserverId} in event store {EventStore}, namespace {Namespace} is held because earlier replay work may still be running. Before removing the job, stop or restart every silo that ran it")]
+    internal static partial void ReplayResumeHeld(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 
     [LoggerMessage(LogLevel.Information, "Replay job {JobId} for observer {ObserverId} was replaced by a newer replay; it does not run")]
     internal static partial void ReplacedReplaySkipsStart(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
@@ -53,6 +66,27 @@ internal static partial class ObservationJobLogMessages
 
     [LoggerMessage(LogLevel.Error, "Could not finalize observer replay; failed partitions will remain unresolved")]
     internal static partial void ReplayFinalizationFailed(this ILogger<ReplayObserver> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "An attempt to end the replay of observer '{ObserverId}' failed")]
+    internal static partial void ReplayEndAttemptFailed(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Error, "The replayed read model for observer '{ObserverId}' could not be completed and was not put in place. The observer continues from its position before the replay")]
+    internal static partial void ReplayNotPromoted(this ILogger<ReplayObserver> logger, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not end the replay of observer '{ObserverId}' on every silo. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
+    internal static partial void UnfinishedReplayKeptReplaying(this ILogger<ReplayObserver> logger, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "A read model rebuilt by a replay of observer '{ObserverId}' may be live, but Chronicle could not confirm it. The observer is kept replaying, because continuing could apply events twice, and handles no events until a new replay succeeds; its watchdog starts one")]
+    internal static partial void UnconfirmedReplayKeptReplaying(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the earlier replays of observer '{ObserverId}'. Any that was not confirmed is kept, and holds the observer in replay if a later replay does not succeed")]
+    internal static partial void CouldNotReadUnconfirmedReplays(this ILogger<ReplayObserver> logger, Exception? exception, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not remove the unconfirmed replay '{ReplayJobId}' of observer '{ObserverId}'. It holds the observer in replay if a later replay does not succeed")]
+    internal static partial void CouldNotRemoveUnconfirmedReplay(this ILogger<ReplayObserver> logger, Exception? exception, JobId replayJobId, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not recommend a new replay of observer '{ObserverId}'")]
+    internal static partial void CouldNotRecommendReplay(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
 
     [LoggerMessage(LogLevel.Error, "Could not notify observer that replay completed; replay or recovery must be retried")]
     internal static partial void ReplayCompletionNotificationFailed(this ILogger<ReplayObserver> logger, Exception exception);
@@ -85,6 +119,9 @@ internal static partial class ObservationJobLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Could not check whether failed partition '{Partition}' has events from sequence number {FromSequenceNumber} left to handle. Keeping the partition failed")]
     internal static partial void FailedCheckingForEventsLeftToHandle(this ILogger<IJob> logger, Exception exception, Key partition, EventSequenceNumber fromSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the tail of the event sequence for failed partition '{Partition}'. Sequence number {FromSequenceNumber} will not be reported as handled")]
+    internal static partial void FailedReadingTailForRetriedPartition(this ILogger<IJob> logger, Exception exception, Key partition, EventSequenceNumber fromSequenceNumber);
 
     [LoggerMessage(LogLevel.Information, "Clearing failed partition '{Partition}' - every event up to sequence number {LastScannedEventSequenceNumber} is excluded by the observer's filters, so there is nothing for the handler up to there")]
     internal static partial void ClearingFailedPartitionWithOnlyExcludedEvents(this ILogger<IJob> logger, Key partition, EventSequenceNumber lastScannedEventSequenceNumber);

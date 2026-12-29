@@ -10,7 +10,11 @@ public class when_delivering_to_a_client_that_does_not_take_pages : given.an_obs
 {
     readonly TaskCompletionSource<ObserverSubscriberResult> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    void Because() => _deliver("partition", [], _completion, null, Concepts.Observation.ObservationOrigin.Live);
+    const string Parent = "00-11111111111111111111111111111111-2222222222222222-01";
+
+    void Because() => _deliver("partition", [], _completion, null, Concepts.Observation.ObservationOrigin.Live, Parent);
+
+    [Fact] void should_send_the_delivery_parent() => _deliveries[0].TraceParent.ShouldEqual(Parent);
 
     [Fact] void should_send_the_partition_on_the_message() => _deliveries[0].Partition.ShouldEqual("partition");
     [Fact] void should_not_send_a_page() => _deliveries[0].Partitions.ShouldBeEmpty();

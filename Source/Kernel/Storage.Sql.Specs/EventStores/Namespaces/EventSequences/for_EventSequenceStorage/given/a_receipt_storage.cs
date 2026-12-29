@@ -18,6 +18,7 @@ public class a_receipt_storage : a_publication_storage
     static readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
     protected readonly string _receiptId = OccurrenceIdentities.ForEffect(new OccurrenceId(Guid.NewGuid().ToString("N")), "effect");
     string? _directory;
+    Database? _receiptDatabase;
 
     protected EffectReceipt Receipt(ulong? number) => new(_receiptId, new LeaseToken("occurrence", 1), number.HasValue ? EffectOutcome.Appended : EffectOutcome.NoEvents, number.HasValue ? _eventSequenceId : null, number.HasValue ? new EventSequenceNumber(number.Value) : null, number.HasValue ? new EventSequenceNumber(number.Value) : null, [], "{\"winner\":1}", DateTimeOffset.UnixEpoch);
 
@@ -32,7 +33,7 @@ public class a_receipt_storage : a_publication_storage
             connectionString = $"Data Source={Path.Combine(_directory, "cluster.db")}";
         }
 
-        _database = new Database(_services, Options.Create(new ChronicleOptions { Storage = new() { ConnectionDetails = connectionString } }), _migrator, Substitute.For<IUniqueConstraintMigrator>(), Substitute.For<IReadModelMigrator>());
+        _database = _receiptDatabase = new Database(_services, Options.Create(new ChronicleOptions { Storage = new() { ConnectionDetails = connectionString } }), _migrator, Substitute.For<IUniqueConstraintMigrator>(), Substitute.For<IReadModelMigrator>());
 
         // Provision only the event table; receipt operations must initialize namespace storage themselves.
         await using var sequence = await _database.EventSequenceTable(_eventStore, _namespace, _tableName);
@@ -40,8 +41,10 @@ public class a_receipt_storage : a_publication_storage
         _storage = RecreateStorage();
     }
 
-    void Destroy()
+    async Task Destroy()
     {
+        // A background index build opens the database file on its own connection and would recreate files during the delete.
+        await (_receiptDatabase?.IndexBuildCompletion ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10));
         if (_directory is not null)
         {
             Directory.Delete(_directory, recursive: true);

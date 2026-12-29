@@ -53,7 +53,7 @@ public class Sinks(
             throw new SinkIsNotAGraphSink(resolved.Type);
         }
 
-        var key = new SinkKey(resolved.Type, resolved.Name, readModel.Sink.Configuration, readModel.ContainerName, readModel.Sink.EventSequence);
+        var key = new SinkKey(resolved.Type, resolved.Name, readModel.Sink.Configuration, readModel.ContainerName, readModel.Sink.EventSequence, readModel.Sink.ExternalService);
 
         // A graph sink is built from the graph the read model declares, so a read model whose declaration changed - a node or an edge added, say -
         // needs a sink that knows the new graph. Serving the sink of the old one refuses every element the old graph did not have.
@@ -109,7 +109,7 @@ public class Sinks(
         var resolved = _configurations.ResolveFor(readModel, graph: false);
         ThrowIfUnknownSink(resolved.Type);
         await SinkAcquisitionProvenance.Ensure(readModel, GetProvenance(readModel));
-        var key = new SinkKey(resolved.Type, resolved.Name, readModel.Sink.Configuration, readModel.ContainerName, readModel.Sink.EventSequence);
+        var key = new SinkKey(resolved.Type, resolved.Name, readModel.Sink.Configuration, readModel.ContainerName, readModel.Sink.EventSequence, readModel.Sink.ExternalService);
         if (_sinks.TryGetValue(key, out var cached) && CanServe(cached, readModel, initialize)) return cached.Sink;
         var gate = _gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
@@ -173,5 +173,5 @@ public class Sinks(
         }
     }
 
-    sealed record SinkKey(SinkTypeId TypeId, SinkName Name, SinkConfigurationId ConfigurationId, ReadModelContainerName ContainerName, EventSequenceSinkConfiguration? EventSequence);
+    sealed record SinkKey(SinkTypeId TypeId, SinkName Name, SinkConfigurationId ConfigurationId, ReadModelContainerName ContainerName, EventSequenceSinkConfiguration? EventSequence, ExternalServiceSinkConfiguration? ExternalService);
 }
