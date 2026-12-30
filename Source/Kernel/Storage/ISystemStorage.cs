@@ -38,6 +38,11 @@ public interface ISystemStorage
     IPatchStorage Patches { get; }
 
     /// <summary>
+    /// Gets the <see cref="Secrets.ISecretStorage"/> of the default secret backend.
+    /// </summary>
+    Secrets.ISecretStorage Secrets { get; }
+
+    /// <summary>
     /// Get the system information.
     /// </summary>
     /// <returns>The <see cref="SystemInformation"/> or null if not set.</returns>

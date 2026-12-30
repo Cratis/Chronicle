@@ -80,6 +80,31 @@ public static class ExternalServiceSinkValidator
         Ensure(identifier, service, writes, configuration.Upsert, ExternalServiceOperationRole.Upsert);
         if (!string.IsNullOrWhiteSpace(configuration.Remove)) Ensure(identifier, service, writes, configuration.Remove, ExternalServiceOperationRole.Remove);
         if (!string.IsNullOrWhiteSpace(configuration.Read)) Ensure(identifier, service, writes, configuration.Read, ExternalServiceOperationRole.Read);
+
+        // Replay is a policy that can only narrow what the operations allow; stated as allowed, it cannot widen it.
+        if (readModel.Sink.ExternalService?.Replay == ExternalServiceReplay.Allowed)
+        {
+            EnsureIdempotent(identifier, service, writes, configuration.Upsert);
+            if (!string.IsNullOrWhiteSpace(configuration.Remove)) EnsureIdempotent(identifier, service, writes, configuration.Remove);
+        }
+    }
+
+    static string DescribeUnstated(ExternalServiceDefinition service, ExternalServiceOperation operation) =>
+        service.Endpoint.Type == ExternalServiceEndpointType.Grpc
+            ? "has no idempotency stated, so a gRPC write is not idempotent"
+            : $"is a {operation.Method} and a {operation.Method} is not idempotent unless declared so";
+
+    static void EnsureIdempotent(string readModel, ExternalServiceDefinition service, ExternalServiceWrites writes, string name)
+    {
+        var operation = writes.Operations[name];
+        if (operation.IsIdempotent(service.Endpoint.Type)) return;
+
+        var stated = operation.Idempotency == ExternalServiceOperationIdempotency.NotIdempotent
+            ? "is declared not idempotent"
+            : DescribeUnstated(service, operation);
+        throw new ExternalServiceSinkRefused(
+            readModel,
+            $"replay is allowed, but the {operation.Role} operation '{name}' of '{service.Name}' {stated}, so a replay could repeat its effect. Declare the operation idempotent if the service honors the idempotency key (or the write is naturally repeatable), or declare replay none.");
     }
 
     static void Ensure(string readModel, ExternalServiceDefinition service, ExternalServiceWrites writes, string name, ExternalServiceOperationRole role)

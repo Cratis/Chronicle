@@ -53,6 +53,14 @@ internal interface IVaultSecretStore
     Task<int?> WriteIfAbsent(string path, IReadOnlyDictionary<string, string> data);
 
     /// <summary>
+    /// Writes a secret, adding a new version when the path already has one.
+    /// </summary>
+    /// <param name="path">The path of the secret.</param>
+    /// <param name="data">The data to write.</param>
+    /// <returns>A <see cref="Task"/> for continuation.</returns>
+    Task Write(string path, IReadOnlyDictionary<string, string> data);
+
+    /// <summary>
     /// Removes a secret with all its versions.
     /// </summary>
     /// <param name="path">The path of the secret.</param>

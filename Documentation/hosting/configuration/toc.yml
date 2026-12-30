@@ -18,6 +18,8 @@
   href: mongodb-index-operations.md
 - name: Compliance Storage
   href: compliance-storage.md
+- name: Secrets
+  href: secrets.mdx
 - name: Clustering
   href: clustering.md
 - name: Observers

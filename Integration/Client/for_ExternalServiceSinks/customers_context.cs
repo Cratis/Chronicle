@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.ExternalServices;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reducers;
@@ -79,6 +80,21 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     /// </summary>
     public string ReadOperation => grpc ? "Get" : "GET";
 
+    /// <summary>
+    /// Gets the name of the upsert operation that is not idempotent: a POST, or a gRPC method that does not state it.
+    /// </summary>
+    public const string NonIdempotentOperation = "NonIdempotentPut";
+
+    /// <summary>
+    /// Gets the name of the upsert operation that is declared idempotent.
+    /// </summary>
+    public const string IdempotentOperation = "IdempotentPut";
+
+    /// <summary>
+    /// Gets the name of the operation the service records for the upsert that is not idempotent.
+    /// </summary>
+    public string NonIdempotentUpsertRecorded => grpc ? "Put" : "POST";
+
     protected override bool ShouldBootstrap => ChronicleFixture.Options.Mode == ChronicleRuntimeMode.InProcess;
 
     /// <summary>
@@ -99,24 +115,43 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
         await Service.Start();
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the service is registered with a bearer token and a sensitive header.
+    /// </summary>
+    public virtual bool CarriesCredentials => false;
+
     public Task RegisterService() => EventStore.ExternalServices.Register(CustomersService.Name, builder =>
     {
+        if (CarriesCredentials)
+        {
+            // Authorization is not part of the service address, so it is set before the kind of endpoint is chosen.
+            builder.WithBearerToken(CustomersService.BearerToken).WithHeader("X-Api-Key", CustomersService.ApiKey);
+        }
+
         if (grpc)
         {
             builder.Grpc(Service.Url)
                 .WithGrpcDescriptorSet(ProtobufWire.DescriptorSet())
                 .AllowWrites()
-                .GrpcUpsert("Put", "customers.Customers/Put", "id")
-                .GrpcRemove("Delete", "customers.Customers/Delete", "id")
-                .GrpcRead("Get", "customers.Customers/Get", "id");
+                .GrpcUpsert("Put", "customers.Customers/Put", "id", ExternalServiceIdempotency.Idempotent)
+                .GrpcRemove("Delete", "customers.Customers/Delete", "id", ExternalServiceIdempotency.Idempotent)
+                .GrpcRead("Get", "customers.Customers/Get", "id")
+
+                // The same method declared twice: once without stating whether repeating it is safe, and once stating that it is.
+                .GrpcUpsert(NonIdempotentOperation, "customers.Customers/Put", "id")
+                .GrpcUpsert(IdempotentOperation, "customers.Customers/Put", "id", ExternalServiceIdempotency.Idempotent);
         }
         else
         {
             builder.Http(Service.Url)
                 .AllowWrites()
-                .HttpUpsert("Put", HttpMethod.Put, "/customers/{key}")
-                .HttpRemove("Delete", HttpMethod.Delete, "/customers/{key}", _ => _.WithoutBody())
-                .HttpRead("Get", HttpMethod.Get, "/customers/{key}");
+                .HttpPutUpsert("Put", "/customers/{key}")
+                .HttpDeleteRemove("Delete", "/customers/{key}", _ => _.WithoutBody())
+                .HttpGetRead("Get", "/customers/{key}")
+
+                // A POST is not idempotent by its verb, unless the service is declared to honor the idempotency key.
+                .HttpPostUpsert(NonIdempotentOperation, "/customers/{key}")
+                .HttpPostUpsert(IdempotentOperation, "/customers/{key}", _ => _.Idempotent());
         }
     });
 
@@ -149,6 +184,46 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     }
 
     /// <summary>
+    /// Registers what stores the state in the service, which is the read model and the reducer or the projection that go with it.
+    /// </summary>
+    /// <typeparam name="TProjection">The projected read model.</typeparam>
+    /// <typeparam name="TState">The reduced read model.</typeparam>
+    /// <typeparam name="TReducer">The reducer of <typeparamref name="TState"/>.</typeparam>
+    /// <returns>Awaitable task.</returns>
+    public async Task RegisterReadModel<TProjection, TState, TReducer>()
+        where TState : class
+        where TReducer : class, IReducerFor<TState>
+    {
+        if (kind == ReadModelKind.Projection)
+        {
+            _projection = await EventStore.Projections.Register<TProjection>();
+            await _projection.WaitTillSubscribed();
+            await _projection.WaitTillActive();
+            return;
+        }
+
+        await EventStore.ReadModels.Register<TState>();
+        _reducer = await EventStore.Reducers.Register<TReducer, TState>();
+        await _reducer.WaitTillSubscribed();
+        await _reducer.WaitTillActive();
+    }
+
+    /// <summary>
+    /// Tries to register what stores the state in the service, and gives the reason it is refused.
+    /// </summary>
+    /// <typeparam name="TProjection">The projected read model.</typeparam>
+    /// <typeparam name="TState">The reduced read model.</typeparam>
+    /// <typeparam name="TReducer">The reducer of <typeparamref name="TState"/>.</typeparam>
+    /// <returns>The reason it is refused, or empty when it is not.</returns>
+    public async Task<string> ReasonRegisteringIsRefused<TProjection, TState, TReducer>()
+        where TState : class
+        where TReducer : class, IReducerFor<TState>
+    {
+        var error = await Catch.Exception(RegisterReadModel<TProjection, TState, TReducer>);
+        return error?.ToString() ?? string.Empty;
+    }
+
+    /// <summary>
     /// Tries to register a read model that cannot be stored in the service.
     /// </summary>
     /// <returns>The reason registering it is refused.</returns>
@@ -168,11 +243,18 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     /// Registers and starts a capture that polls the customers of the service and appends a rename for every name that changed.
     /// </summary>
     /// <returns>Awaitable task.</returns>
-    public async Task StartCapture()
+    public Task StartCapture() => StartCapture(CaptureDeclaration);
+
+    /// <summary>
+    /// Registers and starts a capture from a declaration, which polls the service as it says.
+    /// </summary>
+    /// <param name="declaration">The capture declaration.</param>
+    /// <returns>Awaitable task.</returns>
+    public async Task StartCapture(string declaration)
     {
         var captures = ((IChronicleServicesAccessor)EventStore.Connection).Services.Captures;
         _captureId = Guid.NewGuid();
-        var saved = await captures.SaveCapture(new() { EventStore = EventStore.Name, Id = _captureId, Declaration = CaptureDeclaration });
+        var saved = await captures.SaveCapture(new() { EventStore = EventStore.Name, Id = _captureId, Declaration = declaration });
         saved.IsSuccess.ShouldBeTrue();
         await RunCaptureCycle();
     }

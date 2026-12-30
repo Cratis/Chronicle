@@ -100,6 +100,12 @@ public class CaptureValidator(IStorage storage) : ICaptureValidator
                     messages.Add(new($"The gRPC external service '{source.Api}' cannot serve the route '{source.Route}': {ex.Message}"));
                 }
             }
+
+            if (externalService?.Endpoint.Type == ExternalServiceEndpointType.Grpc
+                && (!string.IsNullOrWhiteSpace(source.Response) || !string.IsNullOrWhiteSpace(source.Paging) || !string.IsNullOrWhiteSpace(source.Pages)))
+            {
+                messages.Add(new($"'response', 'paging' and 'pages' are for HTTP external services - the gRPC external service '{source.Api}' returns its messages as they are"));
+            }
         }
 
         if (string.IsNullOrWhiteSpace(source.Poll))
@@ -109,6 +115,26 @@ public class CaptureValidator(IStorage storage) : ICaptureValidator
         else if (!CapturePollInterval.TryParse(source.Poll, out _))
         {
             messages.Add(new($"'{source.Poll}' is not a valid poll interval - use a number followed by s, m, h or d, e.g. '5m'"));
+        }
+
+        ValidateEnvelopeAndPaging(source, messages);
+    }
+
+    static void ValidateEnvelopeAndPaging(SourceDefinition source, List<CaptureValidationMessage> messages)
+    {
+        if (!CapturePaging.TryParse(source.Paging, out _, out var problem))
+        {
+            messages.Add(new(problem));
+        }
+
+        if (!string.IsNullOrWhiteSpace(source.Pages) && !(int.TryParse(source.Pages, out var pages) && pages > 0))
+        {
+            messages.Add(new($"'{source.Pages}' is not a valid page limit - use a positive whole number, e.g. 'pages 20'"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(source.Pages) && string.IsNullOrWhiteSpace(source.Paging))
+        {
+            messages.Add(new("A page limit needs paging - add a 'paging' setting or remove 'pages'"));
         }
     }
 

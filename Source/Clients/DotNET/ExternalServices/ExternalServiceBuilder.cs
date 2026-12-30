@@ -22,6 +22,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     ExternalServiceEndpointType _type = ExternalServiceEndpointType.Http;
     string _url = string.Empty;
     OneOf<BasicAuthorization, BearerTokenAuthorization, OAuthAuthorization>? _authorization;
+    ManagedIdentityAuthorization? _managedIdentity;
     byte[]? _grpcDescriptorSet;
     string _host = string.Empty;
     int _port;
@@ -73,6 +74,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithBasicAuth(string username, string password)
     {
+        _managedIdentity = null;
         _authorization = new(new BasicAuthorization { Username = username, Password = password });
 
         return this;
@@ -81,6 +83,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithBearerToken(string token)
     {
+        _managedIdentity = null;
         _authorization = new(new BearerTokenAuthorization { Token = token });
 
         return this;
@@ -89,6 +92,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithOAuth(string authority, string clientId, string clientSecret)
     {
+        _managedIdentity = null;
         _authorization = new(new OAuthAuthorization { Authority = authority, ClientId = clientId, ClientSecret = clientSecret });
 
         return this;
@@ -97,7 +101,17 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithOAuth(string authority, string clientId, string clientSecret, string scope)
     {
+        _managedIdentity = null;
         _authorization = new(new OAuthAuthorization { Authority = authority, ClientId = clientId, ClientSecret = clientSecret, Scope = scope });
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder WithManagedIdentity(string scope, string? clientId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+        _authorization = null;
+        _managedIdentity = new ManagedIdentityAuthorization { ClientId = clientId ?? string.Empty, Scope = scope };
         return this;
     }
 
@@ -149,6 +163,14 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         AddGrpc(name, ExternalServiceOperationRole.Upsert, method, keyField, bodyField);
 
     /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcUpsert(string name, string method, string keyField, ExternalServiceIdempotency idempotency, string bodyField = "") =>
+        AddGrpc(name, ExternalServiceOperationRole.Upsert, method, keyField, bodyField, idempotency);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcRemove(string name, string method, string keyField, ExternalServiceIdempotency idempotency) =>
+        AddGrpc(name, ExternalServiceOperationRole.Remove, method, keyField, string.Empty, idempotency);
+
+    /// <inheritdoc/>
     public IExternalServiceBuilder GrpcRemove(string name, string method, string keyField) =>
         AddGrpc(name, ExternalServiceOperationRole.Remove, method, keyField, string.Empty);
 
@@ -180,6 +202,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
             {
                 Url = _url,
                 Authorization = _authorization,
+                ManagedIdentity = _managedIdentity,
                 Headers = _headers
             };
         }
@@ -214,6 +237,13 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         };
     }
 
+    static Contracts.ExternalServices.ExternalServiceOperationIdempotency ToContract(ExternalServiceIdempotency? idempotency) => idempotency switch
+    {
+        ExternalServiceIdempotency.Idempotent => Contracts.ExternalServices.ExternalServiceOperationIdempotency.Idempotent,
+        ExternalServiceIdempotency.NotIdempotent => Contracts.ExternalServices.ExternalServiceOperationIdempotency.NotIdempotent,
+        _ => Contracts.ExternalServices.ExternalServiceOperationIdempotency.Unspecified
+    };
+
     static bool IsServiceMethod(string method)
     {
         var slash = method.IndexOf('/', StringComparison.Ordinal);
@@ -232,12 +262,12 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         return this;
     }
 
-    ExternalServiceBuilder AddGrpc(string name, ExternalServiceOperationRole role, string method, string keyField, string bodyField)
+    ExternalServiceBuilder AddGrpc(string name, ExternalServiceOperationRole role, string method, string keyField, string bodyField, ExternalServiceIdempotency? idempotency = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyField);
-        _operations[name] = new ExternalServiceOperation { Role = role, Method = method, KeyField = keyField, BodyField = bodyField };
+        _operations[name] = new ExternalServiceOperation { Role = role, Method = method, KeyField = keyField, BodyField = bodyField, Idempotency = ToContract(idempotency) };
         _grpcOperations.Add(name);
         return this;
     }

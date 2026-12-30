@@ -29,6 +29,8 @@ public class a_sink : Specification
 
     protected virtual ExternalServiceReplay Replay => ExternalServiceReplay.Allowed;
 
+    protected virtual string UpsertVerb => "PUT";
+
     protected virtual string? Remove => "DeleteCustomer";
 
     void Establish()
@@ -59,7 +61,7 @@ public class a_sink : Specification
                     true,
                     new Dictionary<string, ExternalServiceOperation>
                     {
-                        ["PutCustomer"] = new(ExternalServiceOperationRole.Upsert, "PUT", "/customers/{key}"),
+                        ["PutCustomer"] = new(ExternalServiceOperationRole.Upsert, UpsertVerb, "/customers/{key}"),
                         ["DeleteCustomer"] = new(ExternalServiceOperationRole.Remove, "DELETE", "/customers/{key}"),
                         ["GetCustomer"] = new(ExternalServiceOperationRole.Read, "GET", "/customers/{key}")
                     })));

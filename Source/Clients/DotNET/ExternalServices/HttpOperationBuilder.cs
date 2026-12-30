@@ -18,14 +18,31 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     readonly List<string> _bodyOmit = [];
     readonly Dictionary<string, string> _bodyValues = [];
     readonly Dictionary<string, string> _responseMatch = [];
+    readonly Dictionary<string, string> _headerSecrets = [];
+    readonly Dictionary<string, string> _bodySecrets = [];
     bool _withoutBody;
     ExternalServiceOperationBody? _body;
+    ExternalServiceOperationIdempotency _idempotency;
     string _responsePath = string.Empty;
 
     /// <inheritdoc/>
     public IHttpOperationBuilder WithHeader(string key, string value)
     {
         _headers[key] = value;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder Idempotent()
+    {
+        _idempotency = ExternalServiceOperationIdempotency.Idempotent;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder NotIdempotent()
+    {
+        _idempotency = ExternalServiceOperationIdempotency.NotIdempotent;
         return this;
     }
 
@@ -72,9 +89,16 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     }
 
     /// <inheritdoc/>
-    public IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable)
+    public IHttpOperationBuilder WithSecretHeader(string key, string secretName)
     {
-        _bodyValues[serviceName] = "{env:" + environmentVariable + "}";
+        _headerSecrets[key] = secretName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithSecretValue(string serviceName, string secretName)
+    {
+        _bodySecrets[serviceName] = secretName;
         return this;
     }
 
@@ -108,6 +132,9 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
             BodyOmit = _bodyOmit,
             BodyValues = _bodyValues,
             ResponsePath = _responsePath,
-            ResponseMatch = _responseMatch
+            ResponseMatch = _responseMatch,
+            Idempotency = _idempotency,
+            HeaderSecrets = _headerSecrets,
+            BodySecrets = _bodySecrets
         };
 }

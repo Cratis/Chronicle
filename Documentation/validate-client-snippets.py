@@ -32,6 +32,31 @@ BODY_SNIPPETS = {
         IEventStore eventStore = default!;
         var token = "token";
     """,
+    "external-services/write-operations/register-http-idempotency": """
+        IEventStore eventStore = default!;
+    """,
+    "external-services/managed-identity": """
+        IEventStore eventStore = default!;
+    """,
+    "external-services/write-operations/register-http-secrets": """
+        IEventStore eventStore = default!;
+        var apiKey = "key";
+        var clientSecret = "secret";
+        var customerId = "acme";
+        var customerToken = "token";
+    """,
+    "secrets/set-and-remove": """
+        IEventStore eventStore = default!;
+        var apiKey = "key";
+        var tenantApiKey = "tenant-key";
+        var token = "token";
+    """,
+    "code-analysis/chr0086/violation": """
+        IEventStore eventStore = default!;
+    """,
+    "code-analysis/chr0086/fix": """
+        IEventStore eventStore = default!;
+    """,
     "external-services/write-operations/register-grpc": """
         IEventStore eventStore = default!;
     """,
@@ -279,6 +304,7 @@ DECLARATION_NAMESPACE_ALIASES = {
 DECLARATION_NAMESPACES = {
     "sinks/external-service/declare-sink": "Cratis.Chronicle.Documentation.ExternalServiceSinkDeclare",
     "sinks/external-service/disallow-replay": "Cratis.Chronicle.Documentation.ExternalServiceSinkDisallowReplay",
+    "sinks/external-service/allow-replay": "Cratis.Chronicle.Documentation.ExternalServiceSinkAllowReplay",
     "contributing/kernel/grain-interfaces/add-a-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/grain-interfaces/forward-the-old-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/patches/index/basic-structure": "Cratis.Chronicle.Patches",

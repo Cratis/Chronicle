@@ -1012,6 +1012,30 @@
         {
             "prefix": "ThirdParty.IExternalPayload`1.",
             "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.for_DatabaseSecretStore.",
+            "weight": 0.5
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.for_SecretCommands.",
+            "weight": 0.5
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.for_SecretResolver.",
+            "weight": 0.5
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.given.InMemorySecretStore.",
+            "weight": 0.5
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.given.RecordingLogger`1.",
+            "weight": 0.5
+        },
+        {
+            "prefix": "Cratis.Chronicle.Secrets.given.a_database_secret_store.",
+            "weight": 0.5
         }
     ]
 }

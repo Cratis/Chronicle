@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.System;
 using Cratis.Chronicle.Storage.MongoDB.Patching;
 using Cratis.Chronicle.Storage.MongoDB.Security;
 using Cratis.Chronicle.Storage.Patching;
+using Cratis.Chronicle.Storage.Secrets;
 using Cratis.Chronicle.Storage.Security;
 using MongoDB.Driver;
 
@@ -34,6 +35,9 @@ public class SystemStorage(IDatabase database) : ISystemStorage
 
     /// <inheritdoc/>
     public IPatchStorage Patches { get; } = new PatchStorage(database);
+
+    /// <inheritdoc/>
+    public ISecretStorage Secrets { get; } = new Secrets.SecretStorage(database);
 
     /// <inheritdoc/>
     public async Task<SystemInformation?> GetSystemInformation()

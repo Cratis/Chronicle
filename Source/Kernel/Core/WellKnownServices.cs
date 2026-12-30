@@ -89,6 +89,11 @@ public static class WellKnownServices
     public const string ExternalServices = "ExternalServices";
 
     /// <summary>
+    /// The name of the Secrets service.
+    /// </summary>
+    public const string Secrets = "Secrets";
+
+    /// <summary>
     /// The name of the Captures service.
     /// </summary>
     public const string Captures = "Captures";

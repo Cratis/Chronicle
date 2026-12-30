@@ -8,6 +8,7 @@ using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.ExternalServices;
 using Cratis.Chronicle.Observation.Webhooks.Validation;
+using Cratis.Chronicle.Secrets;
 
 namespace Cratis.Chronicle.Sinks;
 
@@ -16,7 +17,8 @@ namespace Cratis.Chronicle.Sinks;
 /// </summary>
 /// <param name="service">The <see cref="ExternalServiceDefinition"/>.</param>
 /// <param name="httpClientFactory">The <see cref="IExternalServiceHttpClientFactory"/>.</param>
-public class HttpExternalServiceTransport(ExternalServiceDefinition service, IExternalServiceHttpClientFactory httpClientFactory) : IExternalServiceTransport
+/// <param name="secrets">The <see cref="ISecretResolver"/> that finds the stored secrets an operation declares. Without it an operation that declares a secret fails.</param>
+public class HttpExternalServiceTransport(ExternalServiceDefinition service, IExternalServiceHttpClientFactory httpClientFactory, ISecretResolver? secrets = null) : IExternalServiceTransport
 {
     /// <inheritdoc/>
     public async Task<JsonObject?> Read(string operation, ExternalServiceKey key, ExternalServiceCall call, CancellationToken cancellationToken)
@@ -78,12 +80,17 @@ public class HttpExternalServiceTransport(ExternalServiceDefinition service, IEx
             request.Headers.TryAddWithoutValidation(header, value);
         }
 
+        foreach (var (header, secretName) in operation.OperationHeaderSecrets)
+        {
+            request.Headers.TryAddWithoutValidation(header, await Secret(name, secretName, $"header '{header}'", key, state, call));
+        }
+
         request.Headers.Remove(ExternalServiceCall.IdempotencyHeader);
         request.Headers.Remove(ExternalServiceCall.CorrelationHeader);
         request.Headers.TryAddWithoutValidation(ExternalServiceCall.IdempotencyHeader, call.IdempotencyKey);
         request.Headers.TryAddWithoutValidation(ExternalServiceCall.CorrelationHeader, call.CorrelationId);
 
-        if (state is not null && ExternalServiceRequestShape.Body(operation, state, current, service.Name.Value, name) is { } body)
+        if (state is not null && ExternalServiceRequestShape.Body(operation, state, current, service.Name.Value, name, await BodySecrets(operation, name, key, state, call)) is { } body)
         {
             request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, ContentTypeOf(operation));
         }
@@ -102,6 +109,50 @@ public class HttpExternalServiceTransport(ExternalServiceDefinition service, IEx
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new ExternalServiceCallFailed(service.Name.Value, name, "the call timed out.", ex);
+        }
+    }
+
+    async Task<IReadOnlyDictionary<string, string>> BodySecrets(ExternalServiceOperation operation, string name, ExternalServiceKey key, JsonObject state, ExternalServiceCall call)
+    {
+        var values = new Dictionary<string, string>();
+        foreach (var (property, secretName) in operation.OperationBodySecrets)
+        {
+            values[property] = await Secret(name, secretName, $"body value '{property}'", key, state, call);
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Resolves a stored secret. A failure names the secret and where it is used, never a value: neither the stored one nor a part of what the backend answered.
+    /// </summary>
+    /// <param name="name">The name of the operation.</param>
+    /// <param name="secretName">The name of the secret as the operation declares it, possibly with placeholders.</param>
+    /// <param name="use">What the secret is used for, for the message.</param>
+    /// <param name="key">The <see cref="ExternalServiceKey"/> of the instance.</param>
+    /// <param name="state">The state of the instance, when it is known.</param>
+    /// <param name="call">The <see cref="ExternalServiceCall"/>.</param>
+    /// <returns>The value.</returns>
+    /// <exception cref="ExternalServiceCallFailed">Thrown when the secret is not stored or cannot be read.</exception>
+    async Task<string> Secret(string name, string secretName, string use, ExternalServiceKey key, JsonObject? state, ExternalServiceCall call)
+    {
+        var resolved = ExternalServiceRequestShape.ResolveText(secretName, key, state, service.Name.Value, name);
+        if (secrets is null)
+        {
+            throw new ExternalServiceCallFailed(service.Name.Value, name, $"the {use} takes the stored secret '{resolved}', but this kernel has no secret store.");
+        }
+
+        try
+        {
+            return await secrets.Resolve(call.EventStore, call.Namespace, resolved);
+        }
+        catch (SecretNotFound)
+        {
+            throw new ExternalServiceCallFailed(service.Name.Value, name, $"the {use} takes the stored secret '{resolved}', which is not stored for event store '{call.EventStore}'.");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new ExternalServiceCallFailed(service.Name.Value, name, $"the stored secret '{resolved}' for the {use} could not be read.", exception);
         }
     }
 

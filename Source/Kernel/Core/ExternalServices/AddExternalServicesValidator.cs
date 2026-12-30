@@ -4,6 +4,7 @@
 using Cratis.Arc.Commands;
 using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Helpers;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
 
@@ -15,13 +16,59 @@ namespace Cratis.Chronicle.ExternalServices;
 internal class AddExternalServicesValidator : CommandValidator<AddExternalServices>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="AddExternalServicesValidator"/> class.
+    /// Initializes a new instance of the <see cref="AddExternalServicesValidator"/> class without operator approvals, so managed identity is refused.
     /// </summary>
     public AddExternalServicesValidator()
+        : this(null)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddExternalServicesValidator"/> class.
+    /// </summary>
+    /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
+    public AddExternalServicesValidator(IExternalServiceTargetPolicy? targetPolicy)
+        : this(targetPolicy, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddExternalServicesValidator"/> class.
+    /// </summary>
+    /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
+    /// <param name="secrets">The <see cref="ISecretResolver"/> that tells whether a secret an operation declares is stored. Without it that is not checked.</param>
+    public AddExternalServicesValidator(IExternalServiceTargetPolicy? targetPolicy, ISecretResolver? secrets)
+    {
+        var managedIdentity = new ExternalServiceManagedIdentityRules(targetPolicy);
+
         RuleFor(_ => _.EventStore).NotEmpty().WithMessage("Event store name is required.");
         RuleFor(_ => _.EventStore).NotSystemEventStore();
         RuleFor(_ => _.ExternalServices).NotEmpty().WithMessage("At least one external service is required.");
+        RuleFor(_ => _).Custom((command, context) =>
+        {
+            foreach (var definition in command.ExternalServices.Where(_ => _.Endpoint?.Http?.ManagedIdentity is not null))
+            {
+                var identity = definition.Endpoint.Http!.ManagedIdentity!;
+                foreach (var problem in managedIdentity.Problems(identity.ClientId, identity.Scope, definition.Endpoint.Http.Url, command.EventStore))
+                {
+                    context.AddFailure(problem);
+                }
+            }
+        });
+        if (secrets is not null)
+        {
+            RuleFor(_ => _).CustomAsync(async (command, context, _) =>
+            {
+                foreach (var definition in command.ExternalServices.Where(_ => _.Endpoint?.Writes is not null))
+                {
+                    foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, definition.Name, definition.Endpoint.Writes))
+                    {
+                        context.AddFailure(problem);
+                    }
+                }
+            });
+        }
+
         RuleForEach(_ => _.ExternalServices).ChildRules(service =>
         {
             service.RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");

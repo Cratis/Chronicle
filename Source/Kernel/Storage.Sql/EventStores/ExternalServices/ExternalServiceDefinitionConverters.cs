@@ -77,11 +77,14 @@ public static class ExternalServiceDefinitionConverters
             BodyOmit = operation.OperationBodyOmit.ToList(),
             BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
             ResponsePath = operation.ResponsePath,
-            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value),
+            Idempotency = operation.Idempotency,
+            HeaderSecrets = operation.OperationHeaderSecrets.ToDictionary(_ => _.Key, _ => _.Value),
+            BodySecrets = operation.OperationBodySecrets.ToDictionary(_ => _.Key, _ => _.Value)
         };
 
     static Concepts.ExternalServices.ExternalServiceOperation ToKernel(this ExternalServiceOperation operation) =>
-        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField, operation.BodyMap?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodyOmit?.ToList(), operation.BodyValues?.ToDictionary(_ => _.Key, _ => _.Value), operation.ResponsePath ?? string.Empty, operation.ResponseMatch?.ToDictionary(_ => _.Key, _ => _.Value));
+        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField, operation.BodyMap?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodyOmit?.ToList(), operation.BodyValues?.ToDictionary(_ => _.Key, _ => _.Value), operation.ResponsePath ?? string.Empty, operation.ResponseMatch?.ToDictionary(_ => _.Key, _ => _.Value), operation.Idempotency, operation.HeaderSecrets?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodySecrets?.ToDictionary(_ => _.Key, _ => _.Value));
 
     static GrpcSchema ToSql(this Concepts.ExternalServices.GrpcSchema schema) =>
         new()
@@ -115,7 +118,12 @@ public static class ExternalServiceDefinitionConverters
                 result.OAuthClientSecret = oauth.ClientSecret;
                 result.OAuthScope = oauth.Scope;
             },
-            none => { });
+            none => { },
+            managedIdentity =>
+            {
+                result.ManagedIdentityClientId = managedIdentity.ClientId.Value;
+                result.ManagedIdentityScope = managedIdentity.Scope.Value;
+            });
 
         return result;
     }
@@ -138,6 +146,10 @@ public static class ExternalServiceDefinitionConverters
                 configuration.OAuthAuthority,
                 configuration.OAuthClientId,
                 configuration.OAuthClientSecret) { Scope = configuration.OAuthScope ?? string.Empty };
+        }
+        else if (configuration.ManagedIdentityScope is not null)
+        {
+            authorization = new Concepts.Security.ManagedIdentityAuthorization(configuration.ManagedIdentityClientId ?? string.Empty, configuration.ManagedIdentityScope);
         }
         else
         {

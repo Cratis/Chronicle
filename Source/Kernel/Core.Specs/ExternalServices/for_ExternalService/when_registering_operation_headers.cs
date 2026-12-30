@@ -139,11 +139,13 @@ public class when_registering_operation_headers : given.stored_headers
         {
             await using var scenario = ChronicleCommandScenario.For<AddExternalServices>();
             scenario.Services.AddSingleton(_storage);
+            scenario.Services.AddSingleton(Substitute.For<IExternalServiceSecrets>().PassingThrough());
             return await scenario.Execute(new AddExternalServices("store", earlier is null ? [definition] : [earlier, definition]));
         }
 
         await using var single = ChronicleCommandScenario.For<AddExternalService>();
         single.Services.AddSingleton(_storage);
+        single.Services.AddSingleton(Substitute.For<IExternalServiceSecrets>().PassingThrough());
         return await single.Execute(new AddExternalService(
             "store",
             definition.Id,

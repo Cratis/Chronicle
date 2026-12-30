@@ -33,7 +33,8 @@ export const AddExternalServiceDialog = () => {
         { label: strings.eventStore.general.externalServices.authTypes.none, value: AuthorizationType.none },
         { label: strings.eventStore.general.externalServices.authTypes.basic, value: AuthorizationType.basic },
         { label: strings.eventStore.general.externalServices.authTypes.bearer, value: AuthorizationType.bearer },
-        { label: strings.eventStore.general.externalServices.authTypes.oauth, value: AuthorizationType.OAuth }
+        { label: strings.eventStore.general.externalServices.authTypes.oauth, value: AuthorizationType.OAuth },
+        { label: strings.eventStore.general.externalServices.authTypes.managedIdentity, value: AuthorizationType.managedIdentity }
     ];
 
     const isUrlValidFormat = (urlString: string): boolean => {
@@ -157,6 +158,19 @@ export const AddExternalServiceDialog = () => {
                             title={strings.eventStore.general.externalServices.dialogs.addExternalService.oauthScope}
                             required={false}
                         />
+                            </>
+                        )}
+                        {authType === AuthorizationType.managedIdentity && (
+                            <>
+                                <InputTextField<AddExternalService>
+                                    value={c => c.managedIdentityClientId}
+                                    title={strings.eventStore.general.externalServices.dialogs.addExternalService.managedIdentityClientId}
+                                    required={false}
+                                />
+                                <InputTextField<AddExternalService>
+                                    value={c => c.managedIdentityScope}
+                                    title={strings.eventStore.general.externalServices.dialogs.addExternalService.managedIdentityScope}
+                                />
                             </>
                         )}
                     </>

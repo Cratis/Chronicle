@@ -428,4 +428,9 @@ public static class DiagnosticIds
     /// An external service sink is combined with the passive or the named sink attribute, which each decide where the read model is stored.
     /// </summary>
     public const string ExternalServiceSinkConflicts = "CHR0085";
+
+    /// <summary>
+    /// A gRPC external service write operation is declared without stating whether repeating it is safe.
+    /// </summary>
+    public const string GrpcOperationIdempotencyNotStated = "CHR0086";
 }

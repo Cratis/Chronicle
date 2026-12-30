@@ -16,5 +16,11 @@ public enum ExternalServiceReplay
     /// <summary>
     /// The state cannot be replayed. The observer that writes it is not replayable.
     /// </summary>
-    None = 1
+    None = 1,
+
+    /// <summary>
+    /// Not stated: replay is allowed when every write operation the sink uses is idempotent, otherwise the state cannot be replayed.
+    /// It is resolved against the registered services, so it is never stored as a decision.
+    /// </summary>
+    Derived = 2
 }

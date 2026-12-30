@@ -43,6 +43,8 @@ internal sealed class FaultingSecretStore(IVaultSecretStore inner) : IVaultSecre
         return version;
     }
 
+    public Task Write(string path, IReadOnlyDictionary<string, string> data) => inner.Write(path, data);
+
     public Task Remove(string path)
     {
         if (FailLockRelease && path == VaultKeyStoreMigrator.MigrationLockPath)

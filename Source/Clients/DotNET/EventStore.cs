@@ -36,6 +36,7 @@ using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Reducers;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Serverless;
 using Cratis.Chronicle.Transactions;
@@ -406,6 +407,7 @@ public partial class EventStore : IEventStore
 
         Webhooks = new Webhooks.Webhooks(EventTypes, this, loggerFactory.CreateLogger<Webhooks.Webhooks>());
         ExternalServices = new ExternalServices.ExternalServices(this, loggerFactory.CreateLogger<ExternalServices.ExternalServices>());
+        Secrets = new Chronicle.Secrets.Secrets(this, loggerFactory.CreateLogger<Chronicle.Secrets.Secrets>());
         _contributions = new(
             new EventStoreSubscriptions.ContributionGateway(_servicesAccessor, Name.Value),
             () => connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities && capabilities.Capabilities.Contains(Contracts.Clients.KernelCapabilities.EventStoreSubscriptionContributions),
@@ -530,6 +532,9 @@ public partial class EventStore : IEventStore
 
     /// <inheritdoc/>
     public IExternalServices ExternalServices { get; }
+
+    /// <inheritdoc/>
+    public ISecrets Secrets { get; }
 
     /// <inheritdoc/>
     public IEventStoreSubscriptions Subscriptions { get; }

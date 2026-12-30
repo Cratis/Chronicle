@@ -98,7 +98,7 @@ public class when_using_database_options : given.stored_headers
         "database",
         "user",
         "synthetic-password",
-        _submitted).Handle(_storage);
+        _submitted).Handle(_storage, Substitute.For<IExternalServiceSecrets>().PassingThrough());
 
     Task UpdateBatch(string id) => new AddExternalServices("store",
     [
@@ -112,7 +112,7 @@ public class when_using_database_options : given.stored_headers
                 Database = new() { Host = "host", Port = 1433, Database = "database", Username = "user", Options = _submitted }
             }
         }
-    ]).Handle(_storage);
+    ]).Handle(_storage, Substitute.For<IExternalServiceSecrets>().PassingThrough());
 
     [Fact] void should_return_a_list_and_two_observations() => _responses.Count.ShouldEqual(3);
     [Fact] void should_keep_option_keys_in_every_response() => _responses.TrueForAll(_ => _.Options.Keys.Order().SequenceEqual(_options.Keys.Order())).ShouldBeTrue();

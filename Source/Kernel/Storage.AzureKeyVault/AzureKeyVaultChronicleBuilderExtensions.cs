@@ -4,9 +4,11 @@
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Setup;
@@ -27,6 +29,7 @@ public static class AzureKeyVaultChronicleBuilderExtensions
     /// With <see cref="Encryption.MigrateFromDefaultStorage"/> set it becomes the primary of a
     /// composite over the default storage instead, so keys that only exist there keep being served and are moved
     /// into Azure Key Vault as they are read.
+    /// The same vault also holds the secrets clients store for the kernel to use (<see cref="ISecretStore"/>), replacing the default database backend.
     /// If compliance encryption storage is not configured, or the type is not <c language="csharp">azure-key-vault</c>, no changes are made.
     /// Authentication is performed via <see cref="DefaultAzureCredential"/>.
     /// </remarks>
@@ -53,6 +56,10 @@ public static class AzureKeyVaultChronicleBuilderExtensions
                 [.. options.Compliance.Encryption.LegacyKeyScopes.Select(scope => new Storage.AzureKeyVault.LegacyScope(scope.EventStore, scope.Namespace))],
                 serviceProvider.GetService<IStorage>() is { } storage ? new Storage.AzureKeyVault.StorageScopeCatalog(storage) : null,
                 serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<Storage.AzureKeyVault.AzureKeyVaultKeyStoreMigrator>()));
+
+        builder.Services.Replace(ServiceDescriptor.Singleton<ISecretStore>(serviceProvider => new Storage.AzureKeyVault.AzureKeyVaultSecrets(
+            new Storage.AzureKeyVault.SecretClientVault(CreateSecretClient(complianceStorage.ConnectionDetails)),
+            serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System)));
 
         return builder.WithComplianceEncryptionKeyStorage(options, (serviceProvider, authority) =>
             new CacheEncryptionKeyStorage(

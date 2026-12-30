@@ -11,7 +11,7 @@ The .NET client exposes the attributes but does not convert them into a `Capture
 
 Choose one source attribute and one key attribute for the capture type. The key identifies the same item across observations, so Chronicle can compare its current and previous values.
 
-- `[ApiCapture(api, Poll = ..., Route = ...)]`
+- `[ApiCapture(api, Poll = ..., Route = ..., Response = ..., Paging = ..., Pages = ...)]`
 - `[WebhookCapture(path)]`
 - `[MessageCapture(topic)]`
 - `[CaptureKey(property)]`
@@ -21,6 +21,8 @@ Choose one source attribute and one key attribute for the capture type. The key 
 [CaptureKey("id")]
 public class InvoiceCapture;
 ```
+
+For a response that wraps its list in an envelope or serves it a page at a time, set `Response` to the dot-separated path to the list, `Paging` to `"url <path>"`, `"token <path> as <parameter>"` or `"link"`, and optionally `Pages` to the most pages to follow, such as `[ApiCapture("InvoicingApi", Route = "/invoices", Response = "data.items", Paging = "url paging.next", Pages = 20)]`. See [Wrapped lists and paging](/chronicle/external-services/#wrapped-lists-and-paging).
 
 In this declaration, `InvoicingApi` names the External Service, `/invoices` selects its route, and `10m` describes polling every ten minutes. If `Route` is not set, the configured service's base URL is used directly. [Register the HTTP service](../external-services.md) with that same name and configure authentication there, not on the capture attribute. See [Configuring authentication](/chronicle/captures/capture-declaration-language/#configuring-authentication) for the boundary between service credentials and capture declarations.
 
