@@ -12,5 +12,5 @@ namespace Cratis.Chronicle.ExternalServices;
 public class ExternalServiceSecretNotEncryptable(string service, string what, Exception inner)
     : Exception(
         $"The {what} of external service '{service}' could not be encrypted with the encryption certificate; " +
-        "an RSA certificate encrypts values only up to a size that depends on its key, so a very long token or header value does not fit.",
+        "the certificate in the ring could not protect it.",
         inner);

@@ -48,7 +48,9 @@ public class ExternalServiceSecrets(IEncryption encryption) : IExternalServiceSe
     /// </summary>
     /// <param name="value">The stored value.</param>
     /// <returns>True when the value is encrypted.</returns>
-    public static bool IsEncrypted(string value) => value.StartsWith($"{Encryption.KeyIdPrefix}:", StringComparison.Ordinal);
+    public static bool IsEncrypted(string value) =>
+        value.StartsWith($"{Encryption.KeyIdPrefix}:", StringComparison.Ordinal) ||
+        value.StartsWith($"{Encryption.EnvelopePrefix}:", StringComparison.Ordinal);
 
     /// <inheritdoc/>
     public ExternalServiceDefinition Protect(ExternalServiceDefinition definition, ExternalServiceDefinition? stored = null)
