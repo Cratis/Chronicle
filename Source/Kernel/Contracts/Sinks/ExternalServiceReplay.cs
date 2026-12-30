@@ -16,5 +16,10 @@ public enum ExternalServiceReplay
     /// <summary>
     /// The state cannot be replayed; the observer is not replayable.
     /// </summary>
-    Disallowed = 1
+    Disallowed = 1,
+
+    /// <summary>
+    /// Not stated; replay is allowed when every write operation the sink uses is idempotent.
+    /// </summary>
+    Derived = 2
 }

@@ -77,11 +77,12 @@ public static class ExternalServiceDefinitionConverters
             BodyOmit = operation.OperationBodyOmit.ToList(),
             BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
             ResponsePath = operation.ResponsePath,
-            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value),
+            Idempotency = operation.Idempotency
         };
 
     static Concepts.ExternalServices.ExternalServiceOperation ToKernel(this ExternalServiceOperation operation) =>
-        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField, operation.BodyMap?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodyOmit?.ToList(), operation.BodyValues?.ToDictionary(_ => _.Key, _ => _.Value), operation.ResponsePath ?? string.Empty, operation.ResponseMatch?.ToDictionary(_ => _.Key, _ => _.Value));
+        new(operation.Role, operation.Method, operation.Route, operation.Headers.ToDictionary(_ => _.Key, _ => _.Value), operation.Body, operation.KeyField, operation.BodyField, operation.BodyMap?.ToDictionary(_ => _.Key, _ => _.Value), operation.BodyOmit?.ToList(), operation.BodyValues?.ToDictionary(_ => _.Key, _ => _.Value), operation.ResponsePath ?? string.Empty, operation.ResponseMatch?.ToDictionary(_ => _.Key, _ => _.Value), operation.Idempotency);
 
     static GrpcSchema ToMongoDB(this Concepts.ExternalServices.GrpcSchema schema) =>
         new()

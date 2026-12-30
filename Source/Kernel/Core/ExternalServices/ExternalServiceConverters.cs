@@ -255,7 +255,8 @@ public static class ExternalServiceConverters
             (operation.BodyOmit ?? []).ToArray(),
             (operation.BodyValues ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
             operation.ResponsePath ?? string.Empty,
-            (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value));
+            (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (ExternalServiceOperationIdempotency)(int)operation.Idempotency);
 
     static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation, bool includeHeaderValues) =>
         new()
@@ -272,7 +273,8 @@ public static class ExternalServiceConverters
             BodyOmit = operation.OperationBodyOmit.ToList(),
             BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
             ResponsePath = operation.ResponsePath,
-            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value),
+            Idempotency = (Contracts.ExternalServices.ExternalServiceOperationIdempotency)(int)operation.Idempotency
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>

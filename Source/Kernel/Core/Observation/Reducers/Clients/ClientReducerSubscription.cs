@@ -344,7 +344,9 @@ public sealed class ClientReducerSubscription(
     async Task<bool> IsReplayable(ReducerDefinition definition)
     {
         var readModel = await storage.GetEventStore(observerKey.EventStore).ReadModels.FindOrDefault(definition.ReadModel);
-        return readModel?.Sink.ExternalService?.IsReplayable ?? true;
+        if (readModel?.Sink.ExternalService is not { } configuration) return true;
+        if (configuration.Replay != Concepts.Sinks.ExternalServiceReplay.Derived) return configuration.IsReplayable;
+        return configuration.IsReplayableAgainst(await storage.GetEventStore(observerKey.EventStore).ExternalServices.GetAll());
     }
 
     async Task SubscribeToObserver(ReducerKey key, ReducerDefinition definition)

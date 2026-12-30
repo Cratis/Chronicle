@@ -91,12 +91,18 @@ message ExternalServiceOperation {
    map<string,string> BodyValues = 11;
    string ResponsePath = 12;
    map<string,string> ResponseMatch = 13;
+   ExternalServiceOperationIdempotency Idempotency = 14;
 }
 enum ExternalServiceOperationBody {
    ReadModel = 0;
    Empty = 1;
    Patch = 2;
    MergePatch = 3;
+}
+enum ExternalServiceOperationIdempotency {
+   Unspecified = 0;
+   Idempotent = 1;
+   NotIdempotent = 2;
 }
 enum ExternalServiceOperationRole {
    Upsert = 0;

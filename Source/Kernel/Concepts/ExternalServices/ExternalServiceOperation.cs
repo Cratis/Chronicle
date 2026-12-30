@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Concepts.ExternalServices;
 /// <param name="BodyValues">HTTP only: properties added to the request body; the key is the name the service expects. A value of <c language="csharp">{env:NAME}</c> is read from the environment variable when the request is built, so a secret is never stored in a definition or an event.</param>
 /// <param name="ResponsePath">HTTP only: the dot separated path in the response to the instance, or to a list that holds it, such as <c language="csharp">items</c>. Empty means the response is the instance.</param>
 /// <param name="ResponseMatch">HTTP only: when the response holds a list, the properties that select the instance; the key is the property in the response, the value a placeholder such as <c language="csharp">{member}</c> or text. A list without a match, or an empty list, means the instance is absent.</param>
+/// <param name="Idempotency">The <see cref="ExternalServiceOperationIdempotency"/> the author states for a write operation. <see cref="ExternalServiceOperationIdempotency.Unspecified"/> resolves from the verb for HTTP and to not idempotent for gRPC; see <see cref="IsIdempotent"/>.</param>
 public partial record ExternalServiceOperation(
     ExternalServiceOperationRole Role,
     string Method,
@@ -30,7 +31,8 @@ public partial record ExternalServiceOperation(
     IReadOnlyCollection<string>? BodyOmit = null,
     IReadOnlyDictionary<string, string>? BodyValues = null,
     string ResponsePath = "",
-    IReadOnlyDictionary<string, string>? ResponseMatch = null)
+    IReadOnlyDictionary<string, string>? ResponseMatch = null,
+    ExternalServiceOperationIdempotency Idempotency = ExternalServiceOperationIdempotency.Unspecified)
 {
     /// <summary>
     /// The placeholder in a route that is replaced by the key of the instance.
@@ -72,4 +74,34 @@ public partial record ExternalServiceOperation(
     /// <returns>The placeholder names, in order, without duplicates.</returns>
     public static IReadOnlyList<string> PlaceholdersOf(string text) =>
         [.. PlaceholderPattern.Matches(text ?? string.Empty).Select(_ => _.Groups["name"].Value).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>
+    /// Gets whether an HTTP verb is idempotent by definition (RFC 9110).
+    /// </summary>
+    /// <param name="verb">The HTTP verb.</param>
+    /// <returns>True for GET, HEAD, OPTIONS, PUT and DELETE; false for every other verb, including POST and PATCH.</returns>
+    public static bool IsIdempotentVerb(string verb) =>
+        verb?.Trim().ToUpperInvariant() switch
+        {
+            "GET" or "HEAD" or "OPTIONS" or "PUT" or "DELETE" => true,
+            _ => false
+        };
+
+    /// <summary>
+    /// Gets whether repeating the operation leaves the same result, which is what lets a sink replay through it.
+    /// A read is always idempotent. A write is what <see cref="Idempotency"/> states; when it is not stated, an HTTP write follows its verb
+    /// (RFC 9110: GET, HEAD, OPTIONS, PUT and DELETE are idempotent, POST and PATCH are not) and a gRPC write is not idempotent.
+    /// </summary>
+    /// <param name="endpointType">The <see cref="ExternalServiceEndpointType"/> of the service the operation belongs to.</param>
+    /// <returns>True when repeating the operation is safe.</returns>
+    public bool IsIdempotent(ExternalServiceEndpointType endpointType)
+    {
+        if (Role == ExternalServiceOperationRole.Read) return true;
+        return Idempotency switch
+        {
+            ExternalServiceOperationIdempotency.Idempotent => true,
+            ExternalServiceOperationIdempotency.NotIdempotent => false,
+            _ => endpointType == ExternalServiceEndpointType.Http && IsIdempotentVerb(Method)
+        };
+    }
 }

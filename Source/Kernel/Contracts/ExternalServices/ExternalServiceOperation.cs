@@ -86,4 +86,10 @@ public class ExternalServiceOperation
     /// </summary>
     [ProtoMember(13)]
     public IDictionary<string, string> ResponseMatch { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets what is stated about repeating a write operation. Unspecified resolves from the verb for HTTP and to not idempotent for gRPC.
+    /// </summary>
+    [ProtoMember(14)]
+    public ExternalServiceOperationIdempotency Idempotency { get; set; }
 }

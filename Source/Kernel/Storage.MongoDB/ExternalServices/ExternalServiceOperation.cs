@@ -69,4 +69,9 @@ public class ExternalServiceOperation
     /// Gets or sets the properties that select the instance in a list.
     /// </summary>
     public IDictionary<string, string> ResponseMatch { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets what is stated about repeating the operation. Stored definitions without it read as unspecified.
+    /// </summary>
+    public ExternalServiceOperationIdempotency Idempotency { get; set; }
 }

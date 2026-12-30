@@ -179,15 +179,24 @@ public class ExternalServiceSink(
 
     string NotListableMessage() => $"The instances of '{definition.Identifier}' are stored in the external service '{configuration.Service}' and cannot be listed or observed through Chronicle.";
 
-    Task EnterReplay()
+    async Task EnterReplay()
     {
-        if (!configuration.IsReplayable)
+        if (configuration.Replay == ExternalServiceReplay.Derived)
+        {
+            var services = new List<ExternalServiceDefinition>();
+            foreach (var target in configuration.Targets) services.Add(await transports.Find(eventStore, target.Service));
+            if (!configuration.IsReplayableAgainst(services))
+            {
+                var offending = configuration.NonIdempotentWrites(services)[0];
+                throw new InvalidOperationException($"The state of '{definition.Identifier}' is stored in the external service '{configuration.Service}', and the operation '{offending.Operation}' of '{offending.Service}' is not idempotent, so it cannot be replayed.");
+            }
+        }
+        else if (!configuration.IsReplayable)
         {
             throw new InvalidOperationException($"The state of '{definition.Identifier}' is stored in the external service '{configuration.Service}' with replay set to None, so it cannot be replayed.");
         }
 
         _replaying = true;
-        return Task.CompletedTask;
     }
 
     ExternalServiceCall CallFor(ExternalServiceKey instance, EventSequenceNumber eventSequenceNumber, string correlationId, int index)
