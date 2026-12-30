@@ -19,12 +19,12 @@ public class Secrets(IEventStore eventStore, ILogger<Secrets> logger) : ISecrets
     readonly IChronicleServicesAccessor _servicesAccessor = (eventStore.Connection as IChronicleServicesAccessor)!;
 
     /// <inheritdoc/>
-    public async Task Set(string name, string value, SecretScope scope = SecretScope.EventStore)
+    public async Task Set(string name, string value, SecretStoreScope scope = SecretStoreScope.EventStore)
     {
         logger.SetSecret(name, scope);
         var service = _servicesAccessor.Services.Secrets;
 
-        if (scope == SecretScope.Global)
+        if (scope == SecretStoreScope.Global)
         {
             (await service.SetGlobalSecret(new SetGlobalSecretRequest { Name = name, Value = value })).EnsureSuccess();
             return;
@@ -40,12 +40,12 @@ public class Secrets(IEventStore eventStore, ILogger<Secrets> logger) : ISecrets
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Remove(string name, SecretScope scope = SecretScope.EventStore)
+    public async Task<bool> Remove(string name, SecretStoreScope scope = SecretStoreScope.EventStore)
     {
         logger.RemoveSecret(name, scope);
         var service = _servicesAccessor.Services.Secrets;
 
-        return scope == SecretScope.Global
+        return scope == SecretStoreScope.Global
             ? (await service.RemoveGlobalSecret(new RemoveGlobalSecretRequest { Name = name })).EnsureSuccess()
             : (await service.RemoveSecret(new RemoveSecretRequest
             {
@@ -56,11 +56,11 @@ public class Secrets(IEventStore eventStore, ILogger<Secrets> logger) : ISecrets
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<SecretInformation>> List()
+    public async Task<IEnumerable<SecretDescription>> List()
     {
         var secrets = await _servicesAccessor.Services.Secrets.AllSecrets(new AllSecretsRequest { EventStore = eventStore.Name }).EnsureSuccess();
-        return secrets.Select(_ => new SecretInformation(_.Name, (SecretScope)(int)_.Scope, _.Namespace ?? string.Empty, _.Modified)).ToArray();
+        return secrets.Select(_ => new SecretDescription(_.Name, (SecretStoreScope)(int)_.Scope, _.Namespace ?? string.Empty, _.Modified)).ToArray();
     }
 
-    string NamespaceOf(SecretScope scope) => scope == SecretScope.Namespace ? eventStore.Namespace.Value : string.Empty;
+    string NamespaceOf(SecretStoreScope scope) => scope == SecretStoreScope.Namespace ? eventStore.Namespace.Value : string.Empty;
 }

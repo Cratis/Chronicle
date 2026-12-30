@@ -2,7 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Contracts.Secrets;
-using SecretScope = Cratis.Chronicle.Secrets.SecretScope;
+using Cratis.Chronicle.Secrets;
 
 namespace Cratis.Chronicle.Specs.Secrets.for_Secrets;
 
@@ -14,7 +14,7 @@ public class when_removing_secrets : given.a_secrets_client
     async Task Because()
     {
         _eventStore = await _secrets.Remove("event-store-secret");
-        _global = await _secrets.Remove("global-secret", SecretScope.Global);
+        _global = await _secrets.Remove("global-secret", SecretStoreScope.Global);
     }
 
     [Fact] void should_remove_an_event_store_secret() => _service.Received(1).RemoveSecret(Arg.Is<RemoveSecretRequest>(_ => _.EventStore == "orders" && _.Namespace == string.Empty && _.Name == "event-store-secret"));

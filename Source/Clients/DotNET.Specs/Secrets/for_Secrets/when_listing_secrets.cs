@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Specs.Secrets.for_Secrets;
 
 public class when_listing_secrets : given.a_secrets_client
 {
-    SecretInformation[] _result;
+    SecretDescription[] _result;
 
     async Task Because()
     {
@@ -25,7 +25,7 @@ public class when_listing_secrets : given.a_secrets_client
     }
 
     [Fact] void should_list_for_the_event_store() => _service.Received(1).AllSecrets(Arg.Is<AllSecretsRequest>(_ => _.EventStore == "orders"));
-    [Fact] void should_map_the_scope() => _result.Select(_ => _.Scope).ShouldEqual([Chronicle.Secrets.SecretScope.Global, Chronicle.Secrets.SecretScope.Namespace]);
+    [Fact] void should_map_the_scope() => _result.Select(_ => _.Scope).ShouldEqual([Chronicle.Secrets.SecretStoreScope.Global, Chronicle.Secrets.SecretStoreScope.Namespace]);
     [Fact] void should_map_the_namespace() => _result[1].Namespace.ShouldEqual("tenant-a");
-    [Fact] void should_only_describe_a_secret_by_name_scope_and_time() => typeof(SecretInformation).GetProperties().Select(_ => _.Name).Where(_ => _ != "EqualityContract").ShouldContainOnly("Name", "Scope", "Namespace", "Modified");
+    [Fact] void should_only_describe_a_secret_by_name_scope_and_time() => typeof(SecretDescription).GetProperties().Select(_ => _.Name).Where(_ => _ != "EqualityContract").ShouldContainOnly("Name", "Scope", "Namespace", "Modified");
 }

@@ -25,21 +25,21 @@ public interface ISecrets
     /// </summary>
     /// <param name="name">The name operations refer to the secret by: 1 to 200 letters, digits or <c language="csharp">- _ . @ :</c>.</param>
     /// <param name="value">The value. It is sent to the kernel and never returned.</param>
-    /// <param name="scope">The <see cref="SecretScope"/>; the event store by default.</param>
+    /// <param name="scope">The <see cref="SecretStoreScope"/>; the event store by default.</param>
     /// <returns>Awaitable task.</returns>
-    Task Set(string name, string value, SecretScope scope = SecretScope.EventStore);
+    Task Set(string name, string value, SecretStoreScope scope = SecretStoreScope.EventStore);
 
     /// <summary>
     /// Removes a secret.
     /// </summary>
     /// <param name="name">The name of the secret.</param>
-    /// <param name="scope">The <see cref="SecretScope"/>; the event store by default.</param>
+    /// <param name="scope">The <see cref="SecretStoreScope"/>; the event store by default.</param>
     /// <returns>True if the secret existed; false otherwise.</returns>
-    Task<bool> Remove(string name, SecretScope scope = SecretScope.EventStore);
+    Task<bool> Remove(string name, SecretStoreScope scope = SecretStoreScope.EventStore);
 
     /// <summary>
     /// Lists the secrets the event store can see: the global ones, its own and those of each of its namespaces. Names and scopes only.
     /// </summary>
-    /// <returns>The <see cref="SecretInformation"/> of each secret.</returns>
-    Task<IEnumerable<SecretInformation>> List();
+    /// <returns>The <see cref="SecretDescription"/> of each secret.</returns>
+    Task<IEnumerable<SecretDescription>> List();
 }

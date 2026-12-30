@@ -218,5 +218,6 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
             context.Request.Headers.TryGetValue("X-Correlation-Id", out var correlation) ? correlation.ToString() : null,
             body,
             context.Request.Headers.TryGetValue("Authorization", out var authorization) ? authorization.ToString() : null,
-            context.Request.Headers.TryGetValue("X-Api-Key", out var apiKey) ? apiKey.ToString() : null));
+            context.Request.Headers.TryGetValue("X-Api-Key", out var apiKey) ? apiKey.ToString() : null,
+            context.Request.Headers.ToDictionary(_ => _.Key, _ => _.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
 }
