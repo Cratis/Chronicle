@@ -236,6 +236,11 @@ public static class WellKnownTableNames
     public const string DataProtectionKeys = "DataProtectionKeys";
 
     /// <summary>
+    /// The table that holds the secrets clients have stored for the kernel to use.
+    /// </summary>
+    public const string Secrets = "Secrets";
+
+    /// <summary>
     /// The table that holds applied patches.
     /// </summary>
     public const string Patches = "Patches";
