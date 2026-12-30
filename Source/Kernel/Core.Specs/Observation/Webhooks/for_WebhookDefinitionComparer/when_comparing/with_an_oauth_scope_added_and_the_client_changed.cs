@@ -1,0 +1,19 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Security;
+
+namespace Cratis.Chronicle.Observation.Webhooks.for_WebhookDefinitionComparer.when_comparing;
+
+public class with_an_oauth_scope_added_and_the_client_changed : given.a_stored_webhook
+{
+    WebhookDefinitionComparisonResult _result;
+
+    async Task Because() => _result = await Compare(
+        new OAuthAuthorization("https://authority.example", "client", "value"),
+        new OAuthAuthorization("https://authority.example", "client", "other") { Scope = "events" });
+
+    [Fact] void should_detect_the_change() => _result.Result.ShouldEqual(WebhookDefinitionCompareResult.Different);
+    [Fact] void should_identify_the_authorization_change() => _result.ChangedProperties!.AuthorizationChanged.ShouldBeTrue();
+    [Fact] void should_affect_delivered_events() => _result.ChangedProperties!.AffectsDeliveredEvents.ShouldBeTrue();
+}

@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Storage.Events.Constraints;
 
 namespace Cratis.Chronicle.Events.Constraints;
 
@@ -39,4 +40,22 @@ public interface IConstraintIndexes
         EventStoreName eventStore,
         IReadOnlyCollection<IConstraintDefinition> previous,
         IReadOnlyCollection<IConstraintDefinition> current);
+
+    /// <summary>
+    /// Start rebuilding stale indexes as <see cref="RebuildStaleIndexes"/> does, and tell which rebuilds are still owed.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the definitions belong to.</param>
+    /// <param name="previous">The definitions registered before the change.</param>
+    /// <param name="current">The definitions registered after the change.</param>
+    /// <param name="covered">The indexes an earlier attempt already started a rebuild for. They are left alone.</param>
+    /// <returns>The <see cref="ConstraintReindexCoverage"/>.</returns>
+    /// <remarks>
+    /// An index that needs no rebuild, because its event sequence is empty for instance, is neither covered nor a shortfall.
+    /// Call it only while <see cref="Releases.ConstraintReindexObligationsFloor"/> is reached.
+    /// </remarks>
+    Task<ConstraintReindexCoverage> RebuildOwedIndexes(
+        EventStoreName eventStore,
+        IReadOnlyCollection<IConstraintDefinition> previous,
+        IReadOnlyCollection<IConstraintDefinition> current,
+        IReadOnlyCollection<ConstraintIndexTarget> covered);
 }

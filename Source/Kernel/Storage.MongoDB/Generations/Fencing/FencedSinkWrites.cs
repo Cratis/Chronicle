@@ -39,6 +39,9 @@ public sealed partial class FencedSinkWrites(IFenceTokenSource tokens, IFencedBa
     public bool IsInBatch => _session.Value is not null || _splitting.Value;
 
     /// <inheritdoc/>
+    bool ISinkWrites.HasActiveTransaction => _session.Value is not null;
+
+    /// <inheritdoc/>
     public async Task<T> InBatch<T>(Func<Task<T>> work)
     {
         if (IsInBatch)
@@ -84,6 +87,10 @@ public sealed partial class FencedSinkWrites(IFenceTokenSource tokens, IFencedBa
     /// <inheritdoc/>
     public Task<UpdateResult> UpdateOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options) =>
         Write(collection, filter, false, options.IsUpsert, update, session => collection.UpdateOneAsync(session, filter, update, options));
+
+    /// <inheritdoc/>
+    public async Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        await Write(collection, filter, false, options.IsUpsert, update, session => collection.FindOneAndUpdateAsync(session, filter, update, options));
 
     /// <inheritdoc/>
     public Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options)

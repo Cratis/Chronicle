@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
@@ -419,12 +420,9 @@ public partial class HandleEventsForObserver(
             var replaying = currentState.EventObservationState == EventObservationState.Replay;
             using var events = new BoundedEventCursor(storageEvents, deliversPages && replaying ? int.MaxValue : maximumEventsPerCall);
 
-            // A failed partition belongs to the retry job working on it. Reading the set once, before the walk,
-            // keeps this step from asking the observer per batch; a partition that starts failing while the walk
-            // is running is caught by the failure path below instead.
-            HashSet<Key> failedPartitions = currentState.SkipFailedPartitions
-                ? [.. await _observer.GetFailedPartitionKeys()]
-                : [];
+            // Keep saved exclusions across restarts and refresh current exclusions on each attempt so the observer
+            // records newly excluded partitions for settlement.
+            var failedPartitions = currentState.SkipFailedPartitions ? await ReadCatchUpExclusions(currentState) : [];
 
             var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
             var maximumPageSize = _options.Value.ReadModels.MaxBatchSize;
@@ -1472,6 +1470,33 @@ public partial class HandleEventsForObserver(
         {
             logger.CancelledAfterHandlingEvents(lastHandledSequenceNumber);
         }
+    }
+
+    /// <summary>
+    /// Reads the walk's saved exclusions and refreshes its current exclusions with the observer.
+    /// </summary>
+    /// <param name="state">The running step's state.</param>
+    /// <returns>The union of the saved and current partitions to skip on this attempt.</returns>
+    async Task<HashSet<Key>> ReadCatchUpExclusions(HandleEventsForObserverState state)
+    {
+        IList<IncompletePartition>? saved = null;
+        try
+        {
+            var jobs = storage.GetEventStore(state.ObserverKey.EventStore).GetNamespace(state.ObserverKey.Namespace).Jobs;
+            var read = await jobs.Read<JobStateWithLastHandledEvent>(state.Id.JobId);
+            if (!read.TryGetError(out var error) || error != Cratis.Choreography.Storage.Jobs.JobError.NotFound)
+            {
+                read.RethrowError();
+            }
+
+            if (read.TryGetResult(out var job)) saved = job.IncompletePartitions;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && ObservationOnlyFailures.CanBeContained(exception))
+        {
+            logger.CatchUpExclusionsCouldNotBeRead(state.ObserverKey, state.Id.JobId, exception);
+        }
+
+        return [.. (saved ?? []).Select(_ => _.Partition), .. await _observer.GetFailedPartitionKeys()];
     }
 
     IEventSequenceStorage GetEventSequenceStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>

@@ -40,6 +40,9 @@ internal static partial class SinkLogging
     [LoggerMessage(LogLevel.Error, "Read model '{ReadModel}' key '{Key}' (partition '{Partition}'): the changeset touches more than {MaxBatchSize} documents (ReadModels.MaxBatchSize) and collection '{Collection}' holds operations that cannot be split safely: {Operations}. Raise ReadModels.MaxBatchSize and retry the partition")]
     internal static partial void RefusedOversizedChangesetSplit(this ILogger<Sink> logger, ReadModelIdentifier readModel, string key, string partition, string collection, int maxBatchSize, string operations);
 
+    [LoggerMessage(LogLevel.Error, "Read model '{ReadModel}': the claimed changeset touches more than {MaxBatchSize} documents (ReadModels.MaxBatchSize) and collection '{Collection}' holds operations that cannot be split safely: {Operations}. Raise ReadModels.MaxBatchSize and retry the partition")]
+    internal static partial void RefusedOversizedClaimedChangesetSplit(this ILogger<Sink> logger, ReadModelIdentifier readModel, string collection, int maxBatchSize, string operations);
+
     [LoggerMessage(LogLevel.Warning, "Read model '{ReadModel}' collapses event sources onto one document, which can only be written exactly once on a MongoDB replica set or mongos. This server is standalone, so a redelivered event may be applied twice")]
     internal static partial void ExactlyOnceNeedsTransactions(this ILogger<Sink> logger, ReadModelIdentifier readModel);
 
@@ -60,4 +63,10 @@ internal static partial class SinkLogging
 
     [LoggerMessage(LogLevel.Error, "Leaving the replay of read model '{ReadModel}' flushed what it held back with {FailedPartitionCount} failed partitions, {UnknownOutcomeCount} of them with an unknown outcome; nothing records them for retry")]
     internal static partial void LeavingReplayWithFailedPartitions(this ILogger<Sink> logger, ReadModelIdentifier readModel, int failedPartitionCount, int unknownOutcomeCount);
+
+    [LoggerMessage(LogLevel.Warning, "The claim capacity for read model '{ReadModel}' was reached; this write is not claimed")]
+    internal static partial void ClaimCapacityReached(this ILogger<Sink> logger, ReadModelIdentifier readModel);
+
+    [LoggerMessage(LogLevel.Warning, "Stale claims on read model '{ReadModel}' could not be removed")]
+    internal static partial void ClaimCleanupFailed(this ILogger<Sink> logger, ReadModelIdentifier readModel);
 }

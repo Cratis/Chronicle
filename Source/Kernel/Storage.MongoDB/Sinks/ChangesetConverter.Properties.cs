@@ -26,7 +26,7 @@ public partial class ChangesetConverter
         // applies the same rule to element-level differences that collide with a child operation or a
         // whole-collection replacement on the same collection.
         var applicableDifferences = propertiesChanged.Differences
-            .Where(_ => !_.PropertyPath.IsMongoDBKey() && !_.PropertyPath.IsSinkOwnedSystemProperty())
+            .Where(_ => !_.PropertyPath.IsMongoDBKey() && !_.PropertyPath.IsSinkOwnedSystemProperty() && !IsClaimBookkeeping(_.PropertyPath))
             .WithoutCollectionConflicts(collectionPathsWithChildOperations, wholeCollectionReplacementPaths)
             .ToArray();
 

@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Monads;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Events.Constraints;
@@ -14,6 +15,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// The key is an <see cref="Concepts.EventSequences.EventSequenceKey"/>. The grain must stay non-reentrant: that is
 /// what keeps two requests from each starting a job for the same constraint. It never calls a job grain.
 /// </remarks>
+[Version(1)]
 public interface IConstraintReindexAdmission : IGrainWithStringKey
 {
     /// <summary>
@@ -25,6 +27,16 @@ public interface IConstraintReindexAdmission : IGrainWithStringKey
     /// Constraints a running job holds with another definition revision are deferred until that job ends.
     /// </remarks>
     Task<Result<JobId, string>> Request(ReindexConstraintsRequest request);
+
+    /// <summary>
+    /// Request a reindex as <see cref="Request"/> does, and tell which constraints are only waiting for one.
+    /// </summary>
+    /// <param name="request">The <see cref="ReindexConstraintsRequest"/>.</param>
+    /// <returns>What became of the constraints, or the reason none of them could be admitted.</returns>
+    /// <remarks>
+    /// Call it only while <see cref="Releases.ConstraintReindexObligationsFloor"/> is reached; an earlier release does not have it.
+    /// </remarks>
+    Task<Result<ConstraintReindexAdmitted, string>> Admit(ReindexConstraintsRequest request);
 
     /// <summary>
     /// Report that a reindex job has ended, starting whatever it leaves to be rebuilt.

@@ -20,7 +20,7 @@ The sink type is `ExternalService`. It names the registered service and the oper
 | Replay | `Allowed` (the default) or `None` |
 | Then | Further services the same state is written to, in order. See [Several services, in order](#several-services-in-order) |
 
-Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. Reading, listing or observing the instances of such a read model through Chronicle is refused with an error naming the service, because Chronicle holds none: read them from the service. Bulk and batch writes and ETag concurrency are not supported.
+Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. A client that registers the read model gets the reason with the gRPC status `FailedPrecondition`. Reading, listing or observing the instances of such a read model through Chronicle is refused with an error naming the service, because Chronicle holds none: read them from the service. Bulk and batch writes and ETag concurrency are not supported.
 
 See [Write operations](../external-services/index.mdx#write-operations) for how the operations are declared on the service and [Writing state to an external service](../clients/dotnet/external-services.md#writing-state-to-an-external-service) for the .NET client.
 

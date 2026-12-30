@@ -22,6 +22,9 @@ internal sealed class RefusalObservingSinkWrites(ISinkWrites writes, Action<stri
     public bool IsInBatch => writes.IsInBatch;
 
     /// <inheritdoc/>
+    bool ISinkWrites.HasActiveTransaction => writes.HasActiveTransaction;
+
+    /// <inheritdoc/>
     public Task<T> InBatch<T>(Func<Task<T>> work) => writes.InBatch(work);
 
     /// <inheritdoc/>
@@ -30,6 +33,10 @@ internal sealed class RefusalObservingSinkWrites(ISinkWrites writes, Action<stri
     /// <inheritdoc/>
     public Task<UpdateResult> UpdateOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options) =>
         Observe(collection, () => writes.UpdateOne(collection, filter, update, options));
+
+    /// <inheritdoc/>
+    public Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        Observe(collection, () => writes.FindOneAndUpdate(collection, filter, update, options));
 
     /// <inheritdoc/>
     public Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options) =>

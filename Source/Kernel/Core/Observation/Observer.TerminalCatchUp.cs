@@ -113,7 +113,7 @@ public partial class Observer
 
             // Only an all-successful job could have reported a scanned position. An incomplete job may have
             // persisted a later position from a different step that successfully handled its entire partition.
-            var scanned = !overflowed && job.Progress.SuccessfulSteps == job.Progress.TotalSteps && job.IncompletePartitions is not { Count: > 0 }
+            var scanned = !overflowed && job.Progress.SuccessfulSteps == job.Progress.TotalSteps
                 ? job.LastScannedEventSequenceNumber
                 : EventSequenceNumber.Unavailable;
             var handled = overflowed ? EventSequenceNumber.Unavailable : job.LastHandledEventSequenceNumber;

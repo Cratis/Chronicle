@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Validation.AspNetCore;
+using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
 using User = Cratis.Chronicle.Storage.Security.User;
 
 namespace Cratis.Chronicle.Server.Authentication;
@@ -26,6 +27,8 @@ namespace Cratis.Chronicle.Server.Authentication;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    const string MultiScheme = "MultiScheme";
+
     /// <summary>
     /// Adds Chronicle authentication services.
     /// </summary>
@@ -116,6 +119,10 @@ public static class ServiceCollectionExtensions
         var bearerScheme = chronicleOptions.Authentication.UseInternalAuthority ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme : JwtBearerDefaults.AuthenticationScheme;
         var authentication = chronicleOptions.Authentication;
 
+        // The internal authority registers its bearer handler only when the OAuth Authority feature is on. Without that
+        // handler no bearer credential is validated, so an Identity ticket is not considered either.
+        var hasBearerHandler = !authentication.UseInternalAuthority || chronicleOptions.Features.OAuthAuthority;
+
         // With a trusted proxy authenticating HTTP callers, the Workbench's own password sign-in is not offered.
         // The token endpoint stays: gRPC clients still exchange their client credentials there.
         if (authentication.Http.IsTrustedProxy)
@@ -128,17 +135,20 @@ public static class ServiceCollectionExtensions
         // Use a policy scheme that tries cookie first, then bearer token
         var authBuilder = services.AddAuthentication(options =>
         {
-            options.DefaultScheme = "MultiScheme";
+            options.DefaultScheme = MultiScheme;
             options.DefaultChallengeScheme = bearerScheme;
         })
-        .AddPolicyScheme("MultiScheme", "Cookie or Bearer", options =>
+        .AddPolicyScheme(MultiScheme, "Cookie or Bearer", options =>
         {
             options.ForwardDefaultSelector = context =>
             {
                 // Explicit bearer credentials take precedence over an ambient browser cookie.
-                if (context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                var authorization = context.Request.Headers.Authorization.ToString();
+                if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                 {
-                    return bearerScheme;
+                    return hasBearerHandler && IdentityBearerTicket.Applies(context, authorization, MultiScheme)
+                        ? IdentityConstants.BearerScheme
+                        : bearerScheme;
                 }
 
                 // A trusted proxy's identity headers, on an HTTP request. The handler still checks that the peer is a
@@ -178,7 +188,9 @@ public static class ServiceCollectionExtensions
 
         if (authentication.Http.IsTrustedProxy)
         {
-            authBuilder.AddScheme<AuthenticationSchemeOptions, TrustedProxyAuthenticationHandler>(TrustedProxyAuthenticationHandler.SchemeName, null);
+            // This handler has no challenge of its own; a refused caller still gets a WWW-Authenticate header.
+            authBuilder.AddScheme<AuthenticationSchemeOptions, TrustedProxyAuthenticationHandler>(TrustedProxyAuthenticationHandler.SchemeName, options =>
+                options.ForwardChallenge = IdentityConstants.BearerScheme);
         }
 
         // Add cookie authentication for Identity API endpoints
@@ -190,17 +202,28 @@ public static class ServiceCollectionExtensions
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.ExpireTimeSpan = TimeSpan.FromDays(14);
             options.SlidingExpiration = true;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.TryAdd(HeaderNames.WWWAuthenticate, "Bearer");
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
         });
 
         // Add claims transformation to include Chronicle-specific claims
         services.AddScoped<IClaimsTransformation, ChronicleClaimsTransformation>();
 
         services.AddAuthorizationBuilder()
-            .AddAdministratorPolicies("MultiScheme", IdentityConstants.BearerScheme)
+            .AddAdministratorPolicies(MultiScheme)
 
             // Require authentication for all endpoints except those with [AllowAnonymous]
             // This applies zero-trust security across all gRPC services and HTTP endpoints
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder("MultiScheme", IdentityConstants.BearerScheme)
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(MultiScheme)
                 .RequireAuthenticatedUser()
                 .Build());
 

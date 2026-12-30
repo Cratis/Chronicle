@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
@@ -31,6 +32,12 @@ public partial class Observer
 
     static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? skip.Start ?? round.From;
 
+    /// <summary>Checks whether the concluding job carries individual exclusions to settle.</summary>
+    /// <param name="job">The stored job, if read.</param>
+    /// <returns>Whether an exclusion list is present and usable.</returns>
+    static bool HasSavedCatchUpExclusions(JobStateWithLastHandledEvent? job) =>
+        job is { IncompletePartitionsOverflowed: false, IncompletePartitions.Count: > 0 };
+
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
         var round = new CatchUpSkipRound(from);
@@ -48,7 +55,7 @@ public partial class Observer
     bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
 
     HashSet<Key> CatchUpCoverageExclusions() => _catchUpSkipRound is { } round
-        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key)]
+        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key), .. round.ExcludedForOwnCatchUp]
         : [];
 
     /// <summary>
@@ -63,26 +70,82 @@ public partial class Observer
         _catchUpSkipRound is { Concluding: false } && !IsOwnedByObserverReplay() ? State.ReplayingPartitions : [];
 
     /// <summary>
+    /// Gets the partitions already owed by the current catch-up, including retries that read past its start.
+    /// </summary>
+    /// <returns>Keys the catch-up must leave to its own settlement.</returns>
+    IEnumerable<Key> PartitionsOwedByCatchUp() =>
+        _catchUpSkipRound is { Concluding: false } round && !IsOwnedByObserverReplay() && State.RunningState != ObserverRunningState.Replaying
+            ? round.Skips.Where(_ => _.Value.HandedOut || _.Value.Reach is not null).Select(_ => _.Key)
+            : [];
+
+    /// <summary>
     /// Remembers the partitions handed out to be left out while catch-up is preparing or running.
     /// </summary>
-    /// <param name="failed">The failed and replaying partitions in the list being returned.</param>
-    /// <remarks>
-    /// Operator retry and production catch-up use the same list. If one reads before recovery and the walk reads
-    /// after it, settlement can deliver an event twice. This is accepted rather than changing the grain contract.
-    /// </remarks>
-    void RecordCatchUpSkips(IEnumerable<Key> failed)
+    /// <param name="excluded">The partitions the round will leave out.</param>
+    void RecordCatchUpSkips(IEnumerable<Key> excluded)
     {
         if (_catchUpSkipRound is not { Concluding: false } round) return;
-        foreach (var partition in failed)
+        foreach (var partition in excluded)
         {
             var skip = round.Skips.GetValueOrDefault(partition);
             round.Skips[partition] = skip with { HandedOut = true };
+            round.ExcludedForOwnCatchUp.Remove(partition);
         }
+    }
+
+    /// <summary>
+    /// Remembers exclusions for which a partition catch-up, not this round, owns the unread events.
+    /// </summary>
+    /// <param name="partitions">The partitions with unsettled catch-ups.</param>
+    void RecordOwnCatchUpExclusions(IEnumerable<Key> partitions)
+    {
+        if (_catchUpSkipRound is not { Concluding: false } round) return;
+        round.ExcludedForOwnCatchUp.UnionWith(partitions.Where(partition => !HasCatchUpSkip(partition)));
     }
 
     void RememberCatchUpSkipOwner(Key partition)
     {
         if (_catchUpSkipRound is { Concluding: false } round) round.Skips.TryAdd(partition, default);
+    }
+
+    /// <summary>Reads the job state only when there is no in-memory round.</summary>
+    /// <param name="jobId">The job registering its scope.</param>
+    /// <returns>The stored job, if it is needed and exists.</returns>
+    Task<JobStateWithLastHandledEvent?> ReadCatchUpJobForSkipRound(JobId jobId) =>
+        _catchUpSkipRound is null && jobId != JobId.NotSet ? TryReadCatchUpExclusions(jobId) : Task.FromResult<JobStateWithLastHandledEvent?>(null);
+
+    async Task<JobStateWithLastHandledEvent?> TryReadCatchUpExclusions(JobId jobId)
+    {
+        try
+        {
+            return await ReadConcludingCatchUpJob(jobId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && ObservationOnlyFailures.CanBeContained(exception))
+        {
+            // Registration knows its scope without this list, and a complete conclusion only gets here when its in-memory round has the exclusions.
+            logger.CatchUpExclusionsCouldNotBeRead(jobId, _observerKey, exception);
+            return null;
+        }
+    }
+
+    /// <summary>Seeds a new round from the saved exclusions, including keys that have not recovered yet.</summary>
+    /// <param name="job">The stored job.</param>
+    void RestoreCatchUpSkipRound(JobStateWithLastHandledEvent? job)
+    {
+        if (_catchUpSkipRound is not null || job is not { Request: CatchUpObserverRequest request, IncompletePartitions: { } excluded }) return;
+        BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
+        RecordCatchUpSkips(excluded.Select(_ => _.Partition));
+    }
+
+    /// <summary>Merges saved keys into the concluding round without taking work owned by another job.</summary>
+    /// <param name="jobId">The concluding job.</param>
+    /// <param name="job">The stored state, if read.</param>
+    /// <returns>The round with merged keys, or null if there was no list to merge.</returns>
+    CatchUpSkipRound? MergeSavedCatchUpExclusions(JobId jobId, JobStateWithLastHandledEvent? job)
+    {
+        if (job is not { IncompletePartitionsOverflowed: false, IncompletePartitions: { Count: > 0 } incomplete }) return null;
+        var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber)!;
+        return AddIncompleteCatchUpPartitions(jobId, from, incomplete);
     }
 
     CatchUpSkipRound? AddIncompleteCatchUpPartitions(JobId job, EventSequenceNumber from, IList<IncompletePartition> partitions)
@@ -94,7 +157,7 @@ public partial class Observer
         foreach (var partition in partitions)
         {
             var key = partition.Partition;
-            if (CatchUpSkipHasOwner(key, releasedOwnClaim: false) || _shadowClaims.ClaimFor(key) is not null) continue;
+            if (round.ExcludedForOwnCatchUp.Contains(key) || CatchUpSkipHasOwner(key, releasedOwnClaim: false) || _shadowClaims.ClaimFor(key) is not null) continue;
             var alreadyInRound = round.Skips.TryGetValue(key, out var skip);
             var handled = partition.LastHandledEventSequenceNumber;
             var reach = handled.IsActualValue && (skip.Reach is null || handled > skip.Reach) ? handled : skip.Reach;
@@ -366,6 +429,12 @@ public partial class Observer
         public EventSequenceNumber From { get; } = from;
 
         public Dictionary<Key, CatchUpSkip> Skips { get; } = [];
+
+        /// <summary>Gets keys left solely to their own catch-up by this activation.</summary>
+        public HashSet<Key> ExcludedForOwnCatchUp { get; } = [];
+
+        /// <summary>Gets a value indicating whether the walk left out any partition.</summary>
+        public bool HasExclusions => ExcludedForOwnCatchUp.Count > 0 || Skips.Values.Any(_ => _.HandedOut);
 
         public JobId? IncompleteJob { get; set; }
 

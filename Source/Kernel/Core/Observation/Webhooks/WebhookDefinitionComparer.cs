@@ -21,6 +21,8 @@ public class WebhookDefinitionComparer(
     IObjectComparer objectComparer,
     ILogger<WebhookDefinitionComparer> logger) : IWebhookDefinitionComparer
 {
+    static readonly WebhookDefinitionChangedProperties _nothingChanged = new(false, false, false, false, false, false, false, false);
+
     /// <inheritdoc/>
     public async Task<WebhookDefinitionComparisonResult> Compare(
         WebhookKey webhookKey,
@@ -35,12 +37,6 @@ public class WebhookDefinitionComparer(
 
         logger.ComparingDefinitions(webhookKey.WebhookId);
 
-        var sameDeliveryPolicies = first.Signing == second.Signing && first.GenerationDelivery == second.GenerationDelivery;
-        if (sameDeliveryPolicies && objectComparer.Compare(first, second, out _))
-        {
-            return new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Same, null);
-        }
-
         var changedProperties = new WebhookDefinitionChangedProperties(
             EventTypesChanged: !first.EventTypes.SequenceEqual(second.EventTypes),
             TargetUrlChanged: first.Target.Url != second.Target.Url,
@@ -52,8 +48,16 @@ public class WebhookDefinitionComparer(
             EventSequenceIdChanged: first.EventSequenceId != second.EventSequenceId)
         {
             GenerationDeliveryChanged = first.GenerationDelivery != second.GenerationDelivery,
-            SigningChanged = first.Signing != second.Signing
+            SigningChanged = first.Signing != second.Signing,
+            AuthorizationAdded = IsAuthorizationAdded(first.Target.Authorization, second.Target.Authorization)
         };
+
+        // The object comparer compares text by culture and cannot compare two different kinds of authorization,
+        // so the exact comparison above decides whenever it finds a change.
+        if (changedProperties == _nothingChanged && objectComparer.Compare(first, second, out _))
+        {
+            return new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Same, null);
+        }
 
         return new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Different, changedProperties);
     }
@@ -72,6 +76,14 @@ public class WebhookDefinitionComparer(
 
         return true;
     }
+
+    static bool IsAuthorizationAdded(WebhookAuthorization first, WebhookAuthorization second) =>
+        (first.IsT3 && !second.IsT3) || IsOnlyOAuthScopeAdded(first, second);
+
+    static bool IsOnlyOAuthScopeAdded(WebhookAuthorization first, WebhookAuthorization second) =>
+        first.IsT2 && second.IsT2 &&
+        string.IsNullOrEmpty(first.AsT2.Scope) && !string.IsNullOrEmpty(second.AsT2.Scope) &&
+        AreAuthorizationsEqual(first.AsT2 with { Scope = second.AsT2.Scope }, second);
 
     static bool AreTargetAuthorizationsEqual(WebhookAuthorization first, WebhookAuthorization second) =>
         first.IsT4 ? first.AsT4.Equals(second.Value) : AreAuthorizationsEqual(first, second);

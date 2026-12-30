@@ -14,6 +14,7 @@ public class and_an_undeclared_kernel_query_is_called_over_http : given.an_authe
     HttpOutcome _anonymous;
     int _storageCallsWhenAnonymous;
     HttpOutcome _authenticated;
+    HttpOutcome _identityTicketCaller;
 
     void Establish() => _endpoint = MappedEndpoint($"Execute{typeof(IdentityDetails).FullName}.{nameof(IdentityDetails.GetIdentities)}", HttpMethod.Get);
 
@@ -22,6 +23,7 @@ public class and_an_undeclared_kernel_query_is_called_over_http : given.an_authe
         _anonymous = await Send(_endpoint, HttpMethod.Get, Query);
         _storageCallsWhenAnonymous = _storage.ReceivedCalls().Count();
         _authenticated = await Send(_endpoint, HttpMethod.Get, Query, token: _token);
+        _identityTicketCaller = await Send(_endpoint, HttpMethod.Get, Query, token: CreateIdentityTicket());
     }
 
     [Fact] void should_have_the_setting_on() => _arc.RequireAuthenticationByDefault.ShouldEqual(true);
@@ -30,4 +32,5 @@ public class and_an_undeclared_kernel_query_is_called_over_http : given.an_authe
     [Fact] void should_not_run_the_query_for_the_anonymous_caller() => _storageCallsWhenAnonymous.ShouldEqual(0);
     [Fact] void should_not_disclose_identities_to_the_anonymous_caller() => _anonymous.Content.Contains(IdentitySubject).ShouldBeFalse();
     [Fact] void should_return_the_identities_to_the_authenticated_caller() => _authenticated.Content.Contains(IdentitySubject).ShouldBeTrue();
+    [Fact] void should_return_the_identities_to_the_identity_ticket_caller() => _identityTicketCaller.Content.Contains(IdentitySubject).ShouldBeTrue();
 }

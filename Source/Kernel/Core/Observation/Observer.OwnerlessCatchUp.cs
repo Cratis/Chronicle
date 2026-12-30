@@ -104,11 +104,12 @@ public partial class Observer
     /// <param name="failure">The failure to check.</param>
     /// <returns>True when any attempt recorded it.</returns>
     /// <remarks>
-    /// A later attempt, such as one from a replay that failed, does not bring the missing events back.
+    /// A later attempt, such as one from a replay that failed, does not bring the missing events back. A replay start is only
+    /// recorded on such a failure, so it identifies the failure also after the original attempt was trimmed.
     /// </remarks>
     static bool HasLostItsCatchUp(FailedPartition failure) =>
         RefusedRetryAttempt(failure) is not null ||
-        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]));
+        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]) || IsReplayStartMark(_));
 
     static FailedPartitionAttempt? RefusedRetryAttempt(FailedPartition failure) =>
         failure.Attempts.FirstOrDefault(_ => _.Messages.SequenceEqual([ObserverSubscriberResult.RefusedRetryReason]));
