@@ -43,7 +43,7 @@ SourceBlock      = EventsSource
 
 SourceType       = "api" | "webhook" | "message" ;
 
-SourceProperty   = ("api" | "route" | "poll" | "path" | "topic"), LineValue, NL ;
+SourceProperty   = ("api" | "route" | "poll" | "response" | "paging" | "pages" | "path" | "topic"), LineValue, NL ;
 
 EventsSource     = "source", "events", NL,
                    INDENT,

@@ -40,6 +40,22 @@ For an API source, configure the route and polling interval:
 
 - `OnRoute(route)`
 - `PollEvery(interval)`
+- `SelectFromResponse(path)` - the dot-separated path to the list in a response that wraps it in an envelope, such as `data.items`
+- `PagedByNextUrl(path)` - follow the next page's URL found at a path in each response
+- `PagedByNextToken(path, parameter)` - follow a next-page token found at a path, sent as a query parameter
+- `PagedByLinkHeader()` - follow the `rel="next"` target of the `Link` header
+- `MaxPages(pages)` - follow at most this many pages; the kernel's `Captures:MaximumPages` is the upper bound, and reaching the limit with pages remaining fails the poll
+
+```csharp
+builder.FromApi("InvoicingApi", _ => _
+    .OnRoute("/invoices")
+    .PollEvery("10m")
+    .SelectFromResponse("data.items")
+    .PagedByNextToken("meta.cursor", "after")
+    .MaxPages(20))
+```
+
+See [Wrapped lists and paging](/chronicle/external-services/#wrapped-lists-and-paging) for how each paging style behaves.
 
 Register the HTTP [External Service](/chronicle/external-services/) before using its name in `FromApi(api, ...)`. In the example, `InvoicingApi` identifies that service, `/invoices` selects the data to poll, and `10m` sets a ten-minute polling interval. The service holds the base URL and authentication. If you omit the route, the capture uses the base URL directly. See the [.NET registration example](../external-services.md) to configure the service.
 
