@@ -35,6 +35,22 @@ BODY_SNIPPETS = {
     "external-services/write-operations/register-http-idempotency": """
         IEventStore eventStore = default!;
     """,
+    "external-services/managed-identity": """
+        IEventStore eventStore = default!;
+    """,
+    "external-services/write-operations/register-http-secrets": """
+        IEventStore eventStore = default!;
+        var apiKey = "key";
+        var clientSecret = "secret";
+        var customerId = "acme";
+        var customerToken = "token";
+    """,
+    "secrets/set-and-remove": """
+        IEventStore eventStore = default!;
+        var apiKey = "key";
+        var tenantApiKey = "tenant-key";
+        var token = "token";
+    """,
     "code-analysis/chr0086/violation": """
         IEventStore eventStore = default!;
     """,

@@ -119,7 +119,7 @@ await eventStore.ExternalServices.Register("GroupsApi", _ => _
     .HttpDeleteRemove("DeleteMember", "/groups/{group}/members/{member}", _ => _.WithoutBody()));
 ```
 
-A patch is computed from what differs between the state read back and the desired state, so sending it again changes nothing, which is why the example above states it `Idempotent()`: a `PATCH` is not idempotent by its verb. `WithMergePatchBody()` sends a JSON Merge Patch. `WithValue` adds a property with a fixed value to the body; do not use it for a secret. The `WithEnvironmentValue` method of 19.281.0, which read a value from the environment of the Chronicle server, is removed: registering an operation that still sends a `{env:NAME}` value is refused. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
+A patch is computed from what differs between the state read back and the desired state, so sending it again changes nothing, which is why the example above states it `Idempotent()`: a `PATCH` is not idempotent by its verb. `WithMergePatchBody()` sends a JSON Merge Patch. `WithValue` adds a property with a fixed value to the body; do not use it for a secret. The `WithEnvironmentValue` method of 19.281.0, which read a value from the environment of the Chronicle server, is removed: registering an operation that still sends a `{env:NAME}` value is refused. Use a stored secret instead. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
 
 Name the service and its operations on the read model with `[ExternalServiceSink]`:
 
@@ -138,3 +138,21 @@ public record User(string Name, string Group);
 
 `Replay` is not stated by default (`ExternalServiceReplay.Derived`): replay is allowed when every write operation the sink uses is idempotent, otherwise the observer that writes the read model is not replayable. With `ExternalServiceReplay.None` it is never replayable. `ExternalServiceReplay.Allowed` adds nothing the operations do not already allow: it is refused at registration when a write operation is not idempotent, so use it only to make the intent explicit. The difference between an idempotent operation, the `Idempotency-Key` header and the replay policy is explained in [Idempotent operations](/chronicle/external-services/#idempotent-operations). See [External service sink](/chronicle/sinks/external-service/) for what the kernel does with the operations.
 
+
+## Secrets
+
+Store a secret with `eventStore.Secrets` and let an HTTP operation name it. `WithSecretHeader(header, secretName)` sends a header whose value is the secret, and `WithSecretValue(propertyName, secretName)` adds a body property whose value is the secret. The name can hold `{key}`, or a part of a composite key, so each instance is written with its own secret. The kernel resolves the secret when it builds the request, and a service that names a secret that is not stored is refused when it is registered.
+
+```csharp
+await eventStore.Secrets.Set("orders-api-key", apiKey);
+
+await eventStore.ExternalServices.Register("OrdersApi", _ => _
+    .Http("https://orders.example.com")
+    .AllowWrites()
+    .HttpPutUpsert("PutOrder", "/orders/{key}", _ => _
+        .WithSecretHeader("X-Api-Key", "orders-api-key")
+        .WithSecretHeader("X-Customer-Token", "customer-{key}-token")
+        .WithSecretValue("client_secret", "orders-client-secret")));
+```
+
+`ISecrets` has `Set(name, value, scope)`, `Remove(name, scope)` and `List()`. The scope is `SecretStoreScope.EventStore` (the default), `SecretStoreScope.Namespace` for the namespace of the event store the client uses, or `SecretStoreScope.Global`, which needs an administrator. `List()` returns the name, scope, namespace and time each secret was last set, and nothing else: no client can read a value back. See [Secrets](/chronicle/hosting/configuration/secrets/) for scopes, where the secrets are kept and how rotation works.

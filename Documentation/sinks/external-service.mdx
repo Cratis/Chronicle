@@ -59,7 +59,20 @@ The comparison that decides whether to write at all always uses the read model's
 
 ### Secrets
 
-A secret must not be in an event, and a read model that carries compliance metadata is refused. A request value can no longer be read from the environment of the Chronicle server: a database-like server is not started with application secrets in its environment, and one value for every instance cannot carry a secret that differs per resource. A value written `{env:NAME}` is refused when the service is registered, with a message that says environment values are removed. Use a fixed value, or the stored secret reference once it is available. A service that was registered with one before the removal keeps its stored definition and Chronicle still starts, but the write through that operation fails, naming the operation and saying the value is no longer supported, until the service is registered again without it. Chronicle does not write secrets to its log.
+A secret must not be in an event, and a read model that carries compliance metadata is refused. A secret is not compliance data, so it does not change that rule: it is not in the read model at all. An operation **declares** the stored secrets it uses instead of embedding a value or a placeholder in a string:
+
+| Setting | Meaning |
+| --- | --- |
+| Secret header | A header whose value is a stored secret: the header name and the name of the secret |
+| Secret value | A body property whose value is a stored secret: the property name the service expects and the name of the secret |
+
+Store the secret first with the [secret store](/chronicle/hosting/configuration/secrets/), which is write-only. The kernel resolves each secret when it builds the request, from the narrowest scope the namespace and event store see (namespace, then event store, then global), and the value is never put in an event, a read model, a log or an error. The name of a secret can hold `{key}`, or a part of a composite key such as `{group}`, so each instance is written with its own secret: `customer-{key}-token` is `customer-acme-token` for the instance `acme`. That is what makes a per-resource secret possible without keeping it in the event log.
+
+- A fixed header or value and a secret for the same header or property is refused, as is a secret on an operation that sends no body or on a gRPC operation.
+- When the service is registered, a secret that is not stored for the event store in any scope is refused, naming the secret, the operation and the service. A name that holds a placeholder names a different secret for each instance, so it is checked when the first request for an instance is built.
+- When a request is built and the secret is not stored, or cannot be read from its backend, the write fails with a message that names the operation and the secret, never a value, and nothing is sent. The failed partition retries like any other failed write once the secret is stored.
+
+A request value can no longer be read from the environment of the Chronicle server: a database-like server is not started with application secrets in its environment, and one value for every instance cannot carry a secret that differs per resource. A value written `{env:NAME}` is refused when the service is registered, with a message that says environment values are removed and points to the secret declarations above. A service that was registered with one before the removal keeps its stored definition and Chronicle still starts, but the write through that operation fails, naming the operation and saying the value is no longer supported, until the service is registered again without it. Chronicle does not write secrets to its log.
 
 The credentials of the service itself are stored encrypted. See [Credentials are encrypted at rest](/chronicle/external-services/#credentials-are-encrypted-at-rest).
 

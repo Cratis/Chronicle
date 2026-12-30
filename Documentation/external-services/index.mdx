@@ -74,10 +74,16 @@ Registering a service again with the same credentials leaves the stored values a
 | A production kernel has no certificate and a service carries a credential | Registration fails with `EncryptionCertificateNotConfigured`, so nothing is stored in clear text. A service without credentials registers |
 | A value is stored in clear text, from before this release | It is still read and used. The upgrade patch `EncryptExternalServiceCredentials` encrypts every such value once at startup; a value that already carries a key id is skipped, so the patch is safe to repeat |
 | The patch runs with no certificate configured | It logs a warning, changes nothing and does not stop startup. The values are encrypted the next time a client registers the service, which clients do each time they connect |
-| A credential is too long for the certificate | RSA encrypts only short values: about 190 bytes with a 2048-bit key. Registration fails naming the service, and not the value. A long bearer token, such as some JWTs, needs a larger key |
+| A credential is too long for the certificate | A value that RSA cannot encrypt directly, about 190 bytes with a 2048-bit key, such as a JWT bearer token, is stored in an *envelope*: a fresh AES-GCM data key protects the value and the certificate wraps that data key, as `crk2:<key id>:<…>`. The key id is the same as for a short value, so a rotation works the same way, and both forms are read. Short values are still written as `crk1:<key id>:<…>` |
 
 > [!IMPORTANT]
 > A node of an older release cannot read an encrypted value. During a rolling upgrade, register or change services with credentials only after every node runs this release, as for webhook credentials.
+
+### Secrets operations use
+
+A secret that an operation sends is not part of the service definition at all. Store it with the [secret store](../hosting/configuration/secrets.mdx), which is write-only, and let the operation name it for a header value or a body value. The kernel resolves the secret when it builds the request, so the value is not in the service definition, an event, a read model or a log, and an operator changes it by setting the secret again, without redeploying the kernel. A secret can be global, per event store or per namespace; the narrowest one is used. See [Secrets](../sinks/external-service.mdx#secrets) for how an operation declares them.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-http-secrets" />
 
 ### Managed identity
 

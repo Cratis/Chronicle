@@ -17,6 +17,7 @@ The same PFX file supplies three consumers with different behavior when no certi
 | OpenIddict, the internal OAuth authority | Refuses to start when the internal authority is enabled |
 | Webhook credentials | Throws `EncryptionCertificateNotConfigured` on the first encryption or decryption of a nonempty secret |
 | External service credentials | Registering a service that carries a credential fails with `EncryptionCertificateNotConfigured`, as for a webhook; a service with none registers. The [upgrade patch](../external-services/index.mdx#credentials-are-encrypted-at-rest) logs a warning and leaves stored values untouched |
+| Secrets in the default database store | Setting a secret fails with `EncryptionCertificateNotConfigured`, see [Secrets](configuration/secrets.mdx) |
 | Data Protection keys | Writes keys unencrypted; it does not generate a certificate or reject startup |
 
 ## Configuration
@@ -247,6 +248,7 @@ flowchart LR
 | --- | --- |
 | **Data Protection keys** | New keys are protected with the active certificate; any certificate in the ring can unprotect, so keys written before the rotation stay readable |
 | **OpenIddict** — the internal OAuth authority | Every certificate in the ring is registered, so tokens issued under the previous one keep validating. OpenIddict chooses which certificate *issues* by its own rule — it prefers the X.509 key with the furthest expiration date, not the one Chronicle marks active. In a normal rotation the new certificate outlives the old one and the two agree; promote a certificate that expires *earlier* than one still in the ring and OpenIddict keeps issuing under the longer-lived one |
+| **Values too long for the certificate** | RSA encrypts about 190 bytes with a 2048-bit key. A longer value, such as a JWT bearer token, is stored in an envelope: a fresh AES-GCM data key protects the value, the active certificate wraps the data key, and the value is written as `crk2:<key id>:<…>` with the key id of that certificate. A value that fits is still written as `crk1:<key id>:<…>`, and both forms are read with any certificate in the ring, so a rotation works the same way. Webhook credentials, external service credentials and secrets use this |
 | **External service credentials** | The same value encryption as webhook credentials: written with the active certificate, carrying its key id, readable with any certificate in the ring. A value is written again when the service is registered with a changed credential, or when it was not written with the active certificate |
 | **Webhook credentials** — Chronicle's value encryption | Values are written with the active certificate and carry the key id of the certificate that protected them, so a value needing a retired certificate is reported as such instead of failing as if it were corrupt. An existing value is rewritten when the credential is changed, or when the webhook is registered again and the value cannot be read or was not written with the active certificate |
 
