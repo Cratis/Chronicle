@@ -55,16 +55,20 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
                 }
             }
         });
-        RuleFor(_ => _).CustomAsync(async (command, context, _) =>
+        if (secrets is not null)
         {
-            foreach (var definition in command.ExternalServices.Where(_ => _.Endpoint?.Writes is not null))
+            RuleFor(_ => _).CustomAsync(async (command, context, _) =>
             {
-                foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, definition.Name, definition.Endpoint.Writes))
+                foreach (var definition in command.ExternalServices.Where(_ => _.Endpoint?.Writes is not null))
                 {
-                    context.AddFailure(problem);
+                    foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, definition.Name, definition.Endpoint.Writes))
+                    {
+                        context.AddFailure(problem);
+                    }
                 }
-            }
-        });
+            });
+        }
+
         RuleForEach(_ => _.ExternalServices).ChildRules(service =>
         {
             service.RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");

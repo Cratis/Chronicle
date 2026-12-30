@@ -74,13 +74,16 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
             }
         });
 
-        RuleFor(_ => _).CustomAsync(async (command, context, _) =>
+        if (secrets is not null)
         {
-            foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, command.Name, command.Writes))
+            RuleFor(_ => _).CustomAsync(async (command, context, _) =>
             {
-                context.AddFailure(problem);
-            }
-        });
+                foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, command.Name, command.Writes))
+                {
+                    context.AddFailure(problem);
+                }
+            });
+        }
 
         When(_ => _.AuthorizationType == AuthorizationType.Basic, () =>
         {
