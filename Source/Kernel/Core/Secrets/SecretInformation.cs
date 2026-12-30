@@ -10,6 +10,7 @@ namespace Cratis.Chronicle.Secrets;
 /// <summary>
 /// Represents the read model for a stored secret. It describes the secret and never carries its value.
 /// </summary>
+/// <param name="Id">Identifies the secret among those of every scope: the scope, event store, namespace and name. It carries no value.</param>
 /// <param name="Name">The name of the secret.</param>
 /// <param name="Scope">The <see cref="SecretScope"/> the secret is stored in.</param>
 /// <param name="EventStore">The event store of the secret; empty for a global secret.</param>
@@ -17,7 +18,7 @@ namespace Cratis.Chronicle.Secrets;
 /// <param name="Modified">When the secret was last set.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.Secrets)]
-public record SecretInformation(string Name, SecretScope Scope, string EventStore, string Namespace, DateTimeOffset Modified)
+public record SecretInformation(string Id, string Name, SecretScope Scope, string EventStore, string Namespace, DateTimeOffset Modified)
 {
     /// <summary>
     /// Gets the secrets an event store can see: the global ones, its own and those of each of its namespaces. Names and scopes only.

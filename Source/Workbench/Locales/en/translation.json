@@ -95,6 +95,7 @@
             "reducers": "Reducers",
             "reactors": "Reactors",
             "sinks": "Sinks",
+            "secrets": "Secrets",
             "seedData": "Seed Data"
         },
         "system": {
@@ -306,6 +307,44 @@
                     "bearer": "Bearer Token",
                     "oauth": "OAuth (Client Credentials)",
                     "managedIdentity": "Managed identity"
+                }
+            },
+            "secrets": {
+                "title": "Secrets",
+                "empty": "No secrets stored",
+                "neverShown": "The value of a secret is never shown. Set the secret again to replace it.",
+                "actions": {
+                    "set": "Add or replace",
+                    "setGlobal": "Add or replace global",
+                    "remove": "Remove"
+                },
+                "columns": {
+                    "name": "Name",
+                    "scope": "Scope",
+                    "namespace": "Namespace",
+                    "modified": "Last set"
+                },
+                "scopes": {
+                    "global": "Global",
+                    "eventStore": "Event store",
+                    "namespace": "Namespace"
+                },
+                "dialogs": {
+                    "setSecret": {
+                        "title": "Set Secret",
+                        "name": "Name",
+                        "namespace": "Namespace (leave empty for the whole event store)",
+                        "value": "Value (never shown again)"
+                    },
+                    "setGlobalSecret": {
+                        "title": "Set Global Secret",
+                        "name": "Name",
+                        "value": "Value (never shown again)"
+                    },
+                    "removeSecret": {
+                        "title": "Remove Secret",
+                        "message": "Are you sure you want to remove the secret '{name}'? Operations that use it fail until it is stored again."
+                    }
                 }
             },
             "externalServices": {

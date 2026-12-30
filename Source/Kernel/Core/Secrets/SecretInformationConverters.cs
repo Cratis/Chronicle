@@ -18,6 +18,6 @@ static class SecretInformationConverters
             .OrderBy(_ => _.Address.Name, StringComparer.Ordinal)
             .ThenBy(_ => _.Address.Scope)
             .ThenBy(_ => _.Address.Namespace, StringComparer.Ordinal)
-            .Select(_ => new SecretInformation(_.Address.Name, _.Address.Scope, _.Address.EventStore, _.Address.Namespace, _.Modified))
+            .Select(_ => new SecretInformation($"{_.Address.Scope}/{_.Address.EventStore}/{_.Address.Namespace}/{_.Address.Name}", _.Address.Name, _.Address.Scope, _.Address.EventStore, _.Address.Namespace, _.Modified))
             .ToArray();
 }

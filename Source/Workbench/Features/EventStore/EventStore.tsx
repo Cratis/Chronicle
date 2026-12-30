@@ -26,6 +26,7 @@ import { Reactors } from './General/Reactors/Reactors';
 import { ReadModelTypes } from './General/ReadModelTypes/ReadModelTypes';
 import { Webhooks } from './General/Webhooks/Webhooks';
 import { ExternalServices } from './General/ExternalServices/ExternalServices';
+import { Secrets } from './General/Secrets/Secrets';
 import { ReadModels } from './Namespaces/ReadModels/ReadModels';
 import { Pivot } from './Namespaces/Pivot/Pivot';
 import { Patterns } from './Namespaces/Patterns/Patterns';
@@ -84,6 +85,7 @@ export const EventStore = () => {
                 { label: strings.mainMenu.general.readModelTypes, url: 'read-model-types', icon: mdIcons.MdTypeSpecimen },
                 { label: 'Webhooks', url: 'webhooks', icon: mdIcons.MdWebhook },
                 { label: 'External Services', url: 'external-services', icon: mdIcons.MdCloud },
+                { label: strings.mainMenu.general.secrets, url: 'secrets', icon: mdIcons.MdKey },
                 { label: strings.mainMenu.general.captures, url: 'captures', icon: mdIcons.MdCameraAlt },
                 { label: strings.mainMenu.general.projections, url: ':namespace/projections', icon: mdIcons.MdTransform },
                 { label: strings.mainMenu.general.namespaces, url: 'namespaces', icon: mdIcons.MdApps },
@@ -125,6 +127,7 @@ export const EventStore = () => {
                 <Route path={'read-model-types'} element={<ReadModelTypes />} />
                 <Route path={'webhooks'} element={<Webhooks />} />
                 <Route path={'external-services'} element={<ExternalServices />} />
+                <Route path={'secrets'} element={<Secrets />} />
                 <Route path={'captures'} element={<Captures />} />
                 <Route path={'namespaces'} element={<Namespaces />} />
                 <Route path={'seed-data'} element={<EventsSeeding />} />

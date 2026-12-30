@@ -156,6 +156,12 @@ public class SetSecretRequest
 public class SecretInformationResponse
 {
     /// <summary>
+    /// Gets or sets the Id.
+    /// </summary>
+    [ProtoMember(6)]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets the Name.
     /// </summary>
     [ProtoMember(1)]

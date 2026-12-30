@@ -58,6 +58,7 @@ internal sealed class Secrets(
     static global::Cratis.Chronicle.Contracts.Secrets.SecretInformationResponse ToSecretInformationResponse(global::Cratis.Chronicle.Secrets.SecretInformation source) =>
         new()
         {
+            Id = source.Id,
             Name = source.Name,
             Scope = (global::Cratis.Chronicle.Contracts.Secrets.SecretScope)source.Scope,
             EventStore = source.EventStore,
