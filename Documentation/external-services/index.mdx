@@ -81,7 +81,7 @@ Chronicle stores the credentials of an external service encrypted with the [encr
 - the password of a database endpoint;
 - the value of a *sensitive* header, on the service and on a write operation. A header is sensitive when its name contains `auth`, `token`, `secret`, `password`, `passwd`, `credential`, `api-key`, `apikey`, `api_key`, `cookie`, `signature`, `session` or `private`, ignoring case, which covers `Authorization`, `Proxy-Authorization`, `Cookie` and the usual `X-Api-Key` and `X-Auth-Token` names. The other header values, such as `Accept`, are stored as given.
 
-What a client gets back never includes a credential. The list and observe queries, the Workbench and the CLI return the authorization type, the header names, and whether each header has a value, and nothing else: no password, token, client secret or header value, encrypted or not. The values are decrypted only in the memory of the kernel, when it builds a request.
+What a client gets back never includes a credential. The list and observe queries and the Workbench return the authorization type, the header names, and whether each header has a value, and nothing else: no password, token, client secret or header value, encrypted or not. The values are decrypted only in the memory of the kernel, when it builds a request.
 
 Registering a service again with the same credentials leaves the stored values as they are. Registering it with a changed credential, or after the active certificate changed, writes it again.
 
