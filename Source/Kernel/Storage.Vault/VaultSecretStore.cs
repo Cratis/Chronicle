@@ -126,6 +126,14 @@ internal class VaultSecretStore(IVaultClient vaultClient, string? mountPointName
     }
 
     /// <inheritdoc/>
+    public Task Write(string path, IReadOnlyDictionary<string, string> data) =>
+        vaultClient.V1.Secrets.KeyValue.V2.WriteSecretAsync(
+            TransportPath(path),
+            data.ToDictionary(field => field.Key, field => (object)field.Value, StringComparer.Ordinal),
+            checkAndSet: null,
+            mountPoint: _mountPoint);
+
+    /// <inheritdoc/>
     public Task Remove(string path) => vaultClient.V1.Secrets.KeyValue.V2.DeleteMetadataAsync(TransportPath(path), mountPoint: _mountPoint);
 
     static string TransportPath(string path) => string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
