@@ -130,7 +130,7 @@ public partial class InMemorySink
                     var collection = state.EnsureCollection<ExpandoObject, object>(childAdded.ChildrenProperty, childAdded.ArrayIndexers);
                     var schema = _writeSchema.GetSchemaForPropertyPath(childAdded.ChildrenProperty);
                     var child = PropertyValueConversion.PrepareForWrite(schema, _writeTypeFormats, childAdded.State);
-                    collection.InsertChild((ExpandoObject)Detached(child)!, childAdded.Ordering, childAdded.IdentifiedByProperty);
+                    collection.InsertChild(Detached(child)!, childAdded.Ordering, childAdded.IdentifiedByProperty);
                     break;
 
                 case ChildRemoved childRemoved:
