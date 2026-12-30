@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+        <RunAnalyzers>false</RunAnalyzers>
+        <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+        <EnableNETAnalyzers>false</EnableNETAnalyzers>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../Source/Infrastructure/Infrastructure.csproj" />
+        <ProjectReference Include="../../Source/Clients/DotNET/DotNET.csproj" />
+        <ProjectReference Include="../../Source/Clients/Aspire/Aspire.csproj" />
+        <ProjectReference Include="../../Source/Clients/AspNetCore/AspNetCore.csproj" />
+        <ProjectReference Include="../../Source/Clients/Testing/Testing.csproj" />
+        <ProjectReference Include="../../Source/Clients/Workbench/Workbench.csproj" />
+        <ProjectReference Include="../../Source/Clients/XUnit.Integration.v3/XUnit.Integration.v3.csproj" />
+        <ProjectReference Include="../../Source/Kernel/Contracts/Contracts.csproj" />
+        <ProjectReference Include="../../Source/Kernel/Core/Core.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <ProjectReference Include="../../Source/Kernel/Grpc/Grpc.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <ProjectReference Include="../../Source/Kernel/Storage/Storage.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <ProjectReference Include="../../Source/Kernel/Concepts/Concepts.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <ProjectReference Include="../../Source/Kernel/Storage.Sql/Storage.Sql.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <ProjectReference Include="../../Source/Kernel/Storage.InMemory/Storage.InMemory.csproj">
+            <Aliases>KernelStorageSql</Aliases>
+        </ProjectReference>
+        <PackageReference Include="MongoDB.Driver" />
+        <PackageReference Include="Cratis.Choreography" />
+        <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+        <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+        <PackageReference Include="Cratis.Specifications" />
+        <PackageReference Include="Cratis.Specifications.XUnit.v3" />
+        <PackageReference Include="NSubstitute" />
+    </ItemGroup>
+</Project>

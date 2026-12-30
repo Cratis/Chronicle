@@ -7,6 +7,22 @@ description: Cratis Chronicle External Services store named HTTP, gRPC and datab
 
 An External Service in Cratis Chronicle is a named HTTP, gRPC or database connection owned by an event store. Configure one before defining an API [capture](../captures/index.mdx) so the capture can refer to a name instead of carrying the service's URL and authentication. A service is read only unless you allow writes: with [write operations](#write-operations), a read model or reducer can also be [stored in it](../sinks/external-service.mdx).
 
+## Kernel versions
+
+The features of this page arrived in these releases of the Chronicle kernel. A client that uses one of them needs a kernel at least that new.
+
+| Feature | Kernel |
+| --- | --- |
+| HTTP and gRPC services, captures that read them, [write operations](#write-operations) and the [external service sink](../sinks/external-service.mdx) | 19.280.0 |
+| [Idempotent operations](#idempotent-operations) and the sink replay policy derived from them | 19.283.0 |
+| [Credentials encrypted at rest](#credentials-are-encrypted-at-rest), with the `EncryptExternalServiceCredentials` upgrade patch | 19.283.0 |
+| The write-only [secret store](../hosting/configuration/secrets.mdx), and [operations that use stored secrets](#secrets-operations-use) | 19.283.0 |
+| [Managed identity](#managed-identity) for a service | 19.283.0 |
+| [Response path and paging](#wrapped-lists-and-paging) of an API capture, and `Captures:MaximumPages` | 19.283.0 |
+| `{env:NAME}` values removed from operations | 19.283.0 |
+
+See [Upgrading to 19.283.0](../upgrading/index.md#external-services-in-192830) for what changes for an existing deployment.
+
 ## Why External Services
 
 When several captures read the same API, they can reference one External Service. The service holds the base URL, credentials, and headers; each capture chooses its route and polling interval. Register that connection as `CustomersApi`, for example, then reference it with `api CustomersApi` without copying its authentication credentials into each declaration.
@@ -163,7 +179,7 @@ Replaying a read model into a service is only safe when sending a write again le
 | HTTP, stated | The operation is declared idempotent or not idempotent. What is stated always wins |
 | HTTP, not stated | The verb is `GET`, `HEAD`, `OPTIONS`, `PUT` or `DELETE` (RFC 9110). `POST` and `PATCH` are not idempotent |
 | gRPC, stated | The operation is declared idempotent or not idempotent |
-| gRPC, not stated | Never: a method has no verb to say it, so it is treated as **not** idempotent. Every client asks you to state it |
+| gRPC, not stated | Never: a method has no verb to say it, so it is treated as **not** idempotent. State it where the client lets you ([CHR0086](../code-analysis/CHR0086.mdx) suggests it in .NET) |
 
 The *effective* idempotency is what the table gives; the Workbench shows it in the **Idempotency** column of the service's operations, as `Idempotent`, `Not idempotent`, or `by verb: idempotent` / `by verb: not idempotent` when the verb decides. A service, and so a sink that writes to it, can be replayed only when every write operation the sink uses is effectively idempotent. See [what the sink's replay setting does with it](../sinks/external-service.mdx#replay).
 
@@ -187,13 +203,17 @@ State the idempotency where the verb is not the whole story: a `POST` whose serv
 
 <ChronicleClientTabs snippet="external-services/write-operations/register-http-idempotency" />
 
-A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model. A gRPC write has no verb, so you must state whether it is idempotent.
+A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model. State the idempotency of a gRPC write: a method carries no verb to derive it from, and an unstated operation is treated as **not** idempotent. The analyzer [CHR0086](../code-analysis/CHR0086.mdx) suggests stating it.
 
 <ChronicleClientTabs snippet="external-services/write-operations/register-grpc" />
 
 ### Captured and written
 
 A service can be both captured and written. That is allowed, and Chronicle protects against the state it wrote coming back through the capture: see [Echo protection](../sinks/external-service.mdx#echo-protection). Screenplay models report an informational diagnostic for such a service, since the two directions form a loop that is only safe because of that protection.
+
+## In the Workbench
+
+Open **General → External Services** and select a service to see its details. For a service that allows writes, the details list every operation with its role, verb, route and its effective **Idempotency**, as `Idempotent`, `Not idempotent`, or `by verb: …` when the verb decides, followed by a **Replayability** line. That line says whether a sink writing through the service's operations can be replayed, or names the write operations that make it not replayable. The details never show a credential or a header value; a service that uses [managed identity](#managed-identity) shows the scope and optional client ID. The **Secrets** view next to it manages the [secrets](../hosting/configuration/secrets.mdx#setting-listing-and-removing-secrets) the operations use.
 
 ## Custom header visibility
 

@@ -20,6 +20,10 @@ the capture's event-store context. Webhook approvals do not apply. See
 [HTTP capture destination policy](../external-services/index.mdx#http-capture-destination-policy)
 for modes, private-network approvals, metadata protection, configuration, and upgrade guidance.
 
+## Wrapped and paged responses
+
+An API capture can read a list from inside a response envelope and follow the next page of a paged service, with the `response`, `paging` and `pages` settings, from kernel 19.283.0. See [Wrapped lists and paging](../external-services/index.mdx#wrapped-lists-and-paging).
+
 ## Overview
 
 For API data, a capture polls a configured service and compares each observation with the previous one. An identity key, such as an invoice ID, tells Chronicle which items to compare. Append rules select the event to emit when an item is added, removed, or changed, and field assignments build its payload. This is change data capture (CDC): the events describe changes in the source data rather than commands sent to your application.

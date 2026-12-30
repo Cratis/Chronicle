@@ -82,6 +82,10 @@ PostgreSQL limits table names to 63 bytes. The same release gives names that do 
 - **Tables without a claim.** A claim exists only when the newer release completed a replay that reaches the table. A read model added after that replay has none, so the older release can remove its table during retention if a shortened backup name matches it. If you have such a read model, raise `replayedVersionsToKeep` in the configuration of the older release before the rollback.
 - **Removing a claimed table after rollback.** The older release also skips claimed read model tables when removing a branch, and refuses to discard a rehearsal if that would remove a claimed table. A leftover table still holds its data. After confirming that nothing uses the table and you no longer need its data, drop it by hand.
 
+### External service credentials
+
+From 19.283.0 the credentials of an [external service](../external-services/index.mdx#credentials-are-encrypted-at-rest) are stored encrypted, and the upgrade patch `EncryptExternalServiceCredentials` encrypts the existing ones. A node of an earlier release cannot read an encrypted value, so a call through a service whose credential an upgraded node wrote can fail on an old node. During a rolling upgrade, do not register or change services that carry credentials until every node runs 19.283.0, and make sure the encryption certificate is configured first: a production kernel without one refuses to register such a service. See [Upgrading to 19.283.0](../upgrading/index.md#external-services-in-192830). A node of an earlier release does not know secret declarations, so register services that use [stored secrets](configuration/secrets.mdx) only after every node is upgraded.
+
 ## Roll out administrator authorization
 
 Keep `Authentication.EnforceAdministratorPolicyForOperations=false` on every node while replacing nodes
