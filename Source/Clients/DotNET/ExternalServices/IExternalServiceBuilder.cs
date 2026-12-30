@@ -87,6 +87,17 @@ public interface IExternalServiceBuilder
         string.IsNullOrEmpty(scope) ? WithOAuth(authority, clientId, clientSecret) : throw new NotSupportedException("This builder does not support OAuth scope.");
 
     /// <summary>
+    /// Authorizes with a managed or workload identity, so no secret is stored for the service. The kernel acquires the token,
+    /// and only for an identity, scope and host the operator approved in the kernel's <c language="text">ExternalServices:ManagedIdentity</c> configuration.
+    /// </summary>
+    /// <param name="scope">The scope to request a token for, such as 'api://my-service/.default'.</param>
+    /// <param name="clientId">The optional client identifier, or null for the system-assigned identity.</param>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support managed identity.</exception>
+    IExternalServiceBuilder WithManagedIdentity(string scope, string? clientId = null) =>
+        throw new NotSupportedException("This builder does not support managed identity.");
+
+    /// <summary>
     /// Adds a header to send with every HTTP request.
     /// </summary>
     /// <param name="key">The header key.</param>

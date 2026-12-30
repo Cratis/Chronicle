@@ -546,6 +546,11 @@ public class ChronicleOptions : IValidatableObject
             yield return new ValidationResult("Captures.MaximumResponseBytes must be positive.", ["Captures.MaximumResponseBytes"]);
         }
 
+        if (Captures.MaximumPages <= 0)
+        {
+            yield return new ValidationResult("Captures.MaximumPages must be positive.", ["Captures.MaximumPages"]);
+        }
+
         if (Captures.MaximumSnapshotBytes <= 0)
         {
             yield return new ValidationResult("Captures.MaximumSnapshotBytes must be positive.", ["Captures.MaximumSnapshotBytes"]);

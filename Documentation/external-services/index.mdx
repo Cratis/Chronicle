@@ -17,8 +17,8 @@ Choose the endpoint type for the system you want to connect to. Each External Se
 
 | Type | Connection settings | Used to create |
 | --- | --- | --- |
-| HTTP | Base URL, authorization (None / Basic / Bearer / OAuth), and headers | An HTTP client target |
-| gRPC | Base URL, authorization (None / Basic / Bearer / OAuth), and headers (sent as call metadata) | A gRPC channel a capture calls a method on |
+| HTTP | Base URL, authorization (None / Basic / Bearer / OAuth / Managed identity), and headers | An HTTP client target |
+| gRPC | Base URL, authorization (None / Basic / Bearer / OAuth / Managed identity), and headers (sent as call metadata) | A gRPC channel a capture calls a method on |
 | MSSQL | Host, port, database, username, password, and options | A Microsoft SQL Server connection string |
 | PostgreSQL | Host, port, database, username, password, and options | A PostgreSQL connection string |
 
@@ -53,9 +53,11 @@ Choose the authorization type expected by the API:
 | Basic | Username and password | Sends an HTTP Basic authorization header |
 | Bearer | Access token | Sends the supplied token in a Bearer authorization header |
 | OAuth | Authority, client ID, client secret, and optional scope | Discovers the token endpoint from the authority and requests a token using the client-credentials grant |
+| Managed identity | Scope, and an optional client ID | Requests a token with the Kernel's own managed or workload identity, so no secret is stored for the service |
 
 OAuth uses the application's credentials, without an interactive user sign-in. Its discovery and token requests follow the HTTP capture destination policy below, so include the identity and token hosts when configuring host approvals.
 
+<<<<<<< HEAD
 ### Credentials are encrypted at rest
 
 Chronicle stores the credentials of an external service encrypted with the [encryption certificate](../hosting/encryption-certificate.md) of the kernel, the way it stores webhook credentials: one certificate ring for every service, event store and namespace, and each value carries the key id of the certificate that wrote it, so a [certificate rotation](../hosting/encryption-certificate.md#rotating-the-certificate) keeps working. The encrypted values are:
@@ -77,6 +79,34 @@ Registering a service again with the same credentials leaves the stored values a
 
 > [!IMPORTANT]
 > A node of an older release cannot read an encrypted value. During a rolling upgrade, register or change services with credentials only after every node runs this release, as for webhook credentials.
+=======
+### Managed identity
+
+Managed identity authorizes calls to the service with the Kernel's Azure identity, the same way a [managed identity webhook](../webhooks/index.mdx#managed-identity) does, so a deployment on a cloud identity needs no stored secret for the service. The Kernel acquires the token, caches it, and sends it as a Bearer authorization header with every request, including capture polls and the writes of a sink. A `401` invalidates the rejected token and resends the request once with a fresh one.
+
+Approving the service lets it receive that identity's access token, so the Kernel operator approves identities, scopes and hosts first. The options are the same as for webhooks, under the `ExternalServices` section:
+
+```json
+{
+  "externalServices": {
+    "allowedHosts": ["api.example.com"],
+    "managedIdentity": {
+      "allowedScopes": ["api://my-service/.default"],
+      "allowedClientIds": ["<managed-identity-client-id>"],
+      "allowSystemAssigned": false
+    }
+  }
+}
+```
+
+`AllowedScopes` and `AllowedClientIds` default to empty, so managed identity is off until the operator allows a scope. An empty client ID selects the system-assigned identity (or the workload identity default) and needs `AllowSystemAssigned`. The service host must match `AllowedHosts` even when `Validation` is `Warn`. Registration refuses a service whose identity, scope or host is not approved, and every request checks the approval again before a token is requested. These options are global, never per event store, and webhook approvals do not apply: approve the identity for external services in `ExternalServices:ManagedIdentity`. See the [Kernel options reference](../configuration/chronicle-options.mdx#externalservices-kernel).
+
+A token is acquired when the service is called, not when it is registered, so a service can be registered before its identity exists. In the Workbench choose **Managed identity** and enter the scope and optional client ID; from code use `WithManagedIdentity(scope, clientId)`:
+
+<ChronicleClientTabs snippet="external-services/managed-identity" />
+
+No access token is stored in the service definition or shown in the Workbench.
+>>>>>>> features/external-service-secrets-c
 
 ## gRPC services
 
@@ -223,5 +253,36 @@ capture Customers
   key customerId
   ...
 ```
+
+### Wrapped lists and paging
+
+A service often wraps its list in an envelope and returns it a page at a time. Without help, a capture reads one response and treats it as a list, or a single object as one item, so a wrapped list arrives as one item and everything past the first page is never seen. The API source can say where the list is and how to reach the next page:
+
+```cdl
+capture Customers
+  source api
+    api CustomersApi
+    route /customers
+    poll 5m
+    response data.items               # where the list is: { "data": { "items": [ ... ] } }
+    paging url paging.next            # follow the next page's URL found at this path
+    pages 20                          # optional: follow at most 20 pages
+  key customerId
+  ...
+```
+
+`response` is a dot-separated path to the list, or to a single instance, in each response. It works the same way as the `response` of a [sink read operation](../sinks/external-service.mdx): property names match ignoring case, and a path that leads through something that is not an object fails the poll instead of reading an empty list.
+
+`paging` names how the next page is found. Choose one:
+
+| Paging | Next page | Example |
+| --- | --- | --- |
+| `url <path>` | The URL found at the path in the response, absolute or relative to the service. | `paging url paging.next` |
+| `token <path> as <parameter>` | The token found at the path, sent as the named query parameter on the first request's URL. | `paging token meta.cursor as after` |
+| `link` | The `rel="next"` target of the `Link` response header. | `paging link` |
+
+Chronicle stops when the next page is missing, `null` or empty. A next-page URL is held to the same rule as the route: it must stay on the service's origin, or the poll fails before the request is sent, so the service's authorization never goes to another host. A next page that was already read fails the poll instead of looping.
+
+`pages` is the safety limit. The Kernel's `Captures:MaximumPages` (default 100) is the upper bound, and `pages` can only lower it for one capture. When the limit is reached and the service still has more pages, the poll fails with a clear message and the capture does not use the snapshot, because a truncated snapshot would report the items past the limit as removed. Raise `pages`, up to the Kernel limit, or fix the paging. The response size limit (`Captures:MaximumResponseBytes`) applies to each page, and the snapshot limit to all pages together. `response`, `paging` and `pages` apply to HTTP services; a gRPC method returns its messages as they are.
 
 Continue with [Capture Declaration Language](../captures/capture-declaration-language/index.md) to add append rules that define the events to emit when source data changes. Registering the External Service alone does not create or start a capture.

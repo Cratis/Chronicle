@@ -23,6 +23,8 @@ public class an_api_capture_source_reader : Specification
     protected IWebhookTargetPolicy _policy;
     protected SourceDefinition _source;
     protected HttpContent? _content;
+    protected Func<HttpRequestMessage, HttpResponseMessage>? _respond;
+    protected int _maximumPages = new CapturesOptions().MaximumPages;
     protected int _maximumResponseBytes = new CapturesOptions().MaximumResponseBytes;
     HttpClient _client;
 
@@ -38,25 +40,25 @@ public class an_api_capture_source_reader : Specification
         _policy.CheckAuthority(Arg.Any<Uri>(), Arg.Any<EventStoreName?>()).Returns(WebhookTargetValidation.Allowed);
         var handler = new WebhookValidationHandler(_policy, Substitute.For<ILogger<WebhookValidationHandler>>())
         {
-            InnerHandler = new capture_handler(request => _request = request, () => _content ?? new StringContent("[]"))
+            InnerHandler = new capture_handler(request => _request = request, () => _content ?? new StringContent("[]"), request => _respond?.Invoke(request))
         };
         _client = new(handler) { BaseAddress = new Uri("https://orders.example/") };
         var factory = Substitute.For<IExternalServiceHttpClientFactory>();
         factory.Create(Arg.Any<ExternalServiceDefinition>()).Returns(_client);
         var options = Substitute.For<IOptions<ChronicleOptions>>();
-        options.Value.Returns(_ => new ChronicleOptions { Captures = new() { MaximumResponseBytes = _maximumResponseBytes } });
+        options.Value.Returns(_ => new ChronicleOptions { Captures = new() { MaximumResponseBytes = _maximumResponseBytes, MaximumPages = _maximumPages } });
         _reader = new(storage, factory, Substitute.For<IGrpcCaptureSourceReader>(), options);
         _source = new(SourceType.Api, Api: "OrdersApi", Route: "orders");
     }
 
     void Destroy() => _client.Dispose();
 
-    class capture_handler(Action<HttpRequestMessage> capture, Func<HttpContent> content) : HttpMessageHandler
+    class capture_handler(Action<HttpRequestMessage> capture, Func<HttpContent> content, Func<HttpRequestMessage, HttpResponseMessage?> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             capture(request);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content() });
+            return Task.FromResult(respond(request) ?? new HttpResponseMessage(HttpStatusCode.OK) { Content = content() });
         }
     }
 }

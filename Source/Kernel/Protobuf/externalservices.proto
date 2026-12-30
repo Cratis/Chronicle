@@ -24,6 +24,8 @@ message AddExternalServiceRequest {
    map<string,string> Options = 19;
    string OAuthScope = 20;
    ExternalServiceWrites Writes = 21;
+   string ManagedIdentityClientId = 22;
+   string ManagedIdentityScope = 23;
 }
 message AddExternalServicesRequest {
    string EventStore = 1;
@@ -142,6 +144,11 @@ message HttpEndpointConfiguration {
    string Url = 1;
    OneOf_BasicAuthorization_BearerTokenAuthorization_OAuthAuthorization Authorization = 2;
    map<string,string> Headers = 3;
+   ManagedIdentityAuthorization ManagedIdentity = 4;
+}
+message ManagedIdentityAuthorization {
+   string ClientId = 1;
+   string Scope = 2;
 }
 message OAuthAuthorization {
    string Authority = 1;

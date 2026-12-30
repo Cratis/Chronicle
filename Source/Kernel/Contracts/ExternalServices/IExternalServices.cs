@@ -200,6 +200,18 @@ public class AddExternalServiceRequest
     /// </summary>
     [ProtoMember(21)]
     public global::Cratis.Chronicle.Contracts.ExternalServices.ExternalServiceWrites? Writes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ManagedIdentityClientId.
+    /// </summary>
+    [ProtoMember(22)]
+    public string ManagedIdentityClientId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the ManagedIdentityScope.
+    /// </summary>
+    [ProtoMember(23)]
+    public string ManagedIdentityScope { get; set; } = string.Empty;
 }
 
 /// <summary>

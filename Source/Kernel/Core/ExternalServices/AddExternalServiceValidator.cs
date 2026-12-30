@@ -24,10 +24,21 @@ namespace Cratis.Chronicle.ExternalServices;
 internal class AddExternalServiceValidator : CommandValidator<AddExternalService>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="AddExternalServiceValidator"/> class.
+    /// Initializes a new instance of the <see cref="AddExternalServiceValidator"/> class without operator approvals, so managed identity is refused.
     /// </summary>
     public AddExternalServiceValidator()
+        : this(null)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddExternalServiceValidator"/> class.
+    /// </summary>
+    /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
+    public AddExternalServiceValidator(IExternalServiceTargetPolicy? targetPolicy)
+    {
+        var managedIdentity = new ExternalServiceManagedIdentityRules(targetPolicy);
+
         RuleFor(_ => _.EventStore).NotEmpty().WithMessage("Event store name is required.");
         RuleFor(_ => _.EventStore).NotSystemEventStore();
         RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");
@@ -67,5 +78,14 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
             RuleFor(_ => _.OAuthClientId).NotEmpty().WithMessage("OAuth Client ID is required when using OAuth authorization.");
             RuleFor(_ => _.OAuthClientSecret).NotEmpty().WithMessage("OAuth Client Secret is required when using OAuth authorization.");
         });
+
+        When(_ => _.AuthorizationType == AuthorizationType.ManagedIdentity, () =>
+            RuleFor(_ => _).Custom((command, context) =>
+            {
+                foreach (var problem in managedIdentity.Problems(command.ManagedIdentityClientId, command.ManagedIdentityScope, command.Url, command.EventStore))
+                {
+                    context.AddFailure(problem);
+                }
+            }));
     }
 }

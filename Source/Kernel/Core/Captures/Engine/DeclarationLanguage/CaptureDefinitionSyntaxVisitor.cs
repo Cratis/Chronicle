@@ -42,7 +42,10 @@ internal class CaptureDefinitionSyntaxVisitor : ICaptureSyntaxVisitor<CaptureDef
         Route: GetSetting(source, "route"),
         Path: GetSetting(source, "path"),
         Topic: GetSetting(source, "topic"),
-        Events: [.. CaptureEventsSource.Events(source).Select(setting => setting.Value).OfType<string>()]);
+        Events: [.. CaptureEventsSource.Events(source).Select(setting => setting.Value).OfType<string>()],
+        Response: GetSetting(source, "response"),
+        Paging: GetSetting(source, "paging"),
+        Pages: GetSetting(source, "pages"));
 
     static SourceType ConvertSourceType(CaptureSourceSyntax source) => source.Kind switch
     {

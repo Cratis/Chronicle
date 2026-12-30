@@ -243,11 +243,18 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
     /// Registers and starts a capture that polls the customers of the service and appends a rename for every name that changed.
     /// </summary>
     /// <returns>Awaitable task.</returns>
-    public async Task StartCapture()
+    public Task StartCapture() => StartCapture(CaptureDeclaration);
+
+    /// <summary>
+    /// Registers and starts a capture from a declaration, which polls the service as it says.
+    /// </summary>
+    /// <param name="declaration">The capture declaration.</param>
+    /// <returns>Awaitable task.</returns>
+    public async Task StartCapture(string declaration)
     {
         var captures = ((IChronicleServicesAccessor)EventStore.Connection).Services.Captures;
         _captureId = Guid.NewGuid();
-        var saved = await captures.SaveCapture(new() { EventStore = EventStore.Name, Id = _captureId, Declaration = CaptureDeclaration });
+        var saved = await captures.SaveCapture(new() { EventStore = EventStore.Name, Id = _captureId, Declaration = declaration });
         saved.IsSuccess.ShouldBeTrue();
         await RunCaptureCycle();
     }

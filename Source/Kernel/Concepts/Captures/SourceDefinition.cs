@@ -18,6 +18,9 @@ namespace Cratis.Chronicle.Concepts.Captures;
 /// </param>
 /// <param name="Sequence">Optional inbox event sequence for events sources, e.g. inbox-fulfillment.</param>
 /// <param name="Events">The names of the public event types an events source captures from.</param>
+/// <param name="Response">Optional dot-separated path to the list or instance in the response of an HTTP API source, when the response wraps it in an envelope.</param>
+/// <param name="Paging">Optional paging of an HTTP API source: 'url &lt;path&gt;', 'token &lt;path&gt; as &lt;parameter&gt;' or 'link'.</param>
+/// <param name="Pages">Optional maximum number of pages an HTTP API source follows, never above the kernel's Captures.MaximumPages.</param>
 public record SourceDefinition(
     SourceType Type,
     string? Api = default,
@@ -27,4 +30,7 @@ public record SourceDefinition(
     string? Topic = default,
     SourceAuthorization? Authorization = default,
     string? Sequence = default,
-    IReadOnlyList<string>? Events = default);
+    IReadOnlyList<string>? Events = default,
+    string? Response = default,
+    string? Paging = default,
+    string? Pages = default);

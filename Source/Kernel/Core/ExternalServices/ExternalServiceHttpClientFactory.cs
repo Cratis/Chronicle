@@ -15,12 +15,16 @@ namespace Cratis.Chronicle.ExternalServices;
 /// </summary>
 /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/>.</param>
 /// <param name="oAuthClient">The <see cref="IOAuthClient"/> using the external-service destination policy.</param>
+/// <param name="managedIdentityTokens">The <see cref="IManagedIdentityTokens"/> acquiring tokens for managed and workload identity.</param>
 /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> decrypting the stored credentials.</param>
+/// <param name="targetPolicy">The <see cref="IExternalServiceTargetPolicy"/> deciding which identities, scopes and hosts the operator approved. Without it managed identity is refused.</param>
 [Singleton]
 public class ExternalServiceHttpClientFactory(
     IHttpClientFactory httpClientFactory,
     [FromKeyedServices(ExternalServiceHttpClientFactory.HttpClientName)] IOAuthClient oAuthClient,
-    IExternalServiceSecrets secrets) : IExternalServiceHttpClientFactory
+    IManagedIdentityTokens managedIdentityTokens,
+    IExternalServiceSecrets secrets,
+    IExternalServiceTargetPolicy? targetPolicy = null) : IExternalServiceHttpClientFactory
 {
     /// <summary>
     /// The name of the <see cref="HttpClient"/> to use.
@@ -52,7 +56,19 @@ public class ExternalServiceHttpClientFactory(
             },
             bearer => client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer.Token),
             oAuth => client = OAuthHttpMessageHandler.CreateClient(client, oAuth, oAuthClient),
-            _ => { });
+            _ => { },
+            managedIdentity => client = TokenHttpMessageHandler.CreateClient(
+                client,
+                (eventStore, cancellation) =>
+                {
+                    if (targetPolicy?.CheckManagedIdentity(managedIdentity, http.Url, eventStore ?? ExternalServiceEventStoreScope.Current).IsAllowed != true)
+                    {
+                        throw new ManagedIdentityExternalServiceNotAllowed(externalService.Name);
+                    }
+
+                    return managedIdentityTokens.AcquireToken(managedIdentity, cancellation);
+                },
+                token => managedIdentityTokens.Invalidate(managedIdentity, token)));
 
         foreach (var header in http.Headers)
         {

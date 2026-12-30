@@ -28,4 +28,13 @@ public class CapturesOptions
     /// budget existed. When raising the budget, allow for that overhead.
     /// </remarks>
     public int MaximumSnapshotBytes { get; init; } = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets the maximum number of pages a polling HTTP capture follows in one poll. Must be positive.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to 100. A capture can ask for fewer with <c language="text">pages</c>, never more. Reaching the limit with more pages
+    /// still to follow fails the poll rather than returning a snapshot that is silently cut off.
+    /// </remarks>
+    public int MaximumPages { get; init; } = 100;
 }

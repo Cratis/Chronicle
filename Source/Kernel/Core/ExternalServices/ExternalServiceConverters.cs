@@ -212,7 +212,8 @@ public static class ExternalServiceConverters
             _ => AuthorizationType.Basic,
             _ => AuthorizationType.Bearer,
             _ => AuthorizationType.OAuth,
-            _ => AuthorizationType.None) ?? AuthorizationType.None;
+            _ => AuthorizationType.None,
+            _ => AuthorizationType.ManagedIdentity) ?? AuthorizationType.None;
 
     static ExternalServiceEndpoint ToKernel(this Contracts.ExternalServices.ExternalServiceEndpoint endpoint) =>
         new(
@@ -294,7 +295,11 @@ public static class ExternalServiceConverters
     {
         var authorization = ExternalServiceAuthorization.None;
 
-        if (configuration.Authorization is { } auth)
+        if (configuration.ManagedIdentity is { } managedIdentity)
+        {
+            authorization = new Concepts.Security.ManagedIdentityAuthorization(managedIdentity.ClientId ?? string.Empty, managedIdentity.Scope ?? string.Empty);
+        }
+        else if (configuration.Authorization is { } auth)
         {
             if (auth.Value0 is { } basic)
             {
@@ -338,7 +343,12 @@ public static class ExternalServiceConverters
                 ClientSecret = oauth.ClientSecret,
                 Scope = oauth.Scope
             }),
-            none => { });
+            none => { },
+            managedIdentity => result.ManagedIdentity = new Contracts.Security.ManagedIdentityAuthorization
+            {
+                ClientId = managedIdentity.ClientId.Value,
+                Scope = managedIdentity.Scope.Value
+            });
 
         return result;
     }
