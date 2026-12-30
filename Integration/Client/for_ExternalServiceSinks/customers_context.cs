@@ -115,8 +115,19 @@ public abstract class customers_context(ChronicleFixture fixture, bool grpc, Rea
         await Service.Start();
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the service is registered with a bearer token and a sensitive header.
+    /// </summary>
+    public virtual bool CarriesCredentials => false;
+
     public Task RegisterService() => EventStore.ExternalServices.Register(CustomersService.Name, builder =>
     {
+        if (CarriesCredentials)
+        {
+            // Authorization is not part of the service address, so it is set before the kind of endpoint is chosen.
+            builder.WithBearerToken(CustomersService.BearerToken).WithHeader("X-Api-Key", CustomersService.ApiKey);
+        }
+
         if (grpc)
         {
             builder.Grpc(Service.Url)
