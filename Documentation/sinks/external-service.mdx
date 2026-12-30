@@ -7,6 +7,9 @@ The external service sink stores a read model, projected or reduced, in an [Exte
 
 This is not a forwarder. Chronicle reads previous state back from the service, so a stateful read model or reducer folds over what the service holds.
 
+> [!NOTE]
+> The external service sink needs kernel 19.280.0. The replay policy derived from [idempotent operations](../external-services/index.mdx#idempotent-operations), secret declarations and encrypted credentials need 19.283.0. Before 19.283.0 the replay default was `Allowed` whatever the operations were; see [Upgrading to 19.283.0](../upgrading/index.md#external-services-in-192830).
+
 ## What a sink names
 
 The sink type is `ExternalService`. It names the registered service and the operations of that service to use:

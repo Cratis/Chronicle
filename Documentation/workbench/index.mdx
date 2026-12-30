@@ -127,6 +127,12 @@ administration, federation between instances, managed operations, or support
 and SLA commitments.
 :::
 
+### Inspect external services and manage secrets
+
+Under **General**, **External Services** lists the services of the selected event store. Selecting a service for which writes are allowed shows its operations with each effective **Idempotency** and a **Replayability** line that says whether a sink writing through the service can be replayed. A service that uses managed identity shows its scope and optional client ID. No credential or header value is shown; see [External Services in the Workbench](../external-services/index.mdx#in-the-workbench). These views need kernel 19.283.0.
+
+**Secrets** lists the names and scopes of the secrets that operations can use, and when each was last set. You can add or replace a secret in a password field and remove one; a value is never displayed. Setting a global secret needs an administrator. See [Secrets](../hosting/configuration/secrets.mdx#setting-listing-and-removing-secrets).
+
 ### Read an observer's sampled progress
 
 The observer list shows each observer's persisted next event sequence number

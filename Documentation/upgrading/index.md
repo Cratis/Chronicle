@@ -28,6 +28,17 @@ New single ascending read-model indexes in MongoDB, including the `__initialized
 
 During a rolling deploy of MongoDB-backed servers, an older node can fail index setup or a replay start once when a new read-model collection is created. Retry the replay, or upgrade with a stop/start. Single-node deployments are not affected.
 
+## External services in 19.283.0
+
+Release 19.283.0 changes how [external services](../external-services/index.mdx) are stored and used. Read this before upgrading a kernel that has services with write operations or credentials.
+
+- **Credentials are encrypted.** The password, token and client secret of a service, the password of a database endpoint and the values of sensitive headers are encrypted with the kernel's [encryption certificate](../hosting/encryption-certificate.md). A **production kernel with no certificate refuses to register a service that carries a credential** (`EncryptionCertificateNotConfigured`), so configure a certificate before the clients register their services. The patch `EncryptExternalServiceCredentials` encrypts what is stored in clear text, once, at startup; with no certificate it logs a warning, leaves the values as they are and does not stop startup, and the next registration by a client encrypts them. See [Credentials are encrypted at rest](../external-services/index.mdx#credentials-are-encrypted-at-rest).
+- **`{env:NAME}` values are removed.** An operation that reads a value from the environment of the kernel is refused when the service is registered. A service stored with one keeps its definition and the kernel starts, but writes through that operation fail until the service is registered again without it. Move the value into the [secret store](../hosting/configuration/secrets.mdx) and declare it as a secret header or value.
+- **The sink replay default is derived.** Before 19.283.0 a sink replayed unless it said `None`. Now, when the sink does not say, replay is allowed only when every write operation it uses is [idempotent](../external-services/index.mdx#idempotent-operations): `PUT` and `DELETE` are, `POST`, `PATCH` and a gRPC method that does not say so are not. A sink that wrote through such an operation stops being replayable. State the operation idempotent when the service honors the `Idempotency-Key`. Stating `Replay = Allowed` on a sink with a non-idempotent operation is refused at registration.
+- **Capture paging.** `Captures:MaximumPages` (default 100) bounds the pages a capture follows. A capture that declares `paging` and reaches the limit fails the poll rather than using a truncated snapshot.
+- **Managed identity is off until approved.** `ExternalServices:ManagedIdentity` allows no scope by default; see the [Kernel options](../configuration/chronicle-options.mdx#externalservices-kernel).
+- **Rolling upgrade.** A node of an earlier release cannot read an encrypted credential. Register or change services with credentials only after every node runs 19.283.0, and see [Rolling deploy](../hosting/rolling-deploy.md#external-service-credentials).
+
 ## Check a release before you deploy it
 
 Before deploying a client release, you can ask the kernel it will connect to whether it would accept the release's event type registrations. See [Check a release against a kernel](../operations/check-a-release-against-a-kernel.md).

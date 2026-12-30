@@ -7,6 +7,8 @@ Use `[Encrypted]` in Cratis Chronicle to encrypt a non-personal operational secr
 
 If the value is personally identifiable information (PII), use `[PII]` instead. That marker encrypts personal data and includes it in Chronicle's erasure mechanism for the General Data Protection Regulation (GDPR). The [Security overview](/chronicle/security/) explains how choosing the wrong marker can make a non-personal secret unreadable when a person's key is erased.
 
+A secret that the kernel presents to another system, such as the API key of an [external service](../external-services/index.mdx), is not event data at all. Keep it out of events and store it in the write-only [secret store](../hosting/configuration/secrets.mdx) instead of marking a property `[Encrypted]`.
+
 ## The marker
 
 <ChronicleClientTabs snippet="confidentiality/encrypted/marker" />

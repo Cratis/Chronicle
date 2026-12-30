@@ -806,6 +806,10 @@ snapshot limit, it must fit the budget before the cycle can be replayed. The def
 budget leaves headroom under the strictest supported storage document limit (16 MiB); if you raise
 it, allow for storage encoding and per-item and write-ahead metadata.
 
+## Secret store (Kernel)
+
+The write-only [secret store](../hosting/configuration/secrets.mdx) has no options of its own. It keeps secrets in the configured database, encrypted with the [encryption certificate](../hosting/encryption-certificate.md), unless `compliance.encryption.storage.type` is `vault` or `azure-key-vault`, in which case that vault holds them. See [Where secrets are kept](../hosting/configuration/secrets.mdx#where-secrets-are-kept).
+
 ## ExternalServices (Kernel)
 
 The Kernel's top-level `externalServices` section in `chronicle.json` independently validates HTTP
