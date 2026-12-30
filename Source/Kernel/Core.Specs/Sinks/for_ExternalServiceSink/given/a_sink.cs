@@ -85,7 +85,7 @@ public class a_sink : Specification
         new(DateTimeOffset.UtcNow, new("capture"), new Dictionary<string, string> { ["captureName"] = "customers", ["externalService"] = service, ["route"] = "/customers" })
     ];
 
-    static ExternalServiceSink CreateSink(ReadModelDefinition definition, ExternalServiceSinkConfiguration configuration, recording_transport transport, ExternalServiceEchoBreaker breaker)
+    ExternalServiceSink CreateSink(ReadModelDefinition definition, ExternalServiceSinkConfiguration configuration, recording_transport transport, ExternalServiceEchoBreaker breaker)
     {
         var service = new ExternalServiceDefinition(
             "customers-api",
