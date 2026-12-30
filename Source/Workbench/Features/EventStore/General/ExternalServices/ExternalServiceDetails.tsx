@@ -6,6 +6,7 @@ import { ExternalService } from 'Features/ExternalServices';
 import { ExternalServiceEndpointType, ExternalServiceOperationRole } from 'Features/Contracts/ExternalServices';
 import { getEndpointTypeString } from './getEndpointTypeString';
 import { getAuthorizationTypeString } from './getAuthorizationTypeString';
+import { describeOperationIdempotency, isIdempotent, OperationIdempotencyDescription } from './getOperationIdempotency';
 import strings from 'Strings';
 import { HeaderSummary } from 'Components/Headers/HeaderSummary';
 
@@ -14,6 +15,10 @@ export const ExternalServiceDetails = (props: IDetailsComponentProps<ExternalSer
     const isHttp = props.item.endpointType === ExternalServiceEndpointType.http || props.item.endpointType === ExternalServiceEndpointType.grpc;
 
     const operations = Object.entries(props.item.operations || {});
+    const idempotencyStrings = strings.eventStore.general.externalServices.idempotency;
+    const idempotencyOf = (operation: (typeof operations)[number][1]): OperationIdempotencyDescription =>
+        describeOperationIdempotency(props.item.endpointType, operation.role, operation.method, operation.idempotency);
+    const nonIdempotentWrites = operations.filter(([, operation]) => !isIdempotent(idempotencyOf(operation)));
 
     return (
         <div className="external-service-details p-4" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -49,13 +54,39 @@ export const ExternalServiceDetails = (props: IDetailsComponentProps<ExternalSer
                         <div className="field mb-3">
                             <label className="font-bold block mb-2">{strings.eventStore.general.externalServices.columns.operations}</label>
                             <div className="text-sm">
-                                <ul>
-                                    {operations.map(([name, operation]) => (
-                                        <li key={name}>
-                                            <strong>{name}:</strong> {ExternalServiceOperationRole[operation.role]} {operation.method} {operation.route}
-                                        </li>
-                                    ))}
-                                </ul>
+                                <table className="external-service-operations" style={{ borderCollapse: 'collapse' }}>
+                                    <thead>
+                                        <tr>
+                                            <th className="text-left pr-3">{strings.eventStore.general.externalServices.columns.name}</th>
+                                            <th className="text-left pr-3">{idempotencyStrings.role}</th>
+                                            <th className="text-left pr-3">{idempotencyStrings.method}</th>
+                                            <th className="text-left pr-3">{idempotencyStrings.route}</th>
+                                            <th className="text-left">{idempotencyStrings.column}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {operations.map(([name, operation]) => (
+                                            <tr key={name}>
+                                                <td className="pr-3"><strong>{name}</strong></td>
+                                                <td className="pr-3">{ExternalServiceOperationRole[operation.role]}</td>
+                                                <td className="pr-3">{operation.method}</td>
+                                                <td className="pr-3">{operation.route}</td>
+                                                <td data-testid={`idempotency-${name}`}>{idempotencyStrings.descriptions[idempotencyOf(operation)]}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {props.item.allowWrites && operations.length > 0 && (
+                        <div className="field mb-3">
+                            <label className="font-bold block mb-2">{idempotencyStrings.replayability}</label>
+                            <div className="text-sm" data-testid="replayability">
+                                {nonIdempotentWrites.length === 0
+                                    ? idempotencyStrings.replayable
+                                    : idempotencyStrings.notReplayable.replace('{operations}', nonIdempotentWrites.map(([name]) => name).join(', '))}
                             </div>
                         </div>
                     )}

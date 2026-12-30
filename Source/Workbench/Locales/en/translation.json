@@ -330,6 +330,22 @@
                     "writesReadOnly": "Read only",
                     "operations": "Operations"
                 },
+                "idempotency": {
+                    "column": "Idempotency",
+                    "role": "Role",
+                    "method": "Method",
+                    "route": "Route",
+                    "replayability": "Replay",
+                    "replayable": "Can be replayed: every write operation is idempotent",
+                    "notReplayable": "A sink without replay stated cannot be replayed through this service. Not idempotent: {operations}",
+                    "descriptions": {
+                        "idempotent": "Idempotent",
+                        "notIdempotent": "Not idempotent",
+                        "byVerbIdempotent": "by verb: idempotent",
+                        "byVerbNotIdempotent": "by verb: not idempotent",
+                        "notApplicable": "Read: safe to repeat"
+                    }
+                },
                 "dialogs": {
                     "addExternalService": {
                         "title": "Add External Service",
