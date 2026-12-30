@@ -67,6 +67,7 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
             _app.MapGet("/customers", HandleHttpList);
             _app.MapGet("/customers/{key}", HandleHttpRead);
             _app.MapPut("/customers/{key}", HandleHttpUpsert);
+            _app.MapPost("/customers/{key}", HandleHttpUpsert);
             _app.MapDelete("/customers/{key}", HandleHttpRemove);
         }
 
