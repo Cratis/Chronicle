@@ -72,6 +72,16 @@ public record AddExternalService(
     public Contracts.ExternalServices.ExternalServiceWrites? Writes { get; init; }
 
     /// <summary>
+    /// Gets the client identifier of the managed identity, empty for the system-assigned identity.
+    /// </summary>
+    public string ManagedIdentityClientId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the scope requested for the service with managed identity authorization.
+    /// </summary>
+    public string ManagedIdentityScope { get; init; } = string.Empty;
+
+    /// <summary>
     /// Handles the command by saving the assembled definition into the event store's external service storage.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
@@ -98,6 +108,9 @@ public record AddExternalService(
         {
             Url = Url,
             Authorization = Authorization(),
+            ManagedIdentity = AuthorizationType == AuthorizationType.ManagedIdentity
+                ? new() { ClientId = ManagedIdentityClientId, Scope = ManagedIdentityScope }
+                : null,
             Headers = Headers.ToDictionary(_ => _.Key, _ => _.Value)
         };
 

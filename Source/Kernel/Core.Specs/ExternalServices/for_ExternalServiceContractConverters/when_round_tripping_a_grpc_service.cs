@@ -25,7 +25,7 @@ public class when_round_tripping_a_grpc_service : Specification
 
     [Fact] void should_preserve_endpoint_type() => _result.Endpoint.Type.ShouldEqual(ExternalServiceEndpointType.Grpc);
     [Fact] void should_preserve_url() => _result.Endpoint.Http!.Url.Value.ShouldEqual("http://spectrum:50051");
-    [Fact] void should_preserve_the_authorization() => _result.Endpoint.Http!.Authorization.Match(_ => false, _ => true, _ => false, _ => false).ShouldBeTrue();
+    [Fact] void should_preserve_the_authorization() => _result.Endpoint.Http!.Authorization.Match(_ => false, _ => true, _ => false, _ => false, _ => false).ShouldBeTrue();
     [Fact] void should_preserve_headers() => _result.Endpoint.Http!.Headers["X-Tenant"].ShouldEqual("acme");
     [Fact] void should_have_no_database_configuration() => _result.Endpoint.Database.ShouldBeNull();
 }

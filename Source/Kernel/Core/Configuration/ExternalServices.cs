@@ -30,6 +30,11 @@ public class ExternalServices : IOutboundTargetSettings
     public IEnumerable<string> AllowedHosts { get; init; } = [];
 
     /// <summary>
+    /// Gets the operator-approved identities and scopes. Managed identity external services are disabled by default.
+    /// </summary>
+    public WebhookManagedIdentity ManagedIdentity { get; init; } = new();
+
+    /// <summary>
     /// Gets host allow-lists keyed by event-store name. An entry replaces the global list.
     /// </summary>
     public IReadOnlyDictionary<string, string[]> EventStoreAllowedHosts { get; init; } = new Dictionary<string, string[]>();

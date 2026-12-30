@@ -22,6 +22,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     ExternalServiceEndpointType _type = ExternalServiceEndpointType.Http;
     string _url = string.Empty;
     OneOf<BasicAuthorization, BearerTokenAuthorization, OAuthAuthorization>? _authorization;
+    ManagedIdentityAuthorization? _managedIdentity;
     byte[]? _grpcDescriptorSet;
     string _host = string.Empty;
     int _port;
@@ -73,6 +74,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithBasicAuth(string username, string password)
     {
+        _managedIdentity = null;
         _authorization = new(new BasicAuthorization { Username = username, Password = password });
 
         return this;
@@ -81,6 +83,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithBearerToken(string token)
     {
+        _managedIdentity = null;
         _authorization = new(new BearerTokenAuthorization { Token = token });
 
         return this;
@@ -89,6 +92,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithOAuth(string authority, string clientId, string clientSecret)
     {
+        _managedIdentity = null;
         _authorization = new(new OAuthAuthorization { Authority = authority, ClientId = clientId, ClientSecret = clientSecret });
 
         return this;
@@ -97,7 +101,17 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
     /// <inheritdoc/>
     public IExternalServiceBuilder WithOAuth(string authority, string clientId, string clientSecret, string scope)
     {
+        _managedIdentity = null;
         _authorization = new(new OAuthAuthorization { Authority = authority, ClientId = clientId, ClientSecret = clientSecret, Scope = scope });
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder WithManagedIdentity(string scope, string? clientId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+        _authorization = null;
+        _managedIdentity = new ManagedIdentityAuthorization { ClientId = clientId ?? string.Empty, Scope = scope };
         return this;
     }
 
@@ -188,6 +202,7 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
             {
                 Url = _url,
                 Authorization = _authorization,
+                ManagedIdentity = _managedIdentity,
                 Headers = _headers
             };
         }

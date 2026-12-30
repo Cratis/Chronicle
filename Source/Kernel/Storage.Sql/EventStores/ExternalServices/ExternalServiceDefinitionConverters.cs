@@ -116,7 +116,12 @@ public static class ExternalServiceDefinitionConverters
                 result.OAuthClientSecret = oauth.ClientSecret;
                 result.OAuthScope = oauth.Scope;
             },
-            none => { });
+            none => { },
+            managedIdentity =>
+            {
+                result.ManagedIdentityClientId = managedIdentity.ClientId.Value;
+                result.ManagedIdentityScope = managedIdentity.Scope.Value;
+            });
 
         return result;
     }
@@ -139,6 +144,10 @@ public static class ExternalServiceDefinitionConverters
                 configuration.OAuthAuthority,
                 configuration.OAuthClientId,
                 configuration.OAuthClientSecret) { Scope = configuration.OAuthScope ?? string.Empty };
+        }
+        else if (configuration.ManagedIdentityScope is not null)
+        {
+            authorization = new Concepts.Security.ManagedIdentityAuthorization(configuration.ManagedIdentityClientId ?? string.Empty, configuration.ManagedIdentityScope);
         }
         else
         {

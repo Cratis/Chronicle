@@ -15,15 +15,29 @@ namespace Cratis.Chronicle.ExternalServices;
 /// </summary>
 /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/>.</param>
 /// <param name="oAuthClient">The <see cref="IOAuthClient"/> using the external-service destination policy.</param>
+/// <param name="managedIdentityTokens">The <see cref="IManagedIdentityTokens"/> acquiring tokens for managed and workload identity.</param>
+/// <param name="targetPolicy">The <see cref="IExternalServiceTargetPolicy"/> deciding which identities, scopes and hosts the operator approved. Without it managed identity is refused.</param>
 [Singleton]
 public class ExternalServiceHttpClientFactory(
     IHttpClientFactory httpClientFactory,
-    [FromKeyedServices(ExternalServiceHttpClientFactory.HttpClientName)] IOAuthClient oAuthClient) : IExternalServiceHttpClientFactory
+    [FromKeyedServices(ExternalServiceHttpClientFactory.HttpClientName)] IOAuthClient oAuthClient,
+    IManagedIdentityTokens managedIdentityTokens,
+    IExternalServiceTargetPolicy? targetPolicy = null) : IExternalServiceHttpClientFactory
 {
     /// <summary>
     /// The name of the <see cref="HttpClient"/> to use.
     /// </summary>
     public const string HttpClientName = "external-service";
+
+    /// <summary>
+    /// Initializes a factory for hosts without managed identity token acquisition.
+    /// </summary>
+    /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/>.</param>
+    /// <param name="oAuthClient">The <see cref="IOAuthClient"/> using the external-service destination policy.</param>
+    public ExternalServiceHttpClientFactory(IHttpClientFactory httpClientFactory, IOAuthClient oAuthClient)
+        : this(httpClientFactory, oAuthClient, new ManagedIdentityTokens())
+    {
+    }
 
     /// <inheritdoc/>
     public Task<HttpClient> Create(ExternalServiceDefinition externalService)
@@ -48,7 +62,19 @@ public class ExternalServiceHttpClientFactory(
             },
             bearer => client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer.Token),
             oAuth => client = OAuthHttpMessageHandler.CreateClient(client, oAuth, oAuthClient),
-            _ => { });
+            _ => { },
+            managedIdentity => client = TokenHttpMessageHandler.CreateClient(
+                client,
+                (eventStore, cancellation) =>
+                {
+                    if (targetPolicy?.CheckManagedIdentity(managedIdentity, http.Url, eventStore ?? ExternalServiceEventStoreScope.Current).IsAllowed != true)
+                    {
+                        throw new ManagedIdentityExternalServiceNotAllowed(externalService.Name);
+                    }
+
+                    return managedIdentityTokens.AcquireToken(managedIdentity, cancellation);
+                },
+                token => managedIdentityTokens.Invalidate(managedIdentity, token)));
 
         foreach (var header in http.Headers)
         {

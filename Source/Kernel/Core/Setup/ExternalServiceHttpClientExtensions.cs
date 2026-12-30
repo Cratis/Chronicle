@@ -24,6 +24,7 @@ public static class ExternalServiceHttpClientExtensions
     {
         builder.Services.TryAddSingleton<IWebhookHostResolver, WebhookHostResolver>();
         builder.Services.TryAddSingleton<IExternalServiceTargetPolicy, ExternalServiceTargetPolicy>();
+        builder.Services.TryAddSingleton<IManagedIdentityTokens, ManagedIdentityTokens>();
         builder.Services.AddKeyedSingleton<IOAuthClient>(ExternalServiceHttpClientFactory.HttpClientName, (services, _) => new OAuthClient(
             services.GetRequiredService<IHttpClientFactory>(),
             services.GetRequiredService<IExternalServiceTargetPolicy>(),

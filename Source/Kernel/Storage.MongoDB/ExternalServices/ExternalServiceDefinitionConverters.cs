@@ -119,7 +119,12 @@ public static class ExternalServiceDefinitionConverters
                 ClientSecret = oauth.ClientSecret,
                 Scope = oauth.Scope
             },
-            none => { });
+            none => { },
+            managedIdentity => result.ManagedIdentityAuthorization = new Observation.Webhooks.ManagedIdentityAuthorization
+            {
+                ClientId = managedIdentity.ClientId.Value,
+                Scope = managedIdentity.Scope.Value
+            });
 
         return result;
     }
@@ -142,6 +147,10 @@ public static class ExternalServiceDefinitionConverters
                 configuration.OAuthAuthorization.Authority,
                 configuration.OAuthAuthorization.ClientId,
                 configuration.OAuthAuthorization.ClientSecret) { Scope = configuration.OAuthAuthorization.Scope };
+        }
+        else if (configuration.ManagedIdentityAuthorization is not null)
+        {
+            authorization = new Concepts.Security.ManagedIdentityAuthorization(configuration.ManagedIdentityAuthorization.ClientId, configuration.ManagedIdentityAuthorization.Scope);
         }
         else
         {
