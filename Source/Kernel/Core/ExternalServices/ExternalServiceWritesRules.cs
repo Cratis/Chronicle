@@ -77,6 +77,14 @@ public static class ExternalServiceWritesRules
             yield return $"Operation '{name}' sets a gRPC field, but the service is an HTTP service.";
         }
 
+        foreach (var (property, value) in operation.BodyValues ?? new Dictionary<string, string>())
+        {
+            if (Concepts.ExternalServices.ExternalServiceOperation.IsEnvironmentValue(value))
+            {
+                yield return $"Operation '{name}' takes the value of '{property}' from an environment variable. Environment values are removed: use a fixed value, or the stored secret reference once it is available.";
+            }
+        }
+
         if (operation.Body is ExternalServiceOperationBody.Empty && (operation.BodyMap?.Count > 0 || operation.BodyOmit?.Count > 0 || operation.BodyValues?.Count > 0))
         {
             yield return $"Operation '{name}' shapes a request body, but it sends no body.";

@@ -87,13 +87,6 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     }
 
     /// <inheritdoc/>
-    public IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable)
-    {
-        _bodyValues[serviceName] = "{env:" + environmentVariable + "}";
-        return this;
-    }
-
-    /// <inheritdoc/>
     public IHttpOperationBuilder SelectFromResponse(string path)
     {
         _responsePath = path;

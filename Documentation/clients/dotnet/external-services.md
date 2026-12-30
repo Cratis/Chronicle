@@ -110,14 +110,14 @@ await eventStore.ExternalServices.Register("GroupsApi", _ => _
         .Idempotent()
         .RenameProperty("display_name", "DisplayName")
         .OmitProperty("Id")
-        .WithEnvironmentValue("password", "MEMBER_PASSWORD"))
+        .WithValue("source", "chronicle"))
     .HttpGetRead("ListMembers", "/groups/{group}/members", _ => _
         .SelectFromResponse("items")
         .MatchResponse("id", "{member}"))
     .HttpDeleteRemove("DeleteMember", "/groups/{group}/members/{member}", _ => _.WithoutBody()));
 ```
 
-A patch is computed from what differs between the state read back and the desired state, so sending it again changes nothing, which is why the example above states it `Idempotent()`: a `PATCH` is not idempotent by its verb. `WithMergePatchBody()` sends a JSON Merge Patch. `WithEnvironmentValue` reads the value from the named environment variable of the Chronicle server when the request is built, so the secret is not stored in the registration. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
+A patch is computed from what differs between the state read back and the desired state, so sending it again changes nothing, which is why the example above states it `Idempotent()`: a `PATCH` is not idempotent by its verb. `WithMergePatchBody()` sends a JSON Merge Patch. `WithValue` adds a property with a fixed value to the body; do not use it for a secret. The `WithEnvironmentValue` method of 19.281.0, which read a value from the environment of the Chronicle server, is removed: registering an operation that still sends a `{env:NAME}` value is refused. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
 
 Name the service and its operations on the read model with `[ExternalServiceSink]`:
 

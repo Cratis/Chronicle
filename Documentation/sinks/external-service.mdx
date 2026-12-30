@@ -51,16 +51,17 @@ An HTTP operation sends the read model as JSON unless it says otherwise. Many se
 | Rename | A read model property is sent under the name the service expects |
 | Omit | A read model property is not sent, such as one the service owns and refuses to take |
 | Value | A property with a fixed value is added to the body |
-| Environment value | A property whose value is read from an environment variable of the Chronicle server when the request is built, written `{env:NAME}` |
 | Body kind | The read model (the default), no body, a **JSON Patch** (RFC 6902) or a **JSON Merge Patch** (RFC 7386) |
 
-A patch is computed from the difference between the state read back and the desired state, so only what changed is sent, with the content type of the patch format. Only the top level properties are compared: a changed nested value is replaced as a whole. Omitted properties are never part of a patch, and an instance the service does not hold yet is patched from nothing. A value from the environment is sent with every patch that is sent, because it is never read back.
+A patch is computed from the difference between the state read back and the desired state, so only what changed is sent, with the content type of the patch format. Only the top level properties are compared: a changed nested value is replaced as a whole. Omitted properties are never part of a patch, and an instance the service does not hold yet is patched from nothing. An added value is sent with every patch that is sent, because it is never read back.
 
 The comparison that decides whether to write at all always uses the read model's own properties, before any renaming.
 
 ### Secrets
 
-A secret must not be in an event, and a read model that carries compliance metadata is refused. An environment value is the way to send one: the definition holds the name of the variable and never the secret, and the value is read only when a request is built. A request fails, naming the variable and never its value, when the variable is not set. Chronicle does not write secrets to its log.
+A secret must not be in an event, and a read model that carries compliance metadata is refused. A request value can no longer be read from the environment of the Chronicle server: a database-like server is not started with application secrets in its environment, and one value for every instance cannot carry a secret that differs per resource. A value written `{env:NAME}` is refused when the service is registered, with a message that says environment values are removed. Use a fixed value, or the stored secret reference once it is available. A service that was registered with one before the removal keeps its stored definition and Chronicle still starts, but the write through that operation fails, naming the operation and saying the value is no longer supported, until the service is registered again without it. Chronicle does not write secrets to its log.
+
+The credentials of the service itself are stored encrypted. See [Credentials are encrypted at rest](/chronicle/external-services/#credentials-are-encrypted-at-rest).
 
 ## Finding the instance in a response
 

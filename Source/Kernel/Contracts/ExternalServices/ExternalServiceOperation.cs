@@ -70,7 +70,7 @@ public class ExternalServiceOperation
     public IList<string> BodyOmit { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets, for HTTP, properties added to the request body. A value of <c language="csharp">{env:NAME}</c> is read from the environment when the request is built.
+    /// Gets or sets, for HTTP, properties added to the request body. A value of <c language="csharp">{env:NAME}</c> was read from the environment of the kernel and is no longer supported: registering an operation that holds one is refused.
     /// </summary>
     [ProtoMember(11)]
     public IDictionary<string, string> BodyValues { get; set; } = new Dictionary<string, string>();

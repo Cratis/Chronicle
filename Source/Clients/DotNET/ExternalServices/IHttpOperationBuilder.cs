@@ -76,15 +76,6 @@ public interface IHttpOperationBuilder
     IHttpOperationBuilder WithValue(string serviceName, string value);
 
     /// <summary>
-    /// Adds a property to the request body whose value is read from an environment variable of the Chronicle server when the request is built,
-    /// so a secret is neither stored in the definition nor recorded in an event.
-    /// </summary>
-    /// <param name="serviceName">The name the service expects.</param>
-    /// <param name="environmentVariable">The name of the environment variable.</param>
-    /// <returns>The builder continuation.</returns>
-    IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable);
-
-    /// <summary>
     /// Says where in the response the instance is, or the list that holds it, as a dot separated path such as <c language="csharp">items</c>.
     /// </summary>
     /// <param name="path">The path in the response.</param>

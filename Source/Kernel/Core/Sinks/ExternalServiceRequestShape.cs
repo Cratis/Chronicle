@@ -14,13 +14,6 @@ namespace Cratis.Chronicle.Sinks;
 /// </summary>
 public static partial class ExternalServiceRequestShape
 {
-    const string EnvironmentPrefix = "env:";
-
-    /// <summary>
-    /// Gets or sets how an environment variable is read. Replaceable for testing.
-    /// </summary>
-    internal static Func<string, string?> ReadEnvironment { get; set; } = global::System.Environment.GetEnvironmentVariable;
-
     [GeneratedRegex(@"\{(?<name>[A-Za-z_][A-Za-z0-9_.\-]*)\}", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PlaceholderPattern { get; }
 
@@ -61,7 +54,7 @@ public static partial class ExternalServiceRequestShape
     /// <param name="service">The name of the service, for the failure message.</param>
     /// <param name="operationName">The name of the operation, for the failure message.</param>
     /// <returns>The body as JSON; null when the operation sends none.</returns>
-    /// <exception cref="ExternalServiceCallFailed">Thrown when a value comes from an environment variable that is not set.</exception>
+    /// <exception cref="ExternalServiceCallFailed">Thrown when an added value is a removed <c language="csharp">{env:NAME}</c> environment value.</exception>
     public static JsonNode? Body(ExternalServiceOperation operation, JsonObject state, JsonObject? current, string service, string operationName)
     {
         if (operation.Body == ExternalServiceOperationBody.None) return null;
@@ -156,20 +149,15 @@ public static partial class ExternalServiceRequestShape
         var values = new Dictionary<string, JsonNode?>();
         foreach (var (name, value) in operation.OperationBodyValues)
         {
-            values[name] = JsonValue.Create(ResolveValue(value, service, operationName));
+            if (ExternalServiceOperation.IsEnvironmentValue(value))
+            {
+                throw new ExternalServiceCallFailed(service, operationName, $"the value of '{name}' is an environment value, which is no longer supported. Replace it with a fixed value or a stored secret reference and register the service again.");
+            }
+
+            values[name] = JsonValue.Create(value);
         }
 
         return values;
-    }
-
-    static string ResolveValue(string value, string service, string operationName)
-    {
-        var trimmed = value.Trim();
-        if (!trimmed.StartsWith("{" + EnvironmentPrefix, StringComparison.Ordinal) || !trimmed.EndsWith('}')) return value;
-
-        var variable = trimmed[(EnvironmentPrefix.Length + 1)..^1];
-        return ReadEnvironment(variable)
-            ?? throw new ExternalServiceCallFailed(service, operationName, $"the environment variable '{variable}' that supplies a request value is not set.");
     }
 
     static JsonObject Shape(ExternalServiceOperation operation, JsonObject state, Dictionary<string, JsonNode?> values)
@@ -207,7 +195,7 @@ public static partial class ExternalServiceRequestShape
 
         if (patch.Count == 0) return patch;
 
-        // A value from the environment is not read back, so it is written with every patch that is sent.
+        // An added value is not read back, so it is written with every patch that is sent.
         foreach (var (name, value) in values)
         {
             patch.Add(new JsonObject { ["op"] = "add", ["path"] = "/" + Pointer(name), ["value"] = value?.DeepClone() });
