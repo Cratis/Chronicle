@@ -322,3 +322,4 @@ certificates/
 !/.pi/agents/
 /.pi/agents/*
 !/.pi/agents/.generated.json
+Documentation/.client-snippet-validation/
