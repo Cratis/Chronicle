@@ -662,14 +662,8 @@ public partial class Observer
 
             try
             {
-                // The in-flight marker has served its purpose now that the outcome is known, so clear it before the
-                // outcome is persisted — whichever state write happens below carries the removal. A partition that
-                // failed is recovered through FailedPartitions storage, so keeping its marker would only force a
-                // redundant catch-up for events we already know about.
-                var remainingInFlight = new HashSet<Key>(State.InFlightPartitions);
-                remainingInFlight.Remove(partition);
-                State = State with { InFlightPartitions = remainingInFlight };
-                RecordedHandlingState();
+                // Another partition can write state while we wait to record this failure.
+                if (!failed || _writeCoalescingInterval > TimeSpan.Zero) ReleaseInFlightHold(partition);
 
                 await RecordHandlingOutcome();
 
@@ -712,6 +706,15 @@ public partial class Observer
             // Nothing was left to deliver, or the delivery is still fenced and the failure recorded for it owns the events.
             SettlePagePartition(page, partition);
         }
+    }
+
+    void ReleaseInFlightHold(Key partition)
+    {
+        if (!State.InFlightPartitions.Contains(partition)) return;
+        var remainingInFlight = new HashSet<Key>(State.InFlightPartitions);
+        remainingInFlight.Remove(partition);
+        State = State with { InFlightPartitions = remainingInFlight };
+        RecordedHandlingState();
     }
 
     IObserverHandledCountsStorage GetObserverHandledCountsStorage() =>
