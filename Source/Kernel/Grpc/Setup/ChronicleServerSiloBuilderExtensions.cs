@@ -104,6 +104,10 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.AddSingleton(sp => sp.GetRequiredService<IStorage>().System.Users);
         builder.Services.AddSingleton(sp => sp.GetRequiredService<IStorage>().System.Applications);
         builder.Services.TryAddSingleton<IBusySilos, BusySilos>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Secrets.ISecretStore>(sp => new Cratis.Chronicle.Secrets.DatabaseSecretStore(
+            sp.GetRequiredService<IStorage>(),
+            sp.GetRequiredService<Cratis.Chronicle.Security.IEncryption>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
         builder.Services.TryAddSingleton<Cratis.Chronicle.Storage.Sinks.Overlays.ISnapshotBranches, Cratis.Chronicle.Branches.SnapshotBranches>();
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, ChronicleServerStartupTask>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, ProcessMemoryMetricsStartup>());
