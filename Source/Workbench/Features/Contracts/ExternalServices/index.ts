@@ -6,6 +6,7 @@ export * from './ExternalServiceEndpoint';
 export * from './ExternalServiceEndpointType';
 export * from './ExternalServiceOperation';
 export * from './ExternalServiceOperationBody';
+export * from './ExternalServiceOperationIdempotency';
 export * from './ExternalServiceOperationRole';
 export * from './ExternalServiceWrites';
 export * from './GrpcSchema';

@@ -805,6 +805,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Sinks.EventSequenceSinkConfiguration")
   [Id(2,Level=0,Constructor=true)] IsPublic: bool
 enum Cratis.Chronicle.Concepts.Sinks.ExternalServiceReplay : int
   Allowed = 0
+  Derived = 2
   None = 1
 orleans [Alias("Cratis.Chronicle.Concepts.Sinks.ExternalServiceSinkConfiguration")] Cratis.Chronicle.Concepts.Sinks.ExternalServiceSinkConfiguration
   [Id(0,Level=0,Constructor=true)] Service: Cratis.Chronicle.Concepts.ExternalServices.ExternalServiceName
