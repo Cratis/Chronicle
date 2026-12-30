@@ -120,6 +120,7 @@ public class when_inventorying_protected_surfaces : Specification
             "IEventStore.get_Projections`0/0",
             "IEventStore.get_Webhooks`0/0",
             "IEventStore.get_ExternalServices`0/0",
+            "IEventStore.get_Secrets`0/0",
             "IEventStore.get_Subscriptions`0/0",
             "IEventStore.get_Observers`0/0",
             "IEventStore.get_FailedPartitions`0/0",
