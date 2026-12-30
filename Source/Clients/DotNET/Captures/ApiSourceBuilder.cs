@@ -34,7 +34,7 @@ public class ApiSourceBuilder(string api) : IApiSourceBuilder
     }
 
     /// <inheritdoc/>
-    public IApiSourceBuilder ResponseAt(string path)
+    public IApiSourceBuilder SelectFromResponse(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _response = path;

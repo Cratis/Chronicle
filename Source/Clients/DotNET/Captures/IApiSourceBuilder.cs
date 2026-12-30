@@ -33,7 +33,7 @@ public interface IApiSourceBuilder
     /// </summary>
     /// <param name="path">The path, such as 'items' or 'data.customers'.</param>
     /// <returns>The builder continuation.</returns>
-    IApiSourceBuilder ResponseAt(string path);
+    IApiSourceBuilder SelectFromResponse(string path);
 
     /// <summary>
     /// Follows the next page's URL found at a path in each response. The URL can be absolute or relative to the external service,
