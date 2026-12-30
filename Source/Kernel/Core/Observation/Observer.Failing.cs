@@ -452,6 +452,15 @@ public partial class Observer
                 logger.PartitionFailed(partition, sequenceNumber, FailureKindCode(kind));
             }
             logger.PartitionFailureDetails(partition, exceptionMessages, exceptionStackTrace);
+
+            // Without coalescing, observer state is written before a new failure is stored. It has to keep the partition
+            // in flight until then, so a stop in between recovers it on the next activation.
+            if (_writeCoalescingInterval <= TimeSpan.Zero && !partitionWasAlreadyFailed && !State.InFlightPartitions.Contains(partition))
+            {
+                State = State with { InFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition } };
+                RecordedHandlingState();
+            }
+
             await RecordAbandonedDeliveryFence(failure, kind, context.DeliveryFence);
 
             // A failed partition's catch-up has stopped, so its claim is released here rather than held until the failure clears.
@@ -469,6 +478,7 @@ public partial class Observer
             {
                 ResetWebhookProbeBudget(failure, gone.LifecycleId);
                 var retirementFailureStored = await SaveFailedPartition(partition);
+                if (retirementFailureStored && _writeCoalescingInterval <= TimeSpan.Zero) ReleaseInFlightHold(partition);
                 await CommitWebhookRetirement(gone.Retirement);
                 return retirementFailureStored;
             }
@@ -545,6 +555,9 @@ public partial class Observer
                 // partition level actually committed. Reports alone are coalesced, never these source writes.
                 await WriteStateAsync();
                 stored = await WriteFailedPartitions();
+
+                // A previous attempt may have left the marker behind if its write threw.
+                if (stored) ReleaseInFlightHold(partition);
             }
 
             if (settlesCatchUpSkip) ThrowIfSkippedPartitionRecoveryWasNotStored(partition, stored);
@@ -736,6 +749,7 @@ public partial class Observer
                 ForgetRecoveryStart(partition.Partition);
                 _warnedAboutLegacyRetryStarts.Remove(partition.Id);
                 ForgetHeldRecovery(partition.Id);
+                ReleaseInFlightHold(partition.Partition);
             }
 
             State = State with { FailedPartitionCount = 0 };
@@ -819,6 +833,7 @@ public partial class Observer
             State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
         }
 
+        ReleaseInFlightHold(partition);
         whenCleared?.Invoke();
         ChangeAlertState();
         await WriteStateAsync();
