@@ -145,7 +145,7 @@ public partial class InMemorySink(
         var keyValue = GetKeyValue(key);
         lock (_collectionLock)
         {
-            if (Collection.TryGetValue(keyValue, out var value)) return Task.FromResult<ExpandoObject?>(value);
+            if (Collection.TryGetValue(keyValue, out var value)) return Task.FromResult<ExpandoObject?>(value.Clone());
         }
 
         return Task.FromResult<ExpandoObject?>(null);
@@ -157,7 +157,7 @@ public partial class InMemorySink(
         var keyValue = GetKeyValue(key);
         lock (_collectionLock)
         {
-            return Task.FromResult(_collection.GetValueOrDefault(keyValue));
+            return Task.FromResult(_collection.GetValueOrDefault(keyValue)?.Clone());
         }
     }
 
