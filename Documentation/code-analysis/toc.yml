@@ -164,3 +164,5 @@
   href: CHR0084.mdx
 - name: "CHR0085 - [ExternalServiceSink] cannot be combined with [Passive] or [Sink]"
   href: CHR0085.mdx
+- name: "CHR0086 - State whether a gRPC write operation is idempotent"
+  href: CHR0086.mdx

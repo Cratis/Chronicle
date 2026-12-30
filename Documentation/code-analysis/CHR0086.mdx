@@ -1,0 +1,27 @@
+---
+title: "CHR0086: State whether a gRPC write operation is idempotent"
+description: "CHR0086 suggests stating whether a gRPC external service write operation is idempotent, because a gRPC method has no verb to say it and an unstated one is treated as not idempotent."
+---
+
+## Rule description
+
+A sink can be replayed only through write operations that are idempotent: repeating them leaves the same result. An HTTP operation says so through its verb (`PUT` and `DELETE` are idempotent, `POST` and `PATCH` are not), but a gRPC method has no verb, so there is no default. CHR0086 reports a call of `GrpcUpsert` or `GrpcRemove` on the external service builder that does not pass an `ExternalServiceIdempotency`. Such an operation still works, and is treated as **not** idempotent, so the observer of a read model that writes through it is not replayable.
+
+## Severity
+
+Info
+
+## How to fix
+
+Pass `ExternalServiceIdempotency.Idempotent` when the service honors the `Idempotency-Key` metadata Chronicle sends, or the write is naturally repeatable. Pass `ExternalServiceIdempotency.NotIdempotent` when repeating it changes the result again.
+
+<ChronicleClientTabs snippet="code-analysis/chr0086/fix" variants="csharp" />
+
+## Violation
+
+<ChronicleClientTabs snippet="code-analysis/chr0086/violation" variants="csharp" />
+
+## Related topics
+
+- [Idempotent operations](../external-services/index.mdx#idempotent-operations)
+- [External service sink: replay](../sinks/external-service.mdx#replay)

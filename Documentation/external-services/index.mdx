@@ -98,13 +98,40 @@ An HTTP operation has a verb, a route relative to the base URL with `{key}`, or 
 
 Writes need the permission on the service (`AllowWrites`, default `false`). They also go through the `ExternalServices` [destination policy](#http-capture-destination-policy) below, exactly as capture polling does, so a host that is not approved is not written to. Every call carries a stable idempotency key and the correlation id: `Idempotency-Key` and `X-Correlation-Id` headers for HTTP, `idempotency-key` and `x-correlation-id` metadata for gRPC.
 
+### Idempotent operations
+
+Replaying a read model into a service is only safe when sending a write again leaves the same result. That is a property of the **operation**, so it is declared on each write operation (`Upsert` and `Remove`; a `Read` is always safe to repeat and states nothing).
+
+| Operation | Idempotent when |
+| --- | --- |
+| HTTP, stated | The operation is declared idempotent or not idempotent. What is stated always wins |
+| HTTP, not stated | The verb is `GET`, `HEAD`, `OPTIONS`, `PUT` or `DELETE` (RFC 9110). `POST` and `PATCH` are not idempotent |
+| gRPC, stated | The operation is declared idempotent or not idempotent |
+| gRPC, not stated | Never: a method has no verb to say it, so it is treated as **not** idempotent. Every client asks you to state it |
+
+The *effective* idempotency is what the table gives; the Workbench shows it in the **Idempotency** column of the service's operations, as `Idempotent`, `Not idempotent`, or `by verb: idempotent` / `by verb: not idempotent` when the verb decides. A service, and so a sink that writes to it, can be replayed only when every write operation the sink uses is effectively idempotent. See [what the sink's replay setting does with it](../sinks/external-service.mdx#replay).
+
+#### Three things with similar names
+
+| | What it is | Who decides |
+| --- | --- | --- |
+| **Idempotent operation** | A statement about one write operation: repeating it leaves the same result | The author of the service registration, per operation |
+| **Idempotency-Key header** (HTTP) or `idempotency-key` metadata (gRPC) | The mechanism: a stable key Chronicle sends with every write, the same one for the same write each time, so a service can recognize a repeat | Chronicle sends it always; the service chooses whether to honor it |
+| **Sink replay policy** | Whether a sink may be replayed: `Allowed`, `None`, or not stated (derived) | The author of the read model; it can only *narrow* what the operations allow |
+
+Stating an operation idempotent is how you say the service honors the key, or that the write is naturally repeatable, such as a `PUT` that replaces the whole resource. It does not change what Chronicle sends. A `POST` that creates a new resource every time and ignores the key is *not* idempotent, however it is declared.
+
 ### Registering write operations
 
-An HTTP service declares each operation with a verb and a route that has `{key}`, or a placeholder for a part of a composite key, where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body.
+An HTTP service declares each operation with a verb and a route that has `{key}`, or a placeholder for a part of a composite key, where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body. The verb decides the [idempotency](#idempotent-operations), so a client offers one declaration per verb.
 
 <ChronicleClientTabs snippet="external-services/write-operations/register-http" />
 
-A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model.
+State the idempotency where the verb is not the whole story: a `POST` whose service honors the idempotency key, or a `PUT` that is not repeatable.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-http-idempotency" />
+
+A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model. A gRPC write has no verb, so you must state whether it is idempotent.
 
 <ChronicleClientTabs snippet="external-services/write-operations/register-grpc" />
 

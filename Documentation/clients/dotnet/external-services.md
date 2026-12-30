@@ -42,28 +42,49 @@ Registration defines the connection; it does not create or start a capture. Next
 
 By default an External Service is read only. To let a read model or a reducer store its state in the service, allow writes and declare the named operations a [sink](/chronicle/sinks/external-service/) uses. The external service is the storage: nothing is materialized in Chronicle.
 
-An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared `WithoutBody()`.
+An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared `WithoutBody()`. There is one typed declaration per verb, so the verb and the [idempotency](/chronicle/external-services/#idempotent-operations) it implies are one decision:
+
+| Role | Declarations |
+| --- | --- |
+| Upsert | `HttpPutUpsert` (idempotent), `HttpPostUpsert` and `HttpPatchUpsert` (not idempotent unless stated) |
+| Remove | `HttpDeleteRemove` (idempotent), `HttpPostRemove` (not idempotent unless stated) |
+| Read | `HttpGetRead`, `HttpPostRead` (a read is always safe to repeat) |
 
 ```csharp
 await eventStore.ExternalServices.Register("CustomersApi", _ => _
     .Http("https://api.example.com")
     .WithBearerToken(token)
     .AllowWrites()
-    .HttpUpsert("PutCustomer", HttpMethod.Put, "/customers/{key}")
-    .HttpRemove("DeleteCustomer", HttpMethod.Delete, "/customers/{key}", _ => _.WithoutBody())
-    .HttpRead("GetCustomer", HttpMethod.Get, "/customers/{key}"));
+    .HttpPutUpsert("PutCustomer", "/customers/{key}")
+    .HttpDeleteRemove("DeleteCustomer", "/customers/{key}", _ => _.WithoutBody())
+    .HttpGetRead("GetCustomer", "/customers/{key}"));
 ```
 
-A gRPC service declares unary methods as `package.Service/Method`, the request message field that takes the key, and, for the upsert, the field that takes the read model. An empty body field means the read model is the request message.
+Each takes an optional callback with the other details of the operation. Where the verb is not the whole story, state it with `Idempotent()` or `NotIdempotent()`: a `POST` whose service honors the `Idempotency-Key` header is idempotent, and a `PUT` that appends is not.
+
+```csharp
+await eventStore.ExternalServices.Register("OrdersApi", _ => _
+    .Http("https://orders.example.com")
+    .AllowWrites()
+    .HttpPostUpsert("CreateOrder", "/orders/{key}", _ => _.Idempotent())
+    .HttpDeleteRemove("CancelOrder", "/orders/{key}", _ => _.NotIdempotent())
+    .HttpGetRead("GetOrder", "/orders/{key}"));
+```
+
+`HttpUpsert`, `HttpRemove` and `HttpRead`, which take an `HttpMethod`, keep working and follow the same rule: what is not stated follows the verb.
+
+A gRPC service declares unary methods as `package.Service/Method`, the request message field that takes the key, and, for the upsert, the field that takes the read model. An empty body field means the read model is the request message. A method has no verb to say whether repeating it is safe, so a gRPC write states it with an `ExternalServiceIdempotency`:
 
 ```csharp
 await eventStore.ExternalServices.Register("CustomersGrpc", _ => _
     .Grpc("https://customers.example.com")
     .AllowWrites()
-    .GrpcUpsert("Put", "customers.Customers/Put", keyField: "id", bodyField: "customer")
-    .GrpcRemove("Delete", "customers.Customers/Delete", keyField: "id")
+    .GrpcUpsert("Put", "customers.Customers/Put", keyField: "id", ExternalServiceIdempotency.Idempotent, bodyField: "customer")
+    .GrpcRemove("Delete", "customers.Customers/Delete", keyField: "id", ExternalServiceIdempotency.Idempotent)
     .GrpcRead("Get", "customers.Customers/Get", keyField: "id"));
 ```
+
+The overloads without an `ExternalServiceIdempotency` still compile, and the operation is then treated as not idempotent, so a sink that uses it cannot be replayed. Analyzer [CHR0086](/chronicle/code-analysis/CHR0086/) suggests stating it.
 
 Registration refuses an HTTP operation on a gRPC service and the other way round, an HTTP route without a placeholder, and a gRPC method that is not `package.Service/Method`.
 
@@ -72,8 +93,8 @@ Registration refuses an HTTP operation on a gRPC service and the other way round
 A resource addressed by several values uses a placeholder per part of the composite key, in the path and in the query string:
 
 ```csharp
-.HttpRead("GetMember", HttpMethod.Get, "/groups/{group}/members/{member}")
-.HttpRemove("DeleteMember", HttpMethod.Delete, "/groups/{group}/members/{member}?force=true", _ => _.WithoutBody())
+.HttpGetRead("GetMember", "/groups/{group}/members/{member}")
+.HttpDeleteRemove("DeleteMember", "/groups/{group}/members/{member}?force=true", _ => _.WithoutBody())
 ```
 
 ### Shaping the request and finding the instance
@@ -84,23 +105,24 @@ An operation can rename or leave out read model properties, add values, send a p
 await eventStore.ExternalServices.Register("GroupsApi", _ => _
     .Http("https://groups.example.com")
     .AllowWrites()
-    .HttpUpsert("PatchMember", HttpMethod.Patch, "/groups/{group}/members/{member}", _ => _
+    .HttpPatchUpsert("PatchMember", "/groups/{group}/members/{member}", _ => _
         .WithPatchBody()
+        .Idempotent()
         .RenameProperty("display_name", "DisplayName")
         .OmitProperty("Id")
         .WithEnvironmentValue("password", "MEMBER_PASSWORD"))
-    .HttpRead("ListMembers", HttpMethod.Get, "/groups/{group}/members", _ => _
+    .HttpGetRead("ListMembers", "/groups/{group}/members", _ => _
         .SelectFromResponse("items")
         .MatchResponse("id", "{member}"))
-    .HttpRemove("DeleteMember", HttpMethod.Delete, "/groups/{group}/members/{member}", _ => _.WithoutBody()));
+    .HttpDeleteRemove("DeleteMember", "/groups/{group}/members/{member}", _ => _.WithoutBody()));
 ```
 
-`WithMergePatchBody()` sends a JSON Merge Patch. `WithEnvironmentValue` reads the value from the named environment variable of the Chronicle server when the request is built, so the secret is not stored in the registration. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
+A patch is computed from what differs between the state read back and the desired state, so sending it again changes nothing, which is why the example above states it `Idempotent()`: a `PATCH` is not idempotent by its verb. `WithMergePatchBody()` sends a JSON Merge Patch. `WithEnvironmentValue` reads the value from the named environment variable of the Chronicle server when the request is built, so the secret is not stored in the registration. See [External service sink](/chronicle/sinks/external-service/) for the exact behavior.
 
 Name the service and its operations on the read model with `[ExternalServiceSink]`:
 
 ```csharp
-[ExternalServiceSink("CustomersApi", "PutCustomer", Remove = "DeleteCustomer", Read = "GetCustomer", Replay = ExternalServiceReplay.Allowed)]
+[ExternalServiceSink("CustomersApi", "PutCustomer", Remove = "DeleteCustomer", Read = "GetCustomer")]
 public record Customer(string Name, string Email);
 ```
 
@@ -112,5 +134,5 @@ To write the same read model to more than one service in a given order, add `[Ex
 public record User(string Name, string Group);
 ```
 
-`Replay` is `Allowed` by default. With `ExternalServiceReplay.None` the observer that writes the read model is not replayable. See [External service sink](/chronicle/sinks/external-service/) for what the kernel does with the operations.
+`Replay` is not stated by default (`ExternalServiceReplay.Derived`): replay is allowed when every write operation the sink uses is idempotent, otherwise the observer that writes the read model is not replayable. With `ExternalServiceReplay.None` it is never replayable. `ExternalServiceReplay.Allowed` adds nothing the operations do not already allow: it is refused at registration when a write operation is not idempotent, so use it only to make the intent explicit. The difference between an idempotent operation, the `Idempotency-Key` header and the replay policy is explained in [Idempotent operations](/chronicle/external-services/#idempotent-operations). See [External service sink](/chronicle/sinks/external-service/) for what the kernel does with the operations.
 
