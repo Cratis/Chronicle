@@ -23,7 +23,7 @@ public partial class InMemorySink
     /// <param name="changeset">The changeset to evaluate.</param>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> being applied.</param>
     /// <param name="mode">The <see cref="SinkWriteMode"/> of the keyed write.</param>
-    /// <param name="useStoredState">Whether to start from the row currently held under the lock.</param>
+    /// <param name="useStoredState">Whether a claimed write reads the stored row directly under the lock.</param>
     /// <returns>The staged write, ready to publish.</returns>
     /// <remarks>Callers must hold <c language="csharp">_collectionLock</c>.</remarks>
     StagedWrite Stage(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, bool useStoredState = false)
@@ -54,9 +54,12 @@ public partial class InMemorySink
         }
 
         var keyedWrite = new KeyedWrite(key, keyValue, IsRejectedWatermarkWrite(keyValue, eventSequenceNumber, mode), mode);
+
+        // The initial state of a changeset has its protected values released, so an existing row is built from what
+        // is stored. Values the changes do not write would otherwise be stored in plain text.
         var state = useStoredState && Collection.TryGetValue(keyValue, out var current)
             ? current.Clone()
-            : changeset.InitialState.Clone();
+            : (staged.Current(keyValue) ?? changeset.InitialState).Clone();
         if (changes.Any(change => change is Joined or ChildRemovedFromAll))
         {
             StageKeyedChanges(staged, keyedWrite, changes, state);
