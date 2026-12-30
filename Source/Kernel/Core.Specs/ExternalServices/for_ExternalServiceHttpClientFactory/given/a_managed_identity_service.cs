@@ -37,7 +37,7 @@ public class a_managed_identity_service : Specification
         }));
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(Arg.Any<string>()).Returns(_transport);
-        _factory = new(clients, Substitute.For<IOAuthClient>(), _tokens, _policy);
+        _factory = new(clients, Substitute.For<IOAuthClient>(), _tokens, Substitute.For<IExternalServiceSecrets>().PassingThrough(), _policy);
         _definition = new("orders", "Orders", new(ExternalServiceEndpointType.Http, Http: new("https://orders.example", new ManagedIdentityAuthorization("client", "api://orders/.default"), new Dictionary<string, string>())));
     }
 

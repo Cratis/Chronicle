@@ -57,7 +57,6 @@ Choose the authorization type expected by the API:
 
 OAuth uses the application's credentials, without an interactive user sign-in. Its discovery and token requests follow the HTTP capture destination policy below, so include the identity and token hosts when configuring host approvals.
 
-<<<<<<< HEAD
 ### Credentials are encrypted at rest
 
 Chronicle stores the credentials of an external service encrypted with the [encryption certificate](../hosting/encryption-certificate.md) of the kernel, the way it stores webhook credentials: one certificate ring for every service, event store and namespace, and each value carries the key id of the certificate that wrote it, so a [certificate rotation](../hosting/encryption-certificate.md#rotating-the-certificate) keeps working. The encrypted values are:
@@ -79,7 +78,7 @@ Registering a service again with the same credentials leaves the stored values a
 
 > [!IMPORTANT]
 > A node of an older release cannot read an encrypted value. During a rolling upgrade, register or change services with credentials only after every node runs this release, as for webhook credentials.
-=======
+
 ### Managed identity
 
 Managed identity authorizes calls to the service with the Kernel's Azure identity, the same way a [managed identity webhook](../webhooks/index.mdx#managed-identity) does, so a deployment on a cloud identity needs no stored secret for the service. The Kernel acquires the token, caches it, and sends it as a Bearer authorization header with every request, including capture polls and the writes of a sink. A `401` invalidates the rejected token and resends the request once with a fresh one.
@@ -106,7 +105,6 @@ A token is acquired when the service is called, not when it is registered, so a 
 <ChronicleClientTabs snippet="external-services/managed-identity" />
 
 No access token is stored in the service definition or shown in the Workbench.
->>>>>>> features/external-service-secrets-c
 
 ## gRPC services
 

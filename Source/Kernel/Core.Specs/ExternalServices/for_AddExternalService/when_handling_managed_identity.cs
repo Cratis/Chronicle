@@ -24,7 +24,7 @@ public class when_handling_managed_identity : Specification
         {
             ManagedIdentityClientId = "client",
             ManagedIdentityScope = "api://orders/.default"
-        }.Handle(storage);
+        }.Handle(storage, Substitute.For<IExternalServiceSecrets>().PassingThrough());
     }
 
     [Fact] void should_store_the_managed_identity_without_a_secret() => _saved?.Endpoint.Http!.Authorization.AsT4.ShouldEqual(new Concepts.Security.ManagedIdentityAuthorization("client", "api://orders/.default"));

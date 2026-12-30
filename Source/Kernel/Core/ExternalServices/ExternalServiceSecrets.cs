@@ -135,6 +135,7 @@ public class ExternalServiceSecrets(IEncryption encryption) : IExternalServiceSe
             basic => IsPlain(basic.Password.Value),
             bearer => IsPlain(bearer.Token.Value),
             oauth => IsPlain(oauth.ClientSecret.Value),
+            _ => false,
             _ => false) ?? false;
 
         return plain ||
@@ -153,6 +154,7 @@ public class ExternalServiceSecrets(IEncryption encryption) : IExternalServiceSe
             basic => (ExternalServiceAuthorization)(basic with { Password = new Password(Protect(service, "password", basic.Password.Value, stored?.IsT0 == true ? stored.AsT0.Password.Value : null)) }),
             bearer => (ExternalServiceAuthorization)(bearer with { Token = new Token(Protect(service, "token", bearer.Token.Value, stored?.IsT1 == true ? stored.AsT1.Token.Value : null)) }),
             oauth => (ExternalServiceAuthorization)(oauth with { ClientSecret = new ClientSecret(Protect(service, "client secret", oauth.ClientSecret.Value, stored?.IsT2 == true ? stored.AsT2.ClientSecret.Value : null)) }),
+            _ => authorization,
             _ => authorization);
 
     ExternalServiceAuthorization RevealAuthorization(ExternalServiceAuthorization authorization) =>
@@ -160,6 +162,7 @@ public class ExternalServiceSecrets(IEncryption encryption) : IExternalServiceSe
             basic => (ExternalServiceAuthorization)(basic with { Password = new Password(Reveal(basic.Password.Value)) }),
             bearer => (ExternalServiceAuthorization)(bearer with { Token = new Token(Reveal(bearer.Token.Value)) }),
             oauth => (ExternalServiceAuthorization)(oauth with { ClientSecret = new ClientSecret(Reveal(oauth.ClientSecret.Value)) }),
+            _ => authorization,
             _ => authorization);
 
     Dictionary<string, string> ProtectHeaders(string service, string what, IReadOnlyDictionary<string, string> headers, IReadOnlyDictionary<string, string>? stored) =>
