@@ -17,7 +17,7 @@ public class when_creating_with_invalid_headers : Helpers.for_CustomHttpHeaders.
     {
         var transport = Substitute.For<IHttpClientFactory>();
         transport.CreateClient(Arg.Any<string>()).Returns(_client);
-        _factory = new(transport, Substitute.For<IOAuthClient>());
+        _factory = new(transport, Substitute.For<IOAuthClient>(), Substitute.For<IExternalServiceSecrets>().PassingThrough());
     }
 
     async Task Because() => _errors = await Task.WhenAll(_invalidHeaders.Select(headers =>

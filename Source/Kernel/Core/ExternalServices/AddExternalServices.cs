@@ -24,9 +24,11 @@ public record AddExternalServices(
     /// Handles the command by saving each definition into the event store's external service storage.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
+    /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> encrypting the credentials before they are stored.</param>
     /// <returns>A validation error if an operation header value must be supplied again; otherwise null.</returns>
-    public Task<ValidationResult?> Handle(IStorage storage) =>
+    public Task<ValidationResult?> Handle(IStorage storage, IExternalServiceSecrets secrets) =>
         storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues(
             ExternalServices.Select(_ => _.ToKernel()),
-            nameof(ExternalServices));
+            nameof(ExternalServices),
+            secrets);
 }

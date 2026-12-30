@@ -39,7 +39,7 @@ In the Workbench, open the event store that will use the connection and go to **
 
 For HTTP, enter the base URL and choose an authorization type from the table below. For MSSQL or PostgreSQL, enter the host, database, and any required username and password. The port is optional. After adding the service, confirm its name and endpoint in the service list; you can also view details or remove a selected service there.
 
-Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields. It lists configured headers and database provider options by name, with empty values.
+Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields, encrypted or not. It lists configured headers and database provider options by name, with empty values.
 
 To register connections from application code, follow [Registering External Services from code](/chronicle/clients/dotnet/external-services/) in the .NET client docs. Use that registration API for additional HTTP headers or database provider options; the Workbench form does not expose those fields.
 
@@ -55,6 +55,28 @@ Choose the authorization type expected by the API:
 | OAuth | Authority, client ID, client secret, and optional scope | Discovers the token endpoint from the authority and requests a token using the client-credentials grant |
 
 OAuth uses the application's credentials, without an interactive user sign-in. Its discovery and token requests follow the HTTP capture destination policy below, so include the identity and token hosts when configuring host approvals.
+
+### Credentials are encrypted at rest
+
+Chronicle stores the credentials of an external service encrypted with the [encryption certificate](../hosting/encryption-certificate.md) of the kernel, the way it stores webhook credentials: one certificate ring for every service, event store and namespace, and each value carries the key id of the certificate that wrote it, so a [certificate rotation](../hosting/encryption-certificate.md#rotating-the-certificate) keeps working. The encrypted values are:
+
+- the password of basic authorization, the token of bearer authorization and the client secret of OAuth authorization;
+- the password of a database endpoint;
+- the value of a *sensitive* header, on the service and on a write operation. A header is sensitive when its name contains `auth`, `token`, `secret`, `password`, `passwd`, `credential`, `api-key`, `apikey`, `api_key`, `cookie`, `signature`, `session` or `private`, ignoring case, which covers `Authorization`, `Proxy-Authorization`, `Cookie` and the usual `X-Api-Key` and `X-Auth-Token` names. The other header values, such as `Accept`, are stored as given.
+
+What a client gets back never includes a credential. The list and observe queries, the Workbench and the CLI return the authorization type, the header names, and whether each header has a value, and nothing else: no password, token, client secret or header value, encrypted or not. The values are decrypted only in the memory of the kernel, when it builds a request.
+
+Registering a service again with the same credentials leaves the stored values as they are. Registering it with a changed credential, or after the active certificate changed, writes it again.
+
+| Situation | What happens |
+| --- | --- |
+| A production kernel has no certificate and a service carries a credential | Registration fails with `EncryptionCertificateNotConfigured`, so nothing is stored in clear text. A service without credentials registers |
+| A value is stored in clear text, from before this release | It is still read and used. The upgrade patch `EncryptExternalServiceCredentials` encrypts every such value once at startup; a value that already carries a key id is skipped, so the patch is safe to repeat |
+| The patch runs with no certificate configured | It logs a warning, changes nothing and does not stop startup. The values are encrypted the next time a client registers the service, which clients do each time they connect |
+| A credential is too long for the certificate | RSA encrypts only short values: about 190 bytes with a 2048-bit key. Registration fails naming the service, and not the value. A long bearer token, such as some JWTs, needs a larger key |
+
+> [!IMPORTANT]
+> A node of an older release cannot read an encrypted value. During a rolling upgrade, register or change services with credentials only after every node runs this release, as for webhook credentials.
 
 ## gRPC services
 

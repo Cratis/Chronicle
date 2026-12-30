@@ -57,6 +57,7 @@ public class a_reader_with_a_guarded_client : Specification
         services.AddSingleton(environment);
         services.AddSingleton(_resolver);
         services.AddSingleton(logger);
+        services.AddSingleton(Substitute.For<IExternalServiceSecrets>().PassingThrough());
         var builder = Substitute.For<ISiloBuilder>();
         builder.Services.Returns(services);
         builder.AddExternalServiceHttpClient();

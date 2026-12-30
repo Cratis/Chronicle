@@ -15,8 +15,9 @@ namespace Cratis.Chronicle.Sinks;
 /// </summary>
 /// <param name="storage">The <see cref="IStorage"/> holding the registered external services.</param>
 /// <param name="httpClientFactory">The <see cref="IExternalServiceHttpClientFactory"/> creating clients that apply the destination policy.</param>
+/// <param name="secrets">The <see cref="IExternalServiceSecrets"/> decrypting the header values of the operations.</param>
 [Singleton]
-public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpClientFactory httpClientFactory) : IExternalServiceTransports
+public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpClientFactory httpClientFactory, IExternalServiceSecrets secrets) : IExternalServiceTransports
 {
     /// <inheritdoc/>
     public async Task<ExternalServiceDefinition> Find(EventStoreName eventStore, ExternalServiceName name)
@@ -26,11 +27,15 @@ public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpCli
     }
 
     /// <inheritdoc/>
-    public IExternalServiceTransport Create(EventStoreName eventStore, ExternalServiceDefinition definition) =>
-        definition.Endpoint.Type switch
+    public IExternalServiceTransport Create(EventStoreName eventStore, ExternalServiceDefinition definition)
+    {
+        // The headers of the operations are stored encrypted; the client factory reveals the rest when it creates a client.
+        var revealed = secrets.RevealOperations(definition);
+        return definition.Endpoint.Type switch
         {
-            ExternalServiceEndpointType.Http => new HttpExternalServiceTransport(definition, httpClientFactory),
-            ExternalServiceEndpointType.Grpc => new GrpcExternalServiceTransport(definition, httpClientFactory),
+            ExternalServiceEndpointType.Http => new HttpExternalServiceTransport(revealed, httpClientFactory),
+            ExternalServiceEndpointType.Grpc => new GrpcExternalServiceTransport(revealed, httpClientFactory),
             _ => throw new ExternalServiceOperationMissing(definition.Name.Value, string.Empty, "only HTTP and gRPC external services can be written to.")
         };
+    }
 }

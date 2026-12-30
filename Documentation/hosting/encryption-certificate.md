@@ -1,6 +1,6 @@
 ---
 title: Cratis Chronicle encryption certificate configuration and rotation
-description: Configure Cratis Chronicle encryption certificates to protect stored keys and webhook credentials, retain access during rotation, and restore backups.
+description: Configure Cratis Chronicle encryption certificates to protect stored keys, webhook credentials and external service credentials, retain access during rotation, and restore backups.
 ---
 Configure an encryption certificate in Cratis Chronicle to protect stored Data Protection keys and webhook credentials, and to provide signing and encryption keys for its internal OAuth authority. Keep the certificate and its private key when you rotate it: stored data and backups may still need it after a new certificate becomes active.
 
@@ -16,6 +16,7 @@ The same PFX file supplies three consumers with different behavior when no certi
 | --- | --- |
 | OpenIddict, the internal OAuth authority | Refuses to start when the internal authority is enabled |
 | Webhook credentials | Throws `EncryptionCertificateNotConfigured` on the first encryption or decryption of a nonempty secret |
+| External service credentials | Registering a service that carries a credential fails with `EncryptionCertificateNotConfigured`, as for a webhook; a service with none registers. The [upgrade patch](../external-services/index.mdx#credentials-are-encrypted-at-rest) logs a warning and leaves stored values untouched |
 | Data Protection keys | Writes keys unencrypted; it does not generate a certificate or reject startup |
 
 ## Configuration
@@ -246,10 +247,11 @@ flowchart LR
 | --- | --- |
 | **Data Protection keys** | New keys are protected with the active certificate; any certificate in the ring can unprotect, so keys written before the rotation stay readable |
 | **OpenIddict** — the internal OAuth authority | Every certificate in the ring is registered, so tokens issued under the previous one keep validating. OpenIddict chooses which certificate *issues* by its own rule — it prefers the X.509 key with the furthest expiration date, not the one Chronicle marks active. In a normal rotation the new certificate outlives the old one and the two agree; promote a certificate that expires *earlier* than one still in the ring and OpenIddict keeps issuing under the longer-lived one |
+| **External service credentials** | The same value encryption as webhook credentials: written with the active certificate, carrying its key id, readable with any certificate in the ring. A value is written again when the service is registered with a changed credential, or when it was not written with the active certificate |
 | **Webhook credentials** — Chronicle's value encryption | Values are written with the active certificate and carry the key id of the certificate that protected them, so a value needing a retired certificate is reported as such instead of failing as if it were corrupt. An existing value is rewritten when the credential is changed, or when the webhook is registered again and the value cannot be read or was not written with the active certificate |
 
 > [!IMPORTANT]
-> Finish a rolling upgrade before rotating, and before creating or changing webhook credentials during
+> Finish a rolling upgrade before rotating, and before creating or changing webhook or external service credentials during
 > one. A credential written by an upgraded node carries a key id, which a node still running an older
 > version cannot read.
 

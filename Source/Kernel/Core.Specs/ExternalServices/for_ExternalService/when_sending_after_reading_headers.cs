@@ -16,7 +16,7 @@ public class when_sending_after_reading_headers : given.stored_headers
         using var transport = new HttpClient(_receiver);
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(ExternalServiceHttpClientFactory.HttpClientName).Returns(transport);
-        var factory = new ExternalServiceHttpClientFactory(clients, Substitute.For<IOAuthClient>());
+        var factory = new ExternalServiceHttpClientFactory(clients, Substitute.For<IOAuthClient>(), Substitute.For<IExternalServiceSecrets>().PassingThrough());
         using var client = await factory.Create(_definition);
         using var response = await client.GetAsync(string.Empty);
     }

@@ -78,32 +78,35 @@ public static class ExternalServiceConverters
     /// <param name="storage">The external service definitions storage.</param>
     /// <param name="definitions">The definitions to save.</param>
     /// <param name="member">The command member associated with the operation headers.</param>
+    /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> encrypting the credentials before they are stored.</param>
     /// <returns>A validation error if a header value must be supplied again; otherwise null.</returns>
     internal static async Task<ValidationResult?> SavePreservingBlankValues(
         this IExternalServiceDefinitionsStorage storage,
         IEnumerable<ExternalServiceDefinition> definitions,
-        string member)
+        string member,
+        IExternalServiceSecrets secrets)
     {
         var prepared = new List<ExternalServiceDefinition>();
         var staged = new Dictionary<ExternalServiceId, ExternalServiceDefinition>();
         foreach (var definition in definitions)
         {
             var updated = definition;
-            if (HasBlankValues(definition.Endpoint))
-            {
-                if (!staged.TryGetValue(definition.Id, out var previous) && await storage.Has(definition.Id))
-                {
-                    previous = await storage.Get(definition.Id);
-                }
 
-                if (previous is not null)
-                {
-                    var (endpoint, problem) = PreserveBlankValues(definition.Endpoint, previous.Endpoint);
-                    if (problem is not null) return ValidationResult.Error(problem, [member]);
-                    updated = definition with { Endpoint = endpoint };
-                }
+            // What is stored is read only when it matters: to fill in blank values, or to keep the stored text of a credential that has not changed.
+            var needsPrevious = HasBlankValues(definition.Endpoint) || secrets.HasPlainTextSecrets(definition);
+            if (!staged.TryGetValue(definition.Id, out var previous) && needsPrevious && await storage.Has(definition.Id))
+            {
+                previous = await storage.Get(definition.Id);
             }
 
+            if (previous is not null && HasBlankValues(definition.Endpoint))
+            {
+                var (endpoint, problem) = PreserveBlankValues(definition.Endpoint, previous.Endpoint);
+                if (problem is not null) return ValidationResult.Error(problem, [member]);
+                updated = definition with { Endpoint = endpoint };
+            }
+
+            updated = secrets.Protect(updated, previous);
             prepared.Add(updated);
             staged[updated.Id] = updated;
         }

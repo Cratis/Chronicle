@@ -75,8 +75,9 @@ public record AddExternalService(
     /// Handles the command by saving the assembled definition into the event store's external service storage.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
+    /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> encrypting the credentials before they are stored.</param>
     /// <returns>A validation error if an operation header value must be supplied again; otherwise null.</returns>
-    public Task<ValidationResult?> Handle(IStorage storage)
+    public Task<ValidationResult?> Handle(IStorage storage, IExternalServiceSecrets secrets)
     {
         var definition = new Contracts.ExternalServices.ExternalServiceDefinition
         {
@@ -85,7 +86,7 @@ public record AddExternalService(
             Endpoint = Endpoint()
         };
 
-        return storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues([definition.ToKernel()], nameof(Writes));
+        return storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues([definition.ToKernel()], nameof(Writes), secrets);
     }
 
     ExternalServiceEndpoint Endpoint() =>

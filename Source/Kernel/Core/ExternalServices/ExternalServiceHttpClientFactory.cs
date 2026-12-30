@@ -15,10 +15,12 @@ namespace Cratis.Chronicle.ExternalServices;
 /// </summary>
 /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/>.</param>
 /// <param name="oAuthClient">The <see cref="IOAuthClient"/> using the external-service destination policy.</param>
+/// <param name="secrets">The <see cref="IExternalServiceSecrets"/> decrypting the stored credentials.</param>
 [Singleton]
 public class ExternalServiceHttpClientFactory(
     IHttpClientFactory httpClientFactory,
-    [FromKeyedServices(ExternalServiceHttpClientFactory.HttpClientName)] IOAuthClient oAuthClient) : IExternalServiceHttpClientFactory
+    [FromKeyedServices(ExternalServiceHttpClientFactory.HttpClientName)] IOAuthClient oAuthClient,
+    IExternalServiceSecrets secrets) : IExternalServiceHttpClientFactory
 {
     /// <summary>
     /// The name of the <see cref="HttpClient"/> to use.
@@ -28,6 +30,8 @@ public class ExternalServiceHttpClientFactory(
     /// <inheritdoc/>
     public Task<HttpClient> Create(ExternalServiceDefinition externalService)
     {
+        // The credentials are stored encrypted and are in clear text only here, for the lifetime of the client.
+        externalService = secrets.Reveal(externalService);
         if (externalService.Endpoint.Http is not { } http)
         {
             throw new ExternalServiceIsNotAnHttpService(externalService.Name);
