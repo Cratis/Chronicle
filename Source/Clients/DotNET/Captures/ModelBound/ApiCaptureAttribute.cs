@@ -27,4 +27,19 @@ public sealed class ApiCaptureAttribute(string api) : Attribute
     /// Gets or sets the route for the configured API.
     /// </summary>
     public string? Route { get; init; }
+
+    /// <summary>
+    /// Gets or sets the dot-separated path to the list in a response that wraps it in an envelope.
+    /// </summary>
+    public string? Response { get; init; }
+
+    /// <summary>
+    /// Gets or sets how to find the next page: <c language="text">url &lt;path&gt;</c>, <c language="text">token &lt;path&gt; as &lt;parameter&gt;</c> or <c language="text">link</c>.
+    /// </summary>
+    public string? Paging { get; init; }
+
+    /// <summary>
+    /// Gets or sets the maximum number of pages to follow, or 0 for the kernel's limit.
+    /// </summary>
+    public int Pages { get; init; }
 }

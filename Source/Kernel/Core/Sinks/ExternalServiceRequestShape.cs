@@ -87,14 +87,7 @@ public static partial class ExternalServiceRequestShape
     /// <exception cref="ExternalServiceCallFailed">Thrown when the response does not have the shape the operation says it has.</exception>
     public static JsonObject? Select(JsonNode? response, ExternalServiceOperation operation, ExternalServiceKey key, string service, string operationName)
     {
-        var node = response;
-        foreach (var segment in operation.ResponsePath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (node is not JsonObject @object) return Absent(node, operation, service, operationName);
-            node = Find(@object, segment);
-        }
-
-        switch (node)
+        switch (Walk(response, operation.ResponsePath, () => new ExternalServiceCallFailed(service, operationName, $"the response has no '{operation.ResponsePath}'.")))
         {
             case null:
                 return null;
@@ -109,11 +102,29 @@ public static partial class ExternalServiceRequestShape
         }
     }
 
-    static JsonObject? Absent(JsonNode? node, ExternalServiceOperation operation, string service, string operationName)
+    /// <summary>
+    /// Follows a dot-separated path of property names (matched ignoring case) through a parsed response.
+    /// </summary>
+    /// <param name="response">The parsed response, if it had a body.</param>
+    /// <param name="path">The dot-separated path; empty means the response itself.</param>
+    /// <param name="unreachable">Creates the failure to throw when the path leads through something that is not an object.</param>
+    /// <returns>The node at the path; null when the response or a node on the path is absent or JSON null.</returns>
+    public static JsonNode? Walk(JsonNode? response, string path, Func<Exception> unreachable)
     {
-        // A path that leads nowhere in an empty or null response means the instance is not there; anything else is a shape the operation did not declare.
-        if (node is null || (node is JsonValue value && value.GetValueKind() == JsonValueKind.Null)) return null;
-        throw new ExternalServiceCallFailed(service, operationName, $"the response has no '{operation.ResponsePath}'.");
+        var node = response;
+        foreach (var segment in path.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (node is not JsonObject @object)
+            {
+                // A path that leads nowhere in an empty or null response means there is nothing there; anything else is a shape that was not declared.
+                if (node is null || (node is JsonValue value && value.GetValueKind() == JsonValueKind.Null)) return null;
+                throw unreachable();
+            }
+
+            node = Find(@object, segment);
+        }
+
+        return node;
     }
 
     static JsonObject? SelectFrom(JsonArray list, ExternalServiceOperation operation, ExternalServiceKey key, string service, string operationName)
