@@ -46,6 +46,16 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
     public bool ShowNamesChanged { get; set; }
 
     /// <summary>
+    /// Gets or sets how many customers the paged list holds.
+    /// </summary>
+    public int PagedCustomers { get; set; } = 5;
+
+    /// <summary>
+    /// Gets or sets how many customers a page of the paged list holds.
+    /// </summary>
+    public int PageSize { get; set; } = 2;
+
+    /// <summary>
     /// Starts the service on a free loopback port.
     /// </summary>
     /// <returns>Awaitable task.</returns>
@@ -65,6 +75,7 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
         else
         {
             _app.MapGet("/customers", HandleHttpList);
+            _app.MapGet("/paged", HandleHttpPage);
             _app.MapGet("/customers/{key}", HandleHttpRead);
             _app.MapPut("/customers/{key}", HandleHttpUpsert);
             _app.MapPost("/customers/{key}", HandleHttpUpsert);
@@ -114,6 +125,25 @@ public sealed class InProcessExternalService(bool grpc) : IAsyncDisposable
         }
 
         return Results.Content(customers.ToJsonString(), "application/json");
+    }
+
+    IResult HandleHttpPage(HttpContext context)
+    {
+        var page = int.TryParse(context.Request.Query["page"], out var requested) ? requested : 1;
+        Record("PAGE", page.ToString(System.Globalization.CultureInfo.InvariantCulture), context, null);
+        var items = new JsonArray();
+        foreach (var number in Enumerable.Range(1, PagedCustomers).Skip((page - 1) * PageSize).Take(PageSize))
+        {
+            items.Add(new JsonObject { ["id"] = $"paged-{number}", ["name"] = $"Paged {number}" });
+        }
+
+        var hasMore = page * PageSize < PagedCustomers;
+        var envelope = new JsonObject
+        {
+            ["data"] = new JsonObject { ["items"] = items },
+            ["paging"] = new JsonObject { ["next"] = hasMore ? $"/paged?page={page + 1}" : null }
+        };
+        return Results.Content(envelope.ToJsonString(), "application/json");
     }
 
     IResult HandleHttpRead(string key, HttpContext context)

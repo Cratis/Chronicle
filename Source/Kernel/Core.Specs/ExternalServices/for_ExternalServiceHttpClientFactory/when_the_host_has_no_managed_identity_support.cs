@@ -13,7 +13,7 @@ public class when_the_host_has_no_managed_identity_support : given.a_managed_ide
     {
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(Arg.Any<string>()).Returns(_transport);
-        _factory = new(clients, Substitute.For<IOAuthClient>());
+        _factory = new(clients, Substitute.For<IOAuthClient>(), new ManagedIdentityTokens());
         using var client = await _factory.Create(_definition);
         await client.GetAsync("https://orders.example/orders");
     });

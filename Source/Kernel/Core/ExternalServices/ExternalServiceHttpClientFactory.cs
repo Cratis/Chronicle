@@ -29,16 +29,6 @@ public class ExternalServiceHttpClientFactory(
     /// </summary>
     public const string HttpClientName = "external-service";
 
-    /// <summary>
-    /// Initializes a factory for hosts without managed identity token acquisition.
-    /// </summary>
-    /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/>.</param>
-    /// <param name="oAuthClient">The <see cref="IOAuthClient"/> using the external-service destination policy.</param>
-    public ExternalServiceHttpClientFactory(IHttpClientFactory httpClientFactory, IOAuthClient oAuthClient)
-        : this(httpClientFactory, oAuthClient, new ManagedIdentityTokens())
-    {
-    }
-
     /// <inheritdoc/>
     public Task<HttpClient> Create(ExternalServiceDefinition externalService)
     {

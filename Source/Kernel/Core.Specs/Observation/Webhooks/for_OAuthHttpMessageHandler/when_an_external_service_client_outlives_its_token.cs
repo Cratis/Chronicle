@@ -12,7 +12,7 @@ public class when_an_external_service_client_outlives_its_token : for_OAuthClien
 
     async Task Because()
     {
-        using var client = await new ExternalServiceHttpClientFactory(_factory, _client).Create(new("service", "Service", new ExternalServiceEndpoint(ExternalServiceEndpointType.Http, new HttpEndpointConfiguration("https://target.example", _authorization, new Dictionary<string, string>()))));
+        using var client = await new ExternalServiceHttpClientFactory(_factory, _client, new ManagedIdentityTokens()).Create(new("service", "Service", new ExternalServiceEndpoint(ExternalServiceEndpointType.Http, new HttpEndpointConfiguration("https://target.example", _authorization, new Dictionary<string, string>()))));
         _defaultAuthorization = client.DefaultRequestHeaders.Authorization is not null;
         using var first = await client.GetAsync("https://target.example/resource");
         _clock.Advance(TimeSpan.FromHours(1));
