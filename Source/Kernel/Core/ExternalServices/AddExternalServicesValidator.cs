@@ -4,6 +4,7 @@
 using Cratis.Arc.Commands;
 using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Helpers;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
 
@@ -27,6 +28,16 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
     /// </summary>
     /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
     public AddExternalServicesValidator(IExternalServiceTargetPolicy? targetPolicy)
+        : this(targetPolicy, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddExternalServicesValidator"/> class.
+    /// </summary>
+    /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
+    /// <param name="secrets">The <see cref="ISecretResolver"/> that tells whether a secret an operation declares is stored. Without it that is not checked.</param>
+    public AddExternalServicesValidator(IExternalServiceTargetPolicy? targetPolicy, ISecretResolver? secrets)
     {
         var managedIdentity = new ExternalServiceManagedIdentityRules(targetPolicy);
 
@@ -39,6 +50,16 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
             {
                 var identity = definition.Endpoint.Http!.ManagedIdentity!;
                 foreach (var problem in managedIdentity.Problems(identity.ClientId, identity.Scope, definition.Endpoint.Http.Url, command.EventStore))
+                {
+                    context.AddFailure(problem);
+                }
+            }
+        });
+        RuleFor(_ => _).CustomAsync(async (command, context, _) =>
+        {
+            foreach (var definition in command.ExternalServices.Where(_ => _.Endpoint?.Writes is not null))
+            {
+                foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, definition.Name, definition.Endpoint.Writes))
                 {
                     context.AddFailure(problem);
                 }

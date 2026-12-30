@@ -260,7 +260,9 @@ public static class ExternalServiceConverters
             (operation.BodyValues ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
             operation.ResponsePath ?? string.Empty,
             (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
-            (ExternalServiceOperationIdempotency)(int)operation.Idempotency);
+            (ExternalServiceOperationIdempotency)(int)operation.Idempotency,
+            (operation.HeaderSecrets ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (operation.BodySecrets ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value));
 
     static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation, bool includeHeaderValues) =>
         new()
@@ -278,7 +280,9 @@ public static class ExternalServiceConverters
             BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
             ResponsePath = operation.ResponsePath,
             ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value),
-            Idempotency = (Contracts.ExternalServices.ExternalServiceOperationIdempotency)(int)operation.Idempotency
+            Idempotency = (Contracts.ExternalServices.ExternalServiceOperationIdempotency)(int)operation.Idempotency,
+            HeaderSecrets = operation.OperationHeaderSecrets.ToDictionary(_ => _.Key, _ => _.Value),
+            BodySecrets = operation.OperationBodySecrets.ToDictionary(_ => _.Key, _ => _.Value)
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>

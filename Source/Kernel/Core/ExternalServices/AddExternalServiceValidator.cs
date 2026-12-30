@@ -5,6 +5,7 @@ using Cratis.Arc.Commands;
 using Cratis.Chronicle.Contracts.ExternalServices;
 using Cratis.Chronicle.Contracts.Security;
 using Cratis.Chronicle.Helpers;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
 
@@ -36,6 +37,16 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
     /// </summary>
     /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
     public AddExternalServiceValidator(IExternalServiceTargetPolicy? targetPolicy)
+        : this(targetPolicy, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddExternalServiceValidator"/> class.
+    /// </summary>
+    /// <param name="targetPolicy">The operator approvals a managed identity is held to. Without it managed identity is refused.</param>
+    /// <param name="secrets">The <see cref="ISecretResolver"/> that tells whether a secret an operation declares is stored. Without it that is not checked.</param>
+    public AddExternalServiceValidator(IExternalServiceTargetPolicy? targetPolicy, ISecretResolver? secrets)
     {
         var managedIdentity = new ExternalServiceManagedIdentityRules(targetPolicy);
 
@@ -58,6 +69,14 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
         RuleFor(_ => _.Writes).Custom((writes, context) =>
         {
             foreach (var problem in ExternalServiceWritesRules.Problems(context.InstanceToValidate.EndpointType, writes))
+            {
+                context.AddFailure(problem);
+            }
+        });
+
+        RuleFor(_ => _).CustomAsync(async (command, context, _) =>
+        {
+            foreach (var problem in await ExternalServiceSecretRules.Missing(secrets, command.EventStore, command.Name, command.Writes))
             {
                 context.AddFailure(problem);
             }

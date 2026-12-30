@@ -53,13 +53,14 @@ public static partial class ExternalServiceRequestShape
     /// <param name="current">The state read back from the service; null when it holds no such instance.</param>
     /// <param name="service">The name of the service, for the failure message.</param>
     /// <param name="operationName">The name of the operation, for the failure message.</param>
+    /// <param name="secrets">The values of the stored secrets the operation declares for the body, by property name, already resolved.</param>
     /// <returns>The body as JSON; null when the operation sends none.</returns>
     /// <exception cref="ExternalServiceCallFailed">Thrown when an added value is a removed <c language="csharp">{env:NAME}</c> environment value.</exception>
-    public static JsonNode? Body(ExternalServiceOperation operation, JsonObject state, JsonObject? current, string service, string operationName)
+    public static JsonNode? Body(ExternalServiceOperation operation, JsonObject state, JsonObject? current, string service, string operationName, IReadOnlyDictionary<string, string>? secrets = null)
     {
         if (operation.Body == ExternalServiceOperationBody.None) return null;
 
-        var values = ResolveValues(operation, service, operationName);
+        var values = ResolveValues(operation, service, operationName, secrets);
         return operation.Body switch
         {
             ExternalServiceOperationBody.Patch => JsonPatchOf(operation, state, current, values),
@@ -155,16 +156,21 @@ public static partial class ExternalServiceRequestShape
             return escape ? Uri.EscapeDataString(value) : value;
         });
 
-    static Dictionary<string, JsonNode?> ResolveValues(ExternalServiceOperation operation, string service, string operationName)
+    static Dictionary<string, JsonNode?> ResolveValues(ExternalServiceOperation operation, string service, string operationName, IReadOnlyDictionary<string, string>? secrets)
     {
         var values = new Dictionary<string, JsonNode?>();
         foreach (var (name, value) in operation.OperationBodyValues)
         {
             if (ExternalServiceOperation.IsEnvironmentValue(value))
             {
-                throw new ExternalServiceCallFailed(service, operationName, $"the value of '{name}' is an environment value, which is no longer supported. Replace it with a fixed value or a stored secret reference and register the service again.");
+                throw new ExternalServiceCallFailed(service, operationName, $"the value of '{name}' is an environment value, which is no longer supported. Replace it with a fixed value, or declare a stored secret for it, and register the service again.");
             }
 
+            values[name] = JsonValue.Create(value);
+        }
+
+        foreach (var (name, value) in secrets ?? new Dictionary<string, string>())
+        {
             values[name] = JsonValue.Create(value);
         }
 

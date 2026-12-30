@@ -19,6 +19,8 @@ namespace Cratis.Chronicle.Concepts.ExternalServices;
 /// <param name="ResponsePath">HTTP only: the dot separated path in the response to the instance, or to a list that holds it, such as <c language="csharp">items</c>. Empty means the response is the instance.</param>
 /// <param name="ResponseMatch">HTTP only: when the response holds a list, the properties that select the instance; the key is the property in the response, the value a placeholder such as <c language="csharp">{member}</c> or text. A list without a match, or an empty list, means the instance is absent.</param>
 /// <param name="Idempotency">The <see cref="ExternalServiceOperationIdempotency"/> the author states for a write operation. <see cref="ExternalServiceOperationIdempotency.Unspecified"/> resolves from the verb for HTTP and to not idempotent for gRPC; see <see cref="IsIdempotent"/>.</param>
+/// <param name="HeaderSecrets">HTTP only: headers whose value is a stored secret; the key is the header name, the value the name of the secret, which can hold <c language="csharp">{key}</c> or a part of a composite key. Resolved when the request is built.</param>
+/// <param name="BodySecrets">HTTP only: properties added to the request body whose value is a stored secret; the key is the name the service expects, the value the name of the secret. Resolved when the request is built.</param>
 public partial record ExternalServiceOperation(
     ExternalServiceOperationRole Role,
     string Method,
@@ -32,7 +34,9 @@ public partial record ExternalServiceOperation(
     IReadOnlyDictionary<string, string>? BodyValues = null,
     string ResponsePath = "",
     IReadOnlyDictionary<string, string>? ResponseMatch = null,
-    ExternalServiceOperationIdempotency Idempotency = ExternalServiceOperationIdempotency.Unspecified)
+    ExternalServiceOperationIdempotency Idempotency = ExternalServiceOperationIdempotency.Unspecified,
+    IReadOnlyDictionary<string, string>? HeaderSecrets = null,
+    IReadOnlyDictionary<string, string>? BodySecrets = null)
 {
     /// <summary>
     /// The placeholder in a route that is replaced by the key of the instance.
@@ -58,6 +62,16 @@ public partial record ExternalServiceOperation(
     /// Gets the added body values of the operation, never null.
     /// </summary>
     public IReadOnlyDictionary<string, string> OperationBodyValues => BodyValues ?? new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets the headers of the operation that take their value from a stored secret, never null.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OperationHeaderSecrets => HeaderSecrets ?? new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets the body values of the operation that take their value from a stored secret, never null.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OperationBodySecrets => BodySecrets ?? new Dictionary<string, string>();
 
     /// <summary>
     /// Gets the response match of the operation, never null.

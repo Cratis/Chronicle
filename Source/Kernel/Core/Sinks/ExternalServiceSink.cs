@@ -203,7 +203,7 @@ public class ExternalServiceSink(
     {
         // The first service keeps the identity it always had; each further service has its own, so the services never share a key.
         var observer = index == 0 ? ObserverName() : $"{ObserverName()}/{configuration.Targets[index].Service}";
-        return new(eventStore, PublicationIdentity.For(eventStore.Value, @namespace.Value, observer, instance.Text, eventSequenceNumber.Value.ToString()), correlationId);
+        return new(eventStore, PublicationIdentity.For(eventStore.Value, @namespace.Value, observer, instance.Text, eventSequenceNumber.Value.ToString()), correlationId, @namespace);
     }
 
     async Task<IEnumerable<FailedPartition>> Remove(Key key, ExternalServiceKey instance, EventSequenceNumber eventSequenceNumber, string correlationId)
@@ -229,7 +229,7 @@ public class ExternalServiceSink(
     {
         var target = configuration.Targets[0];
         var transport = await Transport(target.Service);
-        var call = new ExternalServiceCall(eventStore, string.Empty, string.Empty);
+        var call = new ExternalServiceCall(eventStore, string.Empty, string.Empty, @namespace);
         return await transport.Read(target.Read!, ExternalServiceKey.From(key), call, CancellationToken.None);
     }
 

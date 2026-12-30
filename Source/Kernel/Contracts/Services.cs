@@ -93,6 +93,7 @@ public sealed record Services(
     Occurrences.IOccurrences? _occurrences;
     Imports.IImports? _imports;
     Branches.IBranches? _branches;
+    Secrets.ISecrets? _secrets;
     Observation.Multiplexed.IMultiplexedObservation? _multiplexedObservation;
     global::Cratis.Chronicle.Contracts.Federation.IFederation? _federation;
     IEventStoreSubscriptionContributions? _eventStoreSubscriptionContributions;
@@ -102,6 +103,13 @@ public sealed record Services(
     {
         get => _administrators ?? throw new NotSupportedException("Administrators are not supported by this service container.");
         init => _administrators = value;
+    }
+
+    /// <inheritdoc/>
+    public Secrets.ISecrets Secrets
+    {
+        get => _secrets ?? throw new NotSupportedException("Secrets are not supported by this service container.");
+        init => _secrets = value;
     }
 
     /// <inheritdoc/>

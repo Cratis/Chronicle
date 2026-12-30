@@ -5,6 +5,7 @@ using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.ExternalServices;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
 
@@ -16,8 +17,9 @@ namespace Cratis.Chronicle.Sinks;
 /// <param name="storage">The <see cref="IStorage"/> holding the registered external services.</param>
 /// <param name="httpClientFactory">The <see cref="IExternalServiceHttpClientFactory"/> creating clients that apply the destination policy.</param>
 /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> decrypting the header values of the operations.</param>
+/// <param name="secretResolver">The <see cref="ISecretResolver"/> that finds the stored secrets an operation declares.</param>
 [Singleton]
-public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpClientFactory httpClientFactory, IExternalServiceSecrets secrets) : IExternalServiceTransports
+public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpClientFactory httpClientFactory, IExternalServiceSecrets secrets, ISecretResolver secretResolver) : IExternalServiceTransports
 {
     /// <inheritdoc/>
     public async Task<ExternalServiceDefinition> Find(EventStoreName eventStore, ExternalServiceName name)
@@ -33,7 +35,7 @@ public class ExternalServiceTransports(IStorage storage, IExternalServiceHttpCli
         var revealed = secrets.RevealOperations(definition);
         return definition.Endpoint.Type switch
         {
-            ExternalServiceEndpointType.Http => new HttpExternalServiceTransport(revealed, httpClientFactory),
+            ExternalServiceEndpointType.Http => new HttpExternalServiceTransport(revealed, httpClientFactory, secretResolver),
             ExternalServiceEndpointType.Grpc => new GrpcExternalServiceTransport(revealed, httpClientFactory),
             _ => throw new ExternalServiceOperationMissing(definition.Name.Value, string.Empty, "only HTTP and gRPC external services can be written to.")
         };

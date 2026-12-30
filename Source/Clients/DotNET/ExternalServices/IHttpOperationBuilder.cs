@@ -76,6 +76,24 @@ public interface IHttpOperationBuilder
     IHttpOperationBuilder WithValue(string serviceName, string value);
 
     /// <summary>
+    /// Sends a header whose value is a stored secret. The secret is stored with <see cref="Secrets.ISecrets"/>; the kernel resolves it when
+    /// the request is built, and it is never put in an event, a read model or a log.
+    /// </summary>
+    /// <param name="key">The header key.</param>
+    /// <param name="secretName">The name of the stored secret. It can hold <c language="csharp">{key}</c>, or a part of a composite key, such as <c language="csharp">customer-{key}-token</c>, so each instance uses its own secret.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithSecretHeader(string key, string secretName);
+
+    /// <summary>
+    /// Adds a property to the request body whose value is a stored secret. The secret is stored with <see cref="Secrets.ISecrets"/>; the kernel
+    /// resolves it when the request is built, and it is never put in an event, a read model or a log.
+    /// </summary>
+    /// <param name="serviceName">The name the service expects.</param>
+    /// <param name="secretName">The name of the stored secret. It can hold <c language="csharp">{key}</c>, or a part of a composite key, so each instance uses its own secret.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithSecretValue(string serviceName, string secretName);
+
+    /// <summary>
     /// Says where in the response the instance is, or the list that holds it, as a dot separated path such as <c language="csharp">items</c>.
     /// </summary>
     /// <param name="path">The path in the response.</param>

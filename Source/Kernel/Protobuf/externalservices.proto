@@ -94,6 +94,8 @@ message ExternalServiceOperation {
    string ResponsePath = 12;
    map<string,string> ResponseMatch = 13;
    ExternalServiceOperationIdempotency Idempotency = 14;
+   map<string,string> HeaderSecrets = 15;
+   map<string,string> BodySecrets = 16;
 }
 enum ExternalServiceOperationBody {
    ReadModel = 0;

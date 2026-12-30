@@ -18,6 +18,8 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     readonly List<string> _bodyOmit = [];
     readonly Dictionary<string, string> _bodyValues = [];
     readonly Dictionary<string, string> _responseMatch = [];
+    readonly Dictionary<string, string> _headerSecrets = [];
+    readonly Dictionary<string, string> _bodySecrets = [];
     bool _withoutBody;
     ExternalServiceOperationBody? _body;
     ExternalServiceOperationIdempotency _idempotency;
@@ -87,6 +89,20 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     }
 
     /// <inheritdoc/>
+    public IHttpOperationBuilder WithSecretHeader(string key, string secretName)
+    {
+        _headerSecrets[key] = secretName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder WithSecretValue(string serviceName, string secretName)
+    {
+        _bodySecrets[serviceName] = secretName;
+        return this;
+    }
+
+    /// <inheritdoc/>
     public IHttpOperationBuilder SelectFromResponse(string path)
     {
         _responsePath = path;
@@ -117,6 +133,8 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
             BodyValues = _bodyValues,
             ResponsePath = _responsePath,
             ResponseMatch = _responseMatch,
-            Idempotency = _idempotency
+            Idempotency = _idempotency,
+            HeaderSecrets = _headerSecrets,
+            BodySecrets = _bodySecrets
         };
 }

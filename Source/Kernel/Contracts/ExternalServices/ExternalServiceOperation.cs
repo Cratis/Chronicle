@@ -70,7 +70,7 @@ public class ExternalServiceOperation
     public IList<string> BodyOmit { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets, for HTTP, properties added to the request body. A value of <c language="csharp">{env:NAME}</c> was read from the environment of the kernel and is no longer supported: registering an operation that holds one is refused.
+    /// Gets or sets, for HTTP, properties added to the request body. A value of <c language="csharp">{env:NAME}</c> was read from the environment of the kernel and is no longer supported: registering an operation that holds one is refused. Use <see cref="BodySecrets"/> for a secret.
     /// </summary>
     [ProtoMember(11)]
     public IDictionary<string, string> BodyValues { get; set; } = new Dictionary<string, string>();
@@ -92,4 +92,19 @@ public class ExternalServiceOperation
     /// </summary>
     [ProtoMember(14)]
     public ExternalServiceOperationIdempotency Idempotency { get; set; }
+
+    /// <summary>
+    /// Gets or sets, for HTTP, headers whose value is a stored secret: the header name to the name of the secret. The secret name can hold <c language="csharp">{key}</c>, or a part of a composite key, so one secret per instance can be used.
+    /// </summary>
+    /// <remarks>
+    /// The value is resolved when the request is built, from the narrowest scope the event store and namespace see, and is never stored in an event, a read model or a log.
+    /// </remarks>
+    [ProtoMember(15)]
+    public IDictionary<string, string> HeaderSecrets { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets, for HTTP, properties added to the request body whose value is a stored secret: the property name to the name of the secret. The secret name can hold <c language="csharp">{key}</c>, or a part of a composite key.
+    /// </summary>
+    [ProtoMember(16)]
+    public IDictionary<string, string> BodySecrets { get; set; } = new Dictionary<string, string>();
 }
