@@ -95,6 +95,7 @@ Rule IDs are not a continuous sequence. The table includes the retired CHR0047 r
 | [CHR0083](CHR0083) | Reactor handler must not be async void | Warning | An eligible instance reactor handler is async void, so Chronicle cannot await its work |
 | [CHR0084](CHR0084) | Event type generation is missing a migrator | Error | An event type at generation 2 or higher lacks an `EventTypeMigration<TUpgrade, TPrevious>` for one or more steps `1->2` .. `(N-1)->N`; the message lists the missing steps and what to add |
 | [CHR0085](CHR0085) | `[ExternalServiceSink]` cannot be combined with `[Passive]` or `[Sink]` | Error | A read model marked `[ExternalServiceSink]` and also `[Passive]` or `[Sink]` |
+| [CHR0086](CHR0086) | State whether a gRPC write operation is idempotent | Info | `GrpcUpsert` or `GrpcRemove` called without an `ExternalServiceIdempotency`, so the operation is treated as not idempotent |
 
 ## Explicit registration evidence
 

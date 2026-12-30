@@ -1,13 +1,17 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Web;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Captures;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.ExternalServices;
 using Cratis.Chronicle.Observation.Webhooks.Validation;
+using Cratis.Chronicle.Sinks;
 using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -24,7 +28,7 @@ namespace Cratis.Chronicle.Captures.Engine;
 /// <param name="grpcReader"><see cref="IGrpcCaptureSourceReader"/> for reading a gRPC external service.</param>
 /// <param name="options">The kernel options containing the capture response budget.</param>
 [Singleton]
-public class ApiCaptureSourceReader(
+public partial class ApiCaptureSourceReader(
     IStorage storage,
     IExternalServiceHttpClientFactory httpClientFactory,
     IGrpcCaptureSourceReader grpcReader,
@@ -32,6 +36,12 @@ public class ApiCaptureSourceReader(
 {
     /// <inheritdoc/>
     public SourceType Type => SourceType.Api;
+
+    [GeneratedRegex(@"<(?<target>[^>]*)>(?<params>[^,<]*)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LinkPattern { get; }
+
+    [GeneratedRegex(@";\s*rel\s*=\s*(""[^""]*\bnext\b[^""]*""|next\b)", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex RelNext { get; }
 
     /// <inheritdoc/>
     public async Task<IEnumerable<JsonObject>> Read(EventStoreName eventStore, SourceDefinition source)
@@ -45,23 +55,116 @@ public class ApiCaptureSourceReader(
             return await grpcReader.Read(eventStore, externalService, source.Route);
         }
 
+        if (!CapturePaging.TryParse(source.Paging, out var paging, out var problem))
+        {
+            throw new CaptureResponseUnusable(externalService.Name, problem);
+        }
+
+        var limit = options.Value.Captures.MaximumPages;
+        if (int.TryParse(source.Pages, out var requested) && requested > 0)
+        {
+            limit = Math.Min(limit, requested);
+        }
+
         using var client = await httpClientFactory.Create(externalService);
-        var target = CaptureRoute.Resolve(externalService.Name.Value, client.BaseAddress, source.Route);
-        using var request = new HttpRequestMessage(HttpMethod.Get, target);
-        request.Options.Set(WebhookRequestOptions.EventStore, eventStore);
+        var service = externalService.Name;
+        var first = CaptureRoute.Resolve(service.Value, client.BaseAddress, source.Route);
+        var items = new List<JsonObject>();
+        var visited = new HashSet<Uri> { first };
+        var target = first;
 
-        // With ResponseHeadersRead, HttpClient.Timeout alone no longer covers reading the body.
-        using var timeout = new CancellationTokenSource(client.Timeout);
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        response.EnsureSuccessStatusCode();
+        for (var page = 1; ; page++)
+        {
+            var (node, link) = await ReadPage(client, eventStore, service, target);
+            items.AddRange(ItemsOf(node, source.Response, service));
 
-        var node = await ReadJson(response.Content, externalService.Name, options.Value.Captures.MaximumResponseBytes, timeout.Token);
-        return node switch
+            var next = NextPage(paging, node, link, first, target, client.BaseAddress, service);
+            if (next is null)
+            {
+                return items;
+            }
+
+            if (page >= limit)
+            {
+                throw new CapturePageLimitReached(service, limit);
+            }
+
+            if (!visited.Add(next))
+            {
+                throw new CaptureResponseUnusable(service, $"the next page '{next}' was already read, so paging would never end.");
+            }
+
+            target = next;
+        }
+    }
+
+    static JsonObject[] ItemsOf(JsonNode? response, string? path, ExternalServiceName service) =>
+        ExternalServiceRequestShape.Walk(response, path ?? string.Empty, () => new CaptureResponseUnusable(service, $"the response has no '{path}'.")) switch
         {
             JsonArray array => array.OfType<JsonObject>().ToArray(),
             JsonObject @object => [@object],
             _ => []
         };
+
+    static Uri? NextPage(CapturePaging paging, JsonNode? body, string? link, Uri first, Uri current, Uri? baseAddress, ExternalServiceName service)
+    {
+        switch (paging.Style)
+        {
+            case CapturePagingStyle.Url:
+                return TextAt(body, paging.Path, service) is { } url ? CaptureRoute.Resolve(service.Value, baseAddress, url) : null;
+            case CapturePagingStyle.Token:
+                return TextAt(body, paging.Path, service) is { } token ? WithQuery(first, paging.Parameter, token) : null;
+            case CapturePagingStyle.Link:
+                return link is not null ? CaptureRoute.Resolve(service.Value, baseAddress, new Uri(current, link).AbsoluteUri) : null;
+            default:
+                return null;
+        }
+    }
+
+    static string? TextAt(JsonNode? body, string path, ExternalServiceName service)
+    {
+        var node = ExternalServiceRequestShape.Walk(body, path, () => new CaptureResponseUnusable(service, $"the response has no '{path}' to find the next page at."));
+        var text = node switch
+        {
+            null => null,
+            JsonValue value when value.GetValueKind() == JsonValueKind.Null => null,
+            JsonValue value when value.TryGetValue<string>(out var @string) => @string,
+            JsonValue value => value.ToJsonString(),
+            _ => throw new CaptureResponseUnusable(service, $"'{path}' is not a text or a number, so it cannot point to the next page.")
+        };
+
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    static Uri WithQuery(Uri target, string name, string value)
+    {
+        var builder = new UriBuilder(target);
+        var query = HttpUtility.ParseQueryString(builder.Query);
+        query[name] = value;
+        builder.Query = query.ToString();
+        return builder.Uri;
+    }
+
+    static string? NextLink(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Link", out var values))
+        {
+            return null;
+        }
+
+        foreach (var value in values)
+        {
+            foreach (Match match in LinkPattern.Matches(value))
+            {
+                var relations = match.Groups["params"].Value;
+                if (RelNext.IsMatch(relations))
+                {
+                    return match.Groups["target"].Value;
+                }
+            }
+        }
+
+        return null;
     }
 
     static async Task<JsonNode?> ReadJson(HttpContent content, ExternalServiceName service, int limit, CancellationToken cancellationToken)
@@ -111,5 +214,19 @@ public class ApiCaptureSourceReader(
         using var encoded = new ByteArrayContent(bytes, 0, length);
         encoded.Headers.ContentType = content.Headers.ContentType;
         return JsonNode.Parse(await encoded.ReadAsStringAsync(cancellationToken));
+    }
+
+    async Task<(JsonNode? Body, string? Link)> ReadPage(HttpClient client, EventStoreName eventStore, ExternalServiceName service, Uri target)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, target);
+        request.Options.Set(WebhookRequestOptions.EventStore, eventStore);
+
+        // With ResponseHeadersRead, HttpClient.Timeout alone no longer covers reading the body.
+        using var timeout = new CancellationTokenSource(client.Timeout);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        response.EnsureSuccessStatusCode();
+
+        var body = await ReadJson(response.Content, service, options.Value.Captures.MaximumResponseBytes, timeout.Token);
+        return (body, NextLink(response));
     }
 }

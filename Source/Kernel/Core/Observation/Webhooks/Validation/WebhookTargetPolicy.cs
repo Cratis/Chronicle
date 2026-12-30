@@ -54,7 +54,7 @@ public class WebhookTargetPolicy : IWebhookTargetPolicy
         _logger = logger;
         _targetKind = diagnostics.Kind;
         _configurationSection = diagnostics.Section;
-        _managedIdentity = (settings as Configuration.Webhooks)?.ManagedIdentity ?? new();
+        _managedIdentity = (settings as Configuration.Webhooks)?.ManagedIdentity ?? (settings as Configuration.ExternalServices)?.ManagedIdentity ?? new();
     }
 
     /// <inheritdoc/>
@@ -80,7 +80,7 @@ public class WebhookTargetPolicy : IWebhookTargetPolicy
         var identity = _managedIdentity;
         if (string.IsNullOrWhiteSpace(authorization.Scope.Value) || !identity.AllowedScopes.Contains(authorization.Scope.Value, StringComparer.OrdinalIgnoreCase))
         {
-            return new(false, "Managed identity scope is not in Webhooks:ManagedIdentity:AllowedScopes.");
+            return new(false, $"Managed identity scope is not in {_configurationSection}:ManagedIdentity:AllowedScopes.");
         }
 
         var clientAllowed = string.IsNullOrEmpty(authorization.ClientId.Value)
@@ -88,12 +88,12 @@ public class WebhookTargetPolicy : IWebhookTargetPolicy
             : identity.AllowedClientIds.Contains(authorization.ClientId.Value, StringComparer.Ordinal);
         if (!clientAllowed)
         {
-            return new(false, "Managed identity client id is not approved by Webhooks:ManagedIdentity.");
+            return new(false, $"Managed identity client id is not approved by {_configurationSection}:ManagedIdentity.");
         }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var target) || !IsExplicitlyAllowed(target, eventStore))
         {
-            return new(false, "Managed identity webhook target host must be in the host allow-list in every validation mode.");
+            return new(false, $"Managed identity {_targetKind.ToLowerInvariant()} target host must be in the host allow-list in every validation mode.");
         }
 
         return WebhookTargetValidation.Allowed;

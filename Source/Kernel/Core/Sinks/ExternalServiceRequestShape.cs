@@ -14,13 +14,6 @@ namespace Cratis.Chronicle.Sinks;
 /// </summary>
 public static partial class ExternalServiceRequestShape
 {
-    const string EnvironmentPrefix = "env:";
-
-    /// <summary>
-    /// Gets or sets how an environment variable is read. Replaceable for testing.
-    /// </summary>
-    internal static Func<string, string?> ReadEnvironment { get; set; } = global::System.Environment.GetEnvironmentVariable;
-
     [GeneratedRegex(@"\{(?<name>[A-Za-z_][A-Za-z0-9_.\-]*)\}", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PlaceholderPattern { get; }
 
@@ -60,13 +53,14 @@ public static partial class ExternalServiceRequestShape
     /// <param name="current">The state read back from the service; null when it holds no such instance.</param>
     /// <param name="service">The name of the service, for the failure message.</param>
     /// <param name="operationName">The name of the operation, for the failure message.</param>
+    /// <param name="secrets">The values of the stored secrets the operation declares for the body, by property name, already resolved.</param>
     /// <returns>The body as JSON; null when the operation sends none.</returns>
-    /// <exception cref="ExternalServiceCallFailed">Thrown when a value comes from an environment variable that is not set.</exception>
-    public static JsonNode? Body(ExternalServiceOperation operation, JsonObject state, JsonObject? current, string service, string operationName)
+    /// <exception cref="ExternalServiceCallFailed">Thrown when an added value is a removed <c language="csharp">{env:NAME}</c> environment value.</exception>
+    public static JsonNode? Body(ExternalServiceOperation operation, JsonObject state, JsonObject? current, string service, string operationName, IReadOnlyDictionary<string, string>? secrets = null)
     {
         if (operation.Body == ExternalServiceOperationBody.None) return null;
 
-        var values = ResolveValues(operation, service, operationName);
+        var values = ResolveValues(operation, service, operationName, secrets);
         return operation.Body switch
         {
             ExternalServiceOperationBody.Patch => JsonPatchOf(operation, state, current, values),
@@ -87,14 +81,7 @@ public static partial class ExternalServiceRequestShape
     /// <exception cref="ExternalServiceCallFailed">Thrown when the response does not have the shape the operation says it has.</exception>
     public static JsonObject? Select(JsonNode? response, ExternalServiceOperation operation, ExternalServiceKey key, string service, string operationName)
     {
-        var node = response;
-        foreach (var segment in operation.ResponsePath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (node is not JsonObject @object) return Absent(node, operation, service, operationName);
-            node = Find(@object, segment);
-        }
-
-        switch (node)
+        switch (Walk(response, operation.ResponsePath, () => new ExternalServiceCallFailed(service, operationName, $"the response has no '{operation.ResponsePath}'.")))
         {
             case null:
                 return null;
@@ -109,11 +96,29 @@ public static partial class ExternalServiceRequestShape
         }
     }
 
-    static JsonObject? Absent(JsonNode? node, ExternalServiceOperation operation, string service, string operationName)
+    /// <summary>
+    /// Follows a dot-separated path of property names (matched ignoring case) through a parsed response.
+    /// </summary>
+    /// <param name="response">The parsed response, if it had a body.</param>
+    /// <param name="path">The dot-separated path; empty means the response itself.</param>
+    /// <param name="unreachable">Creates the failure to throw when the path leads through something that is not an object.</param>
+    /// <returns>The node at the path; null when the response or a node on the path is absent or JSON null.</returns>
+    public static JsonNode? Walk(JsonNode? response, string path, Func<Exception> unreachable)
     {
-        // A path that leads nowhere in an empty or null response means the instance is not there; anything else is a shape the operation did not declare.
-        if (node is null || (node is JsonValue value && value.GetValueKind() == JsonValueKind.Null)) return null;
-        throw new ExternalServiceCallFailed(service, operationName, $"the response has no '{operation.ResponsePath}'.");
+        var node = response;
+        foreach (var segment in path.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (node is not JsonObject @object)
+            {
+                // A path that leads nowhere in an empty or null response means there is nothing there; anything else is a shape that was not declared.
+                if (node is null || (node is JsonValue value && value.GetValueKind() == JsonValueKind.Null)) return null;
+                throw unreachable();
+            }
+
+            node = Find(@object, segment);
+        }
+
+        return node;
     }
 
     static JsonObject? SelectFrom(JsonArray list, ExternalServiceOperation operation, ExternalServiceKey key, string service, string operationName)
@@ -151,25 +156,25 @@ public static partial class ExternalServiceRequestShape
             return escape ? Uri.EscapeDataString(value) : value;
         });
 
-    static Dictionary<string, JsonNode?> ResolveValues(ExternalServiceOperation operation, string service, string operationName)
+    static Dictionary<string, JsonNode?> ResolveValues(ExternalServiceOperation operation, string service, string operationName, IReadOnlyDictionary<string, string>? secrets)
     {
         var values = new Dictionary<string, JsonNode?>();
         foreach (var (name, value) in operation.OperationBodyValues)
         {
-            values[name] = JsonValue.Create(ResolveValue(value, service, operationName));
+            if (ExternalServiceOperation.IsEnvironmentValue(value))
+            {
+                throw new ExternalServiceCallFailed(service, operationName, $"the value of '{name}' is an environment value, which is no longer supported. Replace it with a fixed value, or declare a stored secret for it, and register the service again.");
+            }
+
+            values[name] = JsonValue.Create(value);
+        }
+
+        foreach (var (name, value) in secrets ?? new Dictionary<string, string>())
+        {
+            values[name] = JsonValue.Create(value);
         }
 
         return values;
-    }
-
-    static string ResolveValue(string value, string service, string operationName)
-    {
-        var trimmed = value.Trim();
-        if (!trimmed.StartsWith("{" + EnvironmentPrefix, StringComparison.Ordinal) || !trimmed.EndsWith('}')) return value;
-
-        var variable = trimmed[(EnvironmentPrefix.Length + 1)..^1];
-        return ReadEnvironment(variable)
-            ?? throw new ExternalServiceCallFailed(service, operationName, $"the environment variable '{variable}' that supplies a request value is not set.");
     }
 
     static JsonObject Shape(ExternalServiceOperation operation, JsonObject state, Dictionary<string, JsonNode?> values)
@@ -207,7 +212,7 @@ public static partial class ExternalServiceRequestShape
 
         if (patch.Count == 0) return patch;
 
-        // A value from the environment is not read back, so it is written with every patch that is sent.
+        // An added value is not read back, so it is written with every patch that is sent.
         foreach (var (name, value) in values)
         {
             patch.Add(new JsonObject { ["op"] = "add", ["path"] = "/" + Pointer(name), ["value"] = value?.DeepClone() });

@@ -114,4 +114,14 @@ public static class CustomersService
     /// The name the service is registered under.
     /// </summary>
     public const string Name = "Customers";
+
+    /// <summary>
+    /// The bearer token a credentialed service is registered with.
+    /// </summary>
+    public const string BearerToken = "integration-bearer-token";
+
+    /// <summary>
+    /// The value of the sensitive header a credentialed service is registered with.
+    /// </summary>
+    public const string ApiKey = "integration-api-key";
 }

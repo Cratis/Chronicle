@@ -37,7 +37,8 @@ public sealed class ExternalServiceSinkAttribute(string service, string upsert) 
     public string? Read { get; set; }
 
     /// <summary>
-    /// Gets or sets whether the state can be replayed. When it cannot, the observer is not replayable.
+    /// Gets or sets whether the state can be replayed. When it cannot, the observer is not replayable. A policy only narrows what the write
+    /// operations allow: not stated, it is derived from them, so the state can be replayed only when every write operation the sink uses is idempotent.
     /// </summary>
-    public ExternalServiceReplay Replay { get; set; } = ExternalServiceReplay.Allowed;
+    public ExternalServiceReplay Replay { get; set; } = ExternalServiceReplay.Derived;
 }

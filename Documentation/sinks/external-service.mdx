@@ -17,10 +17,10 @@ The sink type is `ExternalService`. It names the registered service and the oper
 | Upsert | The operation that creates or replaces an instance. Required |
 | Remove | The operation that removes an instance. Without it, removals are refused |
 | Read | The operation that reads an instance back. Required: the previous state always comes from the service |
-| Replay | `Allowed` (the default) or `None` |
+| Replay | `Allowed`, `None`, or not stated. Not stated is derived from the write operations: replay is allowed when every one is [idempotent](../external-services/index.mdx#idempotent-operations), otherwise it is `None`. This is the default |
 | Then | Further services the same state is written to, in order. See [Several services, in order](#several-services-in-order) |
 
-Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. A client that registers the read model gets the reason with the gRPC status `FailedPrecondition`. Reading, listing or observing the instances of such a read model through Chronicle is refused with an error naming the service, because Chronicle holds none: read them from the service. Bulk and batch writes and ETag concurrency are not supported.
+Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, when replay is stated `Allowed` but a write operation the sink uses is not idempotent (see [Replay](#replay)), and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. A client that registers the read model gets the reason with the gRPC status `FailedPrecondition`. Reading, listing or observing the instances of such a read model through Chronicle is refused with an error naming the service, because Chronicle holds none: read them from the service. Bulk and batch writes and ETag concurrency are not supported.
 
 See [Write operations](../external-services/index.mdx#write-operations) for how the operations are declared on the service and [Writing state to an external service](../clients/dotnet/external-services.md#writing-state-to-an-external-service) for the .NET client.
 
@@ -51,16 +51,30 @@ An HTTP operation sends the read model as JSON unless it says otherwise. Many se
 | Rename | A read model property is sent under the name the service expects |
 | Omit | A read model property is not sent, such as one the service owns and refuses to take |
 | Value | A property with a fixed value is added to the body |
-| Environment value | A property whose value is read from an environment variable of the Chronicle server when the request is built, written `{env:NAME}` |
 | Body kind | The read model (the default), no body, a **JSON Patch** (RFC 6902) or a **JSON Merge Patch** (RFC 7386) |
 
-A patch is computed from the difference between the state read back and the desired state, so only what changed is sent, with the content type of the patch format. Only the top level properties are compared: a changed nested value is replaced as a whole. Omitted properties are never part of a patch, and an instance the service does not hold yet is patched from nothing. A value from the environment is sent with every patch that is sent, because it is never read back.
+A patch is computed from the difference between the state read back and the desired state, so only what changed is sent, with the content type of the patch format. Only the top level properties are compared: a changed nested value is replaced as a whole. Omitted properties are never part of a patch, and an instance the service does not hold yet is patched from nothing. An added value is sent with every patch that is sent, because it is never read back.
 
 The comparison that decides whether to write at all always uses the read model's own properties, before any renaming.
 
 ### Secrets
 
-A secret must not be in an event, and a read model that carries compliance metadata is refused. An environment value is the way to send one: the definition holds the name of the variable and never the secret, and the value is read only when a request is built. A request fails, naming the variable and never its value, when the variable is not set. Chronicle does not write secrets to its log.
+A secret must not be in an event, and a read model that carries compliance metadata is refused. A secret is not compliance data, so it does not change that rule: it is not in the read model at all. An operation **declares** the stored secrets it uses instead of embedding a value or a placeholder in a string:
+
+| Setting | Meaning |
+| --- | --- |
+| Secret header | A header whose value is a stored secret: the header name and the name of the secret |
+| Secret value | A body property whose value is a stored secret: the property name the service expects and the name of the secret |
+
+Store the secret first with the [secret store](/chronicle/hosting/configuration/secrets/), which is write-only. The kernel resolves each secret when it builds the request, from the narrowest scope the namespace and event store see (namespace, then event store, then global), and the value is never put in an event, a read model, a log or an error. The name of a secret can hold `{key}`, or a part of a composite key such as `{group}`, so each instance is written with its own secret: `customer-{key}-token` is `customer-acme-token` for the instance `acme`. That is what makes a per-resource secret possible without keeping it in the event log.
+
+- A fixed header or value and a secret for the same header or property is refused, as is a secret on an operation that sends no body or on a gRPC operation.
+- When the service is registered, a secret that is not stored for the event store in any scope is refused, naming the secret, the operation and the service. A name that holds a placeholder names a different secret for each instance, so it is checked when the first request for an instance is built.
+- When a request is built and the secret is not stored, or cannot be read from its backend, the write fails with a message that names the operation and the secret, never a value, and nothing is sent. The failed partition retries like any other failed write once the secret is stored.
+
+A request value can no longer be read from the environment of the Chronicle server: a database-like server is not started with application secrets in its environment, and one value for every instance cannot carry a secret that differs per resource. A value written `{env:NAME}` is refused when the service is registered, with a message that says environment values are removed and points to the secret declarations above. A service that was registered with one before the removal keeps its stored definition and Chronicle still starts, but the write through that operation fails, naming the operation and saying the value is no longer supported, until the service is registered again without it. Chronicle does not write secrets to its log.
+
+The credentials of the service itself are stored encrypted. See [Credentials are encrypted at rest](/chronicle/external-services/#credentials-are-encrypted-at-rest).
 
 ## Finding the instance in a response
 
@@ -95,7 +109,19 @@ A failed call fails the partition with the reason, like any sink failure. A remo
 
 ## Replay
 
-Replay is configured on the sink. Whether to rely on it:
+Replay is a policy of the sink, and it can only **narrow** what the operations allow; it never widens it. Whether a write can be repeated is declared on each write operation as [idempotent or not](../external-services/index.mdx#idempotent-operations) (an HTTP operation follows its verb when it says nothing; a gRPC one is not idempotent unless stated). That is separate from the `Idempotency-Key` header every call carries: the header is the mechanism, the idempotent flag is the statement that the service honors it or that the write repeats safely, and the replay policy is what the sink then does.
+
+| Sink replay | Write operations | Result |
+| --- | --- | --- |
+| Not stated (the default) | All idempotent | Replay is allowed |
+| Not stated (the default) | Any not idempotent | The observer is not replayable, as with `None` |
+| `Allowed` | All idempotent | Replay is allowed |
+| `Allowed` | Any not idempotent | **Refused** when the read model is registered, naming the operation. Mark the operation idempotent if the service honors the key, or declare replay `None` |
+| `None` | Any | The observer is not replayable |
+
+The effective result is always the narrower of the two. The decision is made against the services as registered: a service registered again with a changed operation changes what the default derives.
+
+Whether to rely on replay:
 
 - A **replay folds from empty state**: what the service holds is not an input to the replay, so state that was built over time from events that are no longer in the sequence is not recovered.
 - Replaying sends every instance again. That is safe when the service honors the idempotency key or when the write is naturally repeatable, such as a replace of the whole resource.
@@ -103,13 +129,18 @@ Replay is configured on the sink. Whether to rely on it:
 
 The two settings:
 
-- **Allowed**: a replay re-sends the state. The calls carry the same idempotency keys as the first time, so a service that honors them does not apply a write twice.
+- **Allowed**: a replay re-sends the state. Every write operation the sink uses must be idempotent. The calls carry the same idempotency keys as the first time, so a service that honors them does not apply a write twice.
   A replay folds from empty state and compares each state it computes with what the service holds, writing only what differs (see [Echo protection](#echo-protection)). A reducer computes one state from all the events, so a service that still holds that state is not written to. A projection computes the state after every event, so a service holding the final state is written the earlier states again, in order, before the final one is written back.
+- **Derived** (not stated): `Allowed` when every write operation the sink uses is idempotent, otherwise `None`.
 - **None**: the state cannot be replayed. The observer becomes non-replayable, for projections and reducers alike, and a replay request for it is refused.
 
 Declare the sink without replay when the service cannot take the writes again:
 
 <ChronicleClientTabs snippet="sinks/external-service/disallow-replay" />
+
+Stating `Allowed` is only needed to make the intent explicit, and it is checked: it is refused when an operation is not idempotent.
+
+<ChronicleClientTabs snippet="sinks/external-service/allow-replay" />
 
 ## Echo protection
 

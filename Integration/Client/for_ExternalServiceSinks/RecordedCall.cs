@@ -11,4 +11,7 @@ namespace Cratis.Chronicle.Integration.for_ExternalServiceSinks;
 /// <param name="IdempotencyKey">The idempotency key the call carried, if any.</param>
 /// <param name="CorrelationId">The correlation id the call carried, if any.</param>
 /// <param name="Body">The JSON body or message of the call, if any.</param>
-public record RecordedCall(string Operation, string Key, string? IdempotencyKey, string? CorrelationId, string? Body);
+/// <param name="Authorization">The authorization header the call carried, if any.</param>
+/// <param name="ApiKey">The <c language="csharp">X-Api-Key</c> header the call carried, if any.</param>
+/// <param name="Headers">Every header the call carried, by name.</param>
+public record RecordedCall(string Operation, string Key, string? IdempotencyKey, string? CorrelationId, string? Body, string? Authorization = null, string? ApiKey = null, IReadOnlyDictionary<string, string>? Headers = null);

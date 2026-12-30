@@ -24,6 +24,8 @@ message AddExternalServiceRequest {
    map<string,string> Options = 19;
    string OAuthScope = 20;
    ExternalServiceWrites Writes = 21;
+   string ManagedIdentityClientId = 22;
+   string ManagedIdentityScope = 23;
 }
 message AddExternalServicesRequest {
    string EventStore = 1;
@@ -91,12 +93,20 @@ message ExternalServiceOperation {
    map<string,string> BodyValues = 11;
    string ResponsePath = 12;
    map<string,string> ResponseMatch = 13;
+   ExternalServiceOperationIdempotency Idempotency = 14;
+   map<string,string> HeaderSecrets = 15;
+   map<string,string> BodySecrets = 16;
 }
 enum ExternalServiceOperationBody {
    ReadModel = 0;
    Empty = 1;
    Patch = 2;
    MergePatch = 3;
+}
+enum ExternalServiceOperationIdempotency {
+   Unspecified = 0;
+   Idempotent = 1;
+   NotIdempotent = 2;
 }
 enum ExternalServiceOperationRole {
    Upsert = 0;
@@ -136,6 +146,11 @@ message HttpEndpointConfiguration {
    string Url = 1;
    OneOf_BasicAuthorization_BearerTokenAuthorization_OAuthAuthorization Authorization = 2;
    map<string,string> Headers = 3;
+   ManagedIdentityAuthorization ManagedIdentity = 4;
+}
+message ManagedIdentityAuthorization {
+   string ClientId = 1;
+   string Scope = 2;
 }
 message OAuthAuthorization {
    string Authority = 1;

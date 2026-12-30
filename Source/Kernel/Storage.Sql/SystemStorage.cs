@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.System;
 using Cratis.Chronicle.Storage.Patching;
+using Cratis.Chronicle.Storage.Secrets;
 using Cratis.Chronicle.Storage.Security;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Cluster.Patching;
@@ -33,6 +34,9 @@ public class SystemStorage(IDatabase database) : ISystemStorage
 
     /// <inheritdoc/>
     public IPatchStorage Patches { get; } = new PatchStorage(database);
+
+    /// <inheritdoc/>
+    public ISecretStorage Secrets { get; } = new Cluster.Secrets.SecretStorage(database);
 
     /// <inheritdoc/>
     public async Task<SystemInformation?> GetSystemInformation()

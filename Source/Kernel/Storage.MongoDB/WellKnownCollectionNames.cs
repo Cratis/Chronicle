@@ -322,6 +322,11 @@ public static class WellKnownCollectionNames
     public const string DataProtectionKeys = "data-protection-keys";
 
     /// <summary>
+    /// The collection that holds the secrets clients have stored for the kernel to use.
+    /// </summary>
+    public const string Secrets = "secrets";
+
+    /// <summary>
     /// The collection that holds infrastructure occurrences.
     /// </summary>
     public const string Occurrences = "occurrences";

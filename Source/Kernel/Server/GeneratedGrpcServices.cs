@@ -49,6 +49,7 @@ internal static class GeneratedGrpcServices
         services.AddSingleton<global::Cratis.Chronicle.Contracts.ReadModelExplorer.IReadModelExplorer, global::Cratis.Chronicle.Services.ReadModelExplorer.ReadModelExplorer>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.ReadModelLookups.IReadModelLookups, global::Cratis.Chronicle.Services.ReadModelLookups.ReadModelLookups>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Recommendations.IRecommendations, global::Cratis.Chronicle.Services.Recommendations.Recommendations>();
+        services.AddSingleton<global::Cratis.Chronicle.Contracts.Secrets.ISecrets, global::Cratis.Chronicle.Services.Secrets.Secrets>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Security.IAdministrators, global::Cratis.Chronicle.Services.Security.Administrators>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Security.IApplications, global::Cratis.Chronicle.Services.Security.Applications>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Security.IUsers, global::Cratis.Chronicle.Services.Security.Users>();
@@ -92,6 +93,7 @@ internal static class GeneratedGrpcServices
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.ReadModelExplorer.ReadModelExplorer>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.ReadModelLookups.ReadModelLookups>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Recommendations.Recommendations>();
+        endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Secrets.Secrets>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Security.Administrators>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Security.Applications>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Security.Users>();

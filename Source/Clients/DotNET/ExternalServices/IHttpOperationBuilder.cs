@@ -9,6 +9,23 @@ namespace Cratis.Chronicle.ExternalServices;
 public interface IHttpOperationBuilder
 {
     /// <summary>
+    /// States that repeating the operation leaves the same result: the service honors the idempotency key Chronicle sends, or the write is naturally repeatable.
+    /// This overrides what the verb implies, such as for a POST.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IHttpOperationBuilder Idempotent() =>
+        throw new NotSupportedException("This builder does not support stating idempotency.");
+
+    /// <summary>
+    /// States that repeating the operation can change the result again, such as a PUT that appends. This overrides what the verb implies.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IHttpOperationBuilder NotIdempotent() =>
+        throw new NotSupportedException("This builder does not support stating idempotency.");
+
+    /// <summary>
     /// Adds a header sent with every call of the operation, in addition to the headers of the service.
     /// </summary>
     /// <param name="key">The header key.</param>
@@ -59,13 +76,22 @@ public interface IHttpOperationBuilder
     IHttpOperationBuilder WithValue(string serviceName, string value);
 
     /// <summary>
-    /// Adds a property to the request body whose value is read from an environment variable of the Chronicle server when the request is built,
-    /// so a secret is neither stored in the definition nor recorded in an event.
+    /// Sends a header whose value is a stored secret. The secret is stored with <see cref="Secrets.ISecrets"/>; the kernel resolves it when
+    /// the request is built, and it is never put in an event, a read model or a log.
+    /// </summary>
+    /// <param name="key">The header key.</param>
+    /// <param name="secretName">The name of the stored secret. It can hold <c language="csharp">{key}</c>, or a part of a composite key, such as <c language="csharp">customer-{key}-token</c>, so each instance uses its own secret.</param>
+    /// <returns>The builder continuation.</returns>
+    IHttpOperationBuilder WithSecretHeader(string key, string secretName);
+
+    /// <summary>
+    /// Adds a property to the request body whose value is a stored secret. The secret is stored with <see cref="Secrets.ISecrets"/>; the kernel
+    /// resolves it when the request is built, and it is never put in an event, a read model or a log.
     /// </summary>
     /// <param name="serviceName">The name the service expects.</param>
-    /// <param name="environmentVariable">The name of the environment variable.</param>
+    /// <param name="secretName">The name of the stored secret. It can hold <c language="csharp">{key}</c>, or a part of a composite key, so each instance uses its own secret.</param>
     /// <returns>The builder continuation.</returns>
-    IHttpOperationBuilder WithEnvironmentValue(string serviceName, string environmentVariable);
+    IHttpOperationBuilder WithSecretValue(string serviceName, string secretName);
 
     /// <summary>
     /// Says where in the response the instance is, or the list that holds it, as a dot separated path such as <c language="csharp">items</c>.

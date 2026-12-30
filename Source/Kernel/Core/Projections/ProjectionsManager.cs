@@ -878,6 +878,13 @@ public partial class ProjectionsManager(
         await Task.WhenAll(namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, readModelDefinition, namespaceName, reactivateRetired, boundedByRegistration: reactivateRetired)));
     }
 
+    async Task<bool> IsReplayable(ReadModelDefinition readModelDefinition)
+    {
+        if (readModelDefinition.Sink.ExternalService is not { } configuration) return true;
+        if (configuration.Replay != Concepts.Sinks.ExternalServiceReplay.Derived) return configuration.IsReplayable;
+        return configuration.IsReplayableAgainst(await storage.GetEventStore(_eventStoreName).ExternalServices.GetAll());
+    }
+
     async Task SubscribeIfNotSubscribed(ProjectionDefinition definition, ReadModelDefinition readModelDefinition, EventStoreNamespaceName namespaceName, bool reactivateRetired, bool reconcile = false, bool boundedByRegistration = false)
     {
         if (!definition.IsActive || definition.UsesUnsupportedEventSequence())
@@ -889,7 +896,7 @@ public partial class ProjectionsManager(
         var pair = (definition.Identifier, namespaceName);
 
         // State stored in an external service that cannot be replayed makes the observer that writes it non-replayable.
-        var isReplayable = readModelDefinition.Sink.ExternalService?.IsReplayable ?? true;
+        var isReplayable = await IsReplayable(readModelDefinition);
 
         // Always call Subscribe even when the observer thinks it is already
         // subscribed. For [KeepAlive] grains that survive deactivation

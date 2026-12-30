@@ -78,32 +78,35 @@ public static class ExternalServiceConverters
     /// <param name="storage">The external service definitions storage.</param>
     /// <param name="definitions">The definitions to save.</param>
     /// <param name="member">The command member associated with the operation headers.</param>
+    /// <param name="secrets">The <see cref="IExternalServiceSecrets"/> encrypting the credentials before they are stored.</param>
     /// <returns>A validation error if a header value must be supplied again; otherwise null.</returns>
     internal static async Task<ValidationResult?> SavePreservingBlankValues(
         this IExternalServiceDefinitionsStorage storage,
         IEnumerable<ExternalServiceDefinition> definitions,
-        string member)
+        string member,
+        IExternalServiceSecrets secrets)
     {
         var prepared = new List<ExternalServiceDefinition>();
         var staged = new Dictionary<ExternalServiceId, ExternalServiceDefinition>();
         foreach (var definition in definitions)
         {
             var updated = definition;
-            if (HasBlankValues(definition.Endpoint))
-            {
-                if (!staged.TryGetValue(definition.Id, out var previous) && await storage.Has(definition.Id))
-                {
-                    previous = await storage.Get(definition.Id);
-                }
 
-                if (previous is not null)
-                {
-                    var (endpoint, problem) = PreserveBlankValues(definition.Endpoint, previous.Endpoint);
-                    if (problem is not null) return ValidationResult.Error(problem, [member]);
-                    updated = definition with { Endpoint = endpoint };
-                }
+            // What is stored is read only when it matters: to fill in blank values, or to keep the stored text of a credential that has not changed.
+            var needsPrevious = HasBlankValues(definition.Endpoint) || secrets.HasPlainTextSecrets(definition);
+            if (!staged.TryGetValue(definition.Id, out var previous) && needsPrevious && await storage.Has(definition.Id))
+            {
+                previous = await storage.Get(definition.Id);
             }
 
+            if (previous is not null && HasBlankValues(definition.Endpoint))
+            {
+                var (endpoint, problem) = PreserveBlankValues(definition.Endpoint, previous.Endpoint);
+                if (problem is not null) return ValidationResult.Error(problem, [member]);
+                updated = definition with { Endpoint = endpoint };
+            }
+
+            updated = secrets.Protect(updated, previous);
             prepared.Add(updated);
             staged[updated.Id] = updated;
         }
@@ -209,7 +212,8 @@ public static class ExternalServiceConverters
             _ => AuthorizationType.Basic,
             _ => AuthorizationType.Bearer,
             _ => AuthorizationType.OAuth,
-            _ => AuthorizationType.None) ?? AuthorizationType.None;
+            _ => AuthorizationType.None,
+            _ => AuthorizationType.ManagedIdentity) ?? AuthorizationType.None;
 
     static ExternalServiceEndpoint ToKernel(this Contracts.ExternalServices.ExternalServiceEndpoint endpoint) =>
         new(
@@ -255,7 +259,10 @@ public static class ExternalServiceConverters
             (operation.BodyOmit ?? []).ToArray(),
             (operation.BodyValues ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
             operation.ResponsePath ?? string.Empty,
-            (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value));
+            (operation.ResponseMatch ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (ExternalServiceOperationIdempotency)(int)operation.Idempotency,
+            (operation.HeaderSecrets ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value),
+            (operation.BodySecrets ?? new Dictionary<string, string>()).ToDictionary(_ => _.Key, _ => _.Value));
 
     static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation, bool includeHeaderValues) =>
         new()
@@ -272,7 +279,10 @@ public static class ExternalServiceConverters
             BodyOmit = operation.OperationBodyOmit.ToList(),
             BodyValues = operation.OperationBodyValues.ToDictionary(_ => _.Key, _ => _.Value),
             ResponsePath = operation.ResponsePath,
-            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value)
+            ResponseMatch = operation.OperationResponseMatch.ToDictionary(_ => _.Key, _ => _.Value),
+            Idempotency = (Contracts.ExternalServices.ExternalServiceOperationIdempotency)(int)operation.Idempotency,
+            HeaderSecrets = operation.OperationHeaderSecrets.ToDictionary(_ => _.Key, _ => _.Value),
+            BodySecrets = operation.OperationBodySecrets.ToDictionary(_ => _.Key, _ => _.Value)
         };
 
     static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>
@@ -289,7 +299,11 @@ public static class ExternalServiceConverters
     {
         var authorization = ExternalServiceAuthorization.None;
 
-        if (configuration.Authorization is { } auth)
+        if (configuration.ManagedIdentity is { } managedIdentity)
+        {
+            authorization = new Concepts.Security.ManagedIdentityAuthorization(managedIdentity.ClientId ?? string.Empty, managedIdentity.Scope ?? string.Empty);
+        }
+        else if (configuration.Authorization is { } auth)
         {
             if (auth.Value0 is { } basic)
             {
@@ -333,7 +347,12 @@ public static class ExternalServiceConverters
                 ClientSecret = oauth.ClientSecret,
                 Scope = oauth.Scope
             }),
-            none => { });
+            none => { },
+            managedIdentity => result.ManagedIdentity = new Contracts.Security.ManagedIdentityAuthorization
+            {
+                ClientId = managedIdentity.ClientId.Value,
+                Scope = managedIdentity.Scope.Value
+            });
 
         return result;
     }

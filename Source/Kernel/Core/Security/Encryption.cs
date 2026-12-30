@@ -27,6 +27,22 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
     /// </remarks>
     public const string KeyIdPrefix = "crk1";
 
+    /// <summary>
+    /// The marker that introduces an envelope value: a fresh AES-GCM data key protects the value and the certificate
+    /// of the ring wraps that data key, so a value of any length can be protected.
+    /// </summary>
+    /// <remarks>
+    /// Written only for a value that does not fit in a <see cref="KeyIdPrefix"/> value, so every value that fitted before
+    /// is still written, and read, exactly as it was. The text after the key id is base64 of the wrapped data key length
+    /// (two bytes, big endian), the wrapped data key, the nonce, the tag and the ciphertext.
+    /// </remarks>
+    public const string EnvelopePrefix = "crk2";
+
+    const int NonceSize = 12;
+    const int TagSize = 16;
+    const int DataKeySize = 32;
+    const int OaepSha256Overhead = 66;
+
     const char KeyIdSeparator = ':';
 
 #if DEVELOPMENT
@@ -48,7 +64,14 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
 
         var active = _ring.Value.Active;
         using var rsa = active.Certificate.GetRSAPublicKey() ?? throw new MissingPublicKeyInCertificate();
-        var encrypted = rsa.Encrypt(Encoding.UTF8.GetBytes(plainText), RSAEncryptionPadding.OaepSHA256);
+        var bytes = Encoding.UTF8.GetBytes(plainText);
+
+        if (bytes.Length > (rsa.KeySize / 8) - OaepSha256Overhead)
+        {
+            return $"{EnvelopePrefix}{KeyIdSeparator}{active.KeyId}{KeyIdSeparator}{Convert.ToBase64String(Seal(rsa, active.KeyId, bytes))}";
+        }
+
+        var encrypted = rsa.Encrypt(bytes, RSAEncryptionPadding.OaepSHA256);
 
         return $"{KeyIdPrefix}{KeyIdSeparator}{active.KeyId}{KeyIdSeparator}{Convert.ToBase64String(encrypted)}";
     }
@@ -68,7 +91,9 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
             var entry = resolved.Find(keyId) ?? throw new EncryptionCertificateNotInRing(keyId, resolved.All.Select(_ => _.KeyId));
             ReportDependencyOnPreviousCertificate(entry);
 
-            return DecryptWith(entry.Certificate, cipherText);
+            return encryptedText.StartsWith($"{EnvelopePrefix}{KeyIdSeparator}", StringComparison.Ordinal)
+                ? Encoding.UTF8.GetString(Open(entry.Certificate, keyId, Convert.FromBase64String(cipherText)))
+                : DecryptWith(entry.Certificate, cipherText);
         }
 
         // Written before ciphertext carried a key id, so the only way to find the certificate is to try each
@@ -103,7 +128,8 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
         keyId = string.Empty;
         cipherText = string.Empty;
 
-        if (!value.StartsWith($"{KeyIdPrefix}{KeyIdSeparator}", StringComparison.Ordinal))
+        if (!value.StartsWith($"{KeyIdPrefix}{KeyIdSeparator}", StringComparison.Ordinal) &&
+            !value.StartsWith($"{EnvelopePrefix}{KeyIdSeparator}", StringComparison.Ordinal))
         {
             return false;
         }
@@ -119,6 +145,68 @@ public class Encryption(IEncryptionCertificateRing ring, ILogger<Encryption> log
 
         return true;
     }
+
+    static byte[] Seal(RSA rsa, string keyId, byte[] plain)
+    {
+        var dataKey = RandomNumberGenerator.GetBytes(DataKeySize);
+        var wrapped = rsa.Encrypt(dataKey, RSAEncryptionPadding.OaepSHA256);
+        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+        var cipher = new byte[plain.Length];
+        var tag = new byte[TagSize];
+
+        using (var aes = new AesGcm(dataKey, TagSize))
+        {
+            aes.Encrypt(nonce, plain, cipher, tag, AssociatedData(keyId));
+        }
+
+        CryptographicOperations.ZeroMemory(dataKey);
+
+        var result = new byte[2 + wrapped.Length + NonceSize + TagSize + cipher.Length];
+        result[0] = (byte)(wrapped.Length >> 8);
+        result[1] = (byte)wrapped.Length;
+        wrapped.CopyTo(result, 2);
+        nonce.CopyTo(result, 2 + wrapped.Length);
+        tag.CopyTo(result, 2 + wrapped.Length + NonceSize);
+        cipher.CopyTo(result, 2 + wrapped.Length + NonceSize + TagSize);
+        return result;
+    }
+
+    static byte[] Open(X509Certificate2 certificate, string keyId, byte[] sealedBytes)
+    {
+        using var rsa = certificate.GetRSAPrivateKey() ?? throw new MissingPrivateKeyInCertificate();
+
+        if (sealedBytes.Length < 2)
+        {
+            throw new CryptographicException("The envelope is truncated.");
+        }
+
+        var wrappedLength = (sealedBytes[0] << 8) | sealedBytes[1];
+        var cipherLength = sealedBytes.Length - 2 - wrappedLength - NonceSize - TagSize;
+        if (cipherLength < 0)
+        {
+            throw new CryptographicException("The envelope is truncated.");
+        }
+
+        var dataKey = rsa.Decrypt(sealedBytes.AsSpan(2, wrappedLength).ToArray(), RSAEncryptionPadding.OaepSHA256);
+        try
+        {
+            var plain = new byte[cipherLength];
+            using var aes = new AesGcm(dataKey, TagSize);
+            aes.Decrypt(
+                sealedBytes.AsSpan(2 + wrappedLength, NonceSize),
+                sealedBytes.AsSpan(2 + wrappedLength + NonceSize + TagSize, cipherLength),
+                sealedBytes.AsSpan(2 + wrappedLength + NonceSize, TagSize),
+                plain,
+                AssociatedData(keyId));
+            return plain;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dataKey);
+        }
+    }
+
+    static byte[] AssociatedData(string keyId) => Encoding.UTF8.GetBytes($"{EnvelopePrefix}{KeyIdSeparator}{keyId}");
 
     static string DecryptWith(X509Certificate2 certificate, string cipherText)
     {

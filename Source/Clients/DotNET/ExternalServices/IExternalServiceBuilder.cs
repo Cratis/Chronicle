@@ -87,6 +87,17 @@ public interface IExternalServiceBuilder
         string.IsNullOrEmpty(scope) ? WithOAuth(authority, clientId, clientSecret) : throw new NotSupportedException("This builder does not support OAuth scope.");
 
     /// <summary>
+    /// Authorizes with a managed or workload identity, so no secret is stored for the service. The kernel acquires the token,
+    /// and only for an identity, scope and host the operator approved in the kernel's <c language="text">ExternalServices:ManagedIdentity</c> configuration.
+    /// </summary>
+    /// <param name="scope">The scope to request a token for, such as 'api://my-service/.default'.</param>
+    /// <param name="clientId">The optional client identifier, or null for the system-assigned identity.</param>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support managed identity.</exception>
+    IExternalServiceBuilder WithManagedIdentity(string scope, string? clientId = null) =>
+        throw new NotSupportedException("This builder does not support managed identity.");
+
+    /// <summary>
     /// Adds a header to send with every HTTP request.
     /// </summary>
     /// <param name="key">The header key.</param>
@@ -161,7 +172,104 @@ public interface IExternalServiceBuilder
     IExternalServiceBuilder HttpRead(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null);
 
     /// <summary>
-    /// Declares the unary method of a gRPC service that creates or replaces one instance.
+    /// Declares an operation of an HTTP service that creates or replaces one instance with a PUT, which is idempotent unless <see cref="IHttpOperationBuilder.NotIdempotent"/> says otherwise.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation, such as <see cref="IHttpOperationBuilder.NotIdempotent"/>.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpPutUpsert(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpUpsert(name, HttpMethod.Put, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that creates or replaces one instance with a POST, which is not idempotent unless <see cref="IHttpOperationBuilder.Idempotent"/> says the service honors the idempotency key.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation, such as <see cref="IHttpOperationBuilder.Idempotent"/>.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpPostUpsert(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpUpsert(name, HttpMethod.Post, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that creates or changes one instance with a PATCH, which is not idempotent unless <see cref="IHttpOperationBuilder.Idempotent"/> says so.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation, such as <see cref="IHttpOperationBuilder.Idempotent"/>.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpPatchUpsert(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpUpsert(name, HttpMethod.Patch, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that removes one instance with a DELETE, which is idempotent unless <see cref="IHttpOperationBuilder.NotIdempotent"/> says otherwise.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpDeleteRemove(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpRemove(name, HttpMethod.Delete, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that removes one instance with a POST, which is not idempotent unless <see cref="IHttpOperationBuilder.Idempotent"/> says so.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpPostRemove(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpRemove(name, HttpMethod.Post, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that reads one instance back with a GET. A read is always safe to repeat.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpGetRead(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpRead(name, HttpMethod.Get, route, configure);
+
+    /// <summary>
+    /// Declares an operation of an HTTP service that reads one instance back with a POST. A read is always safe to repeat.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpPostRead(string name, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        HttpRead(name, HttpMethod.Post, route, configure);
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that creates or replaces one instance, stating whether repeating it is safe.
+    /// There is no default for a gRPC write: a method has no verb to say it.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>
+    /// <param name="keyField">The request message field the key of the instance goes in.</param>
+    /// <param name="idempotency">Whether repeating the call leaves the same result; a replay can only go through idempotent writes.</param>
+    /// <param name="bodyField">The request message field the read model goes in. Empty means the read model is the request message.</param>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IExternalServiceBuilder GrpcUpsert(string name, string method, string keyField, ExternalServiceIdempotency idempotency, string bodyField = "") =>
+        throw new NotSupportedException("This builder does not support stating the idempotency of a gRPC operation.");
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that removes one instance, stating whether repeating it is safe.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>
+    /// <param name="keyField">The request message field the key of the instance goes in.</param>
+    /// <param name="idempotency">Whether repeating the call leaves the same result; a replay can only go through idempotent writes.</param>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IExternalServiceBuilder GrpcRemove(string name, string method, string keyField, ExternalServiceIdempotency idempotency) =>
+        throw new NotSupportedException("This builder does not support stating the idempotency of a gRPC operation.");
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that creates or replaces one instance, without stating whether repeating it is safe.
+    /// A gRPC write that is not stated is treated as not idempotent, so state it with the overload that takes an <see cref="ExternalServiceIdempotency"/>.
     /// </summary>
     /// <param name="name">The name sinks refer to the operation by.</param>
     /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>

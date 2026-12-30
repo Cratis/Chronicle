@@ -36,9 +36,12 @@ export const CaptureHelpPanel: React.FC = () => {
                 </h3>
                 <pre style={{ backgroundColor: '#2d2d30', padding: '12px', borderRadius: '4px', fontSize: '13px', margin: 0 }}>
 {`source api
-  url https://example.com/items
+  api ItemsApi
+  route /items
   poll 5m
-  auth bearer $env.API_TOKEN
+  response data.items
+  paging url paging.next
+  pages 20
 
 source webhook
   path /captures/items
@@ -65,6 +68,9 @@ source message
                     <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>identified by</strong> - Define the child identity property</div>
                     <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>api</strong>, <strong style={{ color: '#569cd6' }}>webhook</strong>, <strong style={{ color: '#569cd6' }}>message</strong> - Supported source kinds</div>
                     <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>url</strong>, <strong style={{ color: '#569cd6' }}>poll</strong>, <strong style={{ color: '#569cd6' }}>auth</strong>, <strong style={{ color: '#569cd6' }}>path</strong>, <strong style={{ color: '#569cd6' }}>topic</strong> - Source configuration keywords</div>
+                    <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>response</strong> - Dot-separated path to the list in an enveloped API response</div>
+                    <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>paging</strong> - Follow the next page: <code>url &lt;path&gt;</code>, <code>token &lt;path&gt; as &lt;parameter&gt;</code> or <code>link</code></div>
+                    <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>pages</strong> - Maximum number of pages to follow; reaching it with more pages left fails the poll</div>
                     <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>from</strong>, <strong style={{ color: '#569cd6' }}>to</strong>, <strong style={{ color: '#569cd6' }}>or</strong>, <strong style={{ color: '#569cd6' }}>and</strong>, <strong style={{ color: '#569cd6' }}>added</strong>, <strong style={{ color: '#569cd6' }}>removed</strong> - When clause keywords</div>
                     <div style={{ marginBottom: '5px' }}><strong style={{ color: '#569cd6' }}>translate</strong>, <strong style={{ color: '#569cd6' }}>split</strong>, <strong style={{ color: '#569cd6' }}>bearer</strong> - Mapping and auth helpers</div>
                 </div>

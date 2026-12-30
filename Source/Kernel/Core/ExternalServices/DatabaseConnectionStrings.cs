@@ -11,8 +11,9 @@ namespace Cratis.Chronicle.ExternalServices;
 /// Represents an implementation of <see cref="IDatabaseConnectionStrings"/>.
 /// </summary>
 /// <param name="formatters">The discovered <see cref="IFormDatabaseConnectionString"/> formatters.</param>
+/// <param name="secrets">The <see cref="IExternalServiceSecrets"/> decrypting the stored password.</param>
 [Singleton]
-public class DatabaseConnectionStrings(IInstancesOf<IFormDatabaseConnectionString> formatters) : IDatabaseConnectionStrings
+public class DatabaseConnectionStrings(IInstancesOf<IFormDatabaseConnectionString> formatters, IExternalServiceSecrets secrets) : IDatabaseConnectionStrings
 {
     readonly Dictionary<ExternalServiceEndpointType, IFormDatabaseConnectionString> _formattersByType =
         formatters.ToDictionary(_ => _.Type);
@@ -30,6 +31,6 @@ public class DatabaseConnectionStrings(IInstancesOf<IFormDatabaseConnectionStrin
             throw new UnsupportedDatabaseEndpointType(endpoint.Type);
         }
 
-        return formatter.Format(endpoint.Database);
+        return formatter.Format(endpoint.Database with { Password = new(secrets.Reveal(new ExternalServiceDefinition(string.Empty, string.Empty, endpoint)).Endpoint.Database!.Password.Value) });
     }
 }

@@ -16,7 +16,7 @@ public class replay_settings : Specification
         _none = new("CustomersApi", "Put", Replay: ExternalServiceReplay.None);
     }
 
-    [Fact] void should_allow_replay_by_default() => _default.IsReplayable.ShouldBeTrue();
+    [Fact] void should_derive_replay_by_default() => _default.Replay.ShouldEqual(ExternalServiceReplay.Derived);
     [Fact] void should_be_replayable_when_allowed() => _allowed.IsReplayable.ShouldBeTrue();
     [Fact] void should_not_be_replayable_when_none() => _none.IsReplayable.ShouldBeFalse();
 }

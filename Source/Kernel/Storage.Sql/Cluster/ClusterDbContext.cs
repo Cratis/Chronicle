@@ -3,6 +3,7 @@
 
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Storage.Sql.Cluster.Patching;
+using Cratis.Chronicle.Storage.Sql.Cluster.Secrets;
 using Cratis.Chronicle.Storage.Sql.Cluster.Security;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,11 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
     /// Gets or sets the DbSet for data protection keys.
     /// </summary>
     public DbSet<DataProtectionKeyEntity> DataProtectionKeys { get; set; }
+
+    /// <summary>
+    /// Gets or sets the DbSet for the secrets clients have stored for the kernel to use.
+    /// </summary>
+    public DbSet<SecretEntity> Secrets { get; set; }
 
     /// <summary>
     /// Gets or sets the DbSet for applied patches.

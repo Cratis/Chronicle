@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.System;
 using Cratis.Chronicle.Storage.InMemory.Patching;
 using Cratis.Chronicle.Storage.InMemory.Security;
 using Cratis.Chronicle.Storage.Patching;
+using Cratis.Chronicle.Storage.Secrets;
 using Cratis.Chronicle.Storage.Security;
 
 namespace Cratis.Chronicle.Storage.InMemory;
@@ -31,6 +32,9 @@ public sealed class SystemStorage : ISystemStorage
 
     /// <inheritdoc/>
     public IPatchStorage Patches { get; } = new PatchStorage();
+
+    /// <inheritdoc/>
+    public ISecretStorage Secrets { get; } = new Secrets.SecretStorage();
 
     /// <inheritdoc/>
     public Task<SystemInformation?> GetSystemInformation() => Task.FromResult(_systemInformation);

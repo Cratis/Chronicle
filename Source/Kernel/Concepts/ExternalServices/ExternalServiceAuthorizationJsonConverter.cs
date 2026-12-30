@@ -37,6 +37,9 @@ public class ExternalServiceAuthorizationJsonConverter : JsonConverter<ExternalS
                     {
                         Scope = root.TryGetProperty("scope", out var scope) ? scope.GetString() ?? string.Empty : string.Empty
                     },
+                    "managedIdentity" => new ManagedIdentityAuthorization(
+                        root.TryGetProperty("clientId", out var clientId) ? clientId.GetString() ?? string.Empty : string.Empty,
+                        root.TryGetProperty("scope", out var managedScope) ? managedScope.GetString() ?? string.Empty : string.Empty),
                     _ => ExternalServiceAuthorization.None
                 };
             }
@@ -77,6 +80,14 @@ public class ExternalServiceAuthorizationJsonConverter : JsonConverter<ExternalS
             {
                 writer.WriteStartObject();
                 writer.WriteString("type", "none");
+                writer.WriteEndObject();
+            },
+            managedIdentity =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("type", "managedIdentity");
+                writer.WriteString("clientId", managedIdentity.ClientId.Value);
+                writer.WriteString("scope", managedIdentity.Scope.Value);
                 writer.WriteEndObject();
             });
 }

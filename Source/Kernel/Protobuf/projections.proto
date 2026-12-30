@@ -55,6 +55,7 @@ message EventType {
 enum ExternalServiceReplay {
    Allowed = 0;
    Disallowed = 1;
+   Derived = 2;
 }
 message ExternalServiceSinkConfiguration {
    string Service = 1;

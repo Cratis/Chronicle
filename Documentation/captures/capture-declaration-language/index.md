@@ -85,12 +85,30 @@ source api|webhook|message|events
 
 Source properties:
 
-- API: `api`, `route`, `poll`
+- API: `api`, `route`, `poll`, `response`, `paging`, `pages`
 - Webhook: `path`
 - Message: `topic`
 - Events: `from` (repeatable)
 
 For API sources, `api` identifies a configured [External Service](../../external-services/index.mdx) by name. The External Service holds the base URL and the authentication for the connection. `route` is optional and is appended to that base URL; if omitted, the base URL is used as-is. An absolute route is accepted only when it has the External Service's scheme, host and port. When the External Service is a gRPC service, `route` instead names the method to call as `package.Service/Method`, and is required; see [gRPC services](../../external-services/index.mdx#grpc-services).
+
+An HTTP response that wraps its list in an envelope, or serves it a page at a time, needs `response` and `paging`:
+
+```cdl
+source api
+  api CustomersApi
+  route /customers
+  poll 5m
+  response data.items
+  paging token meta.cursor as after
+  pages 20
+```
+
+- `response` is the dot-separated path to the list (or a single instance) in each response. Without it, the response itself is the list.
+- `paging` is one of `url <path>` (the next page's URL at a path, absolute on the service's origin or relative to it), `token <path> as <parameter>` (a next-page token at a path, sent as a query parameter) or `link` (the `rel="next"` target of the `Link` header). Chronicle stops when there is no next page.
+- `pages` is the most pages to follow, at most the Kernel's `Captures:MaximumPages`. Reaching it with more pages remaining fails the poll instead of reading a truncated list. It needs `paging`.
+
+These settings are for HTTP External Services; see [Wrapped lists and paging](../../external-services/index.mdx#wrapped-lists-and-paging).
 
 > [!NOTE]
 > Configure API authentication on the referenced External Service, not in CDL text. Webhook sources do not support authentication. See [Configuring authentication](#configuring-authentication) below.

@@ -47,6 +47,7 @@ public class a_guarded_capture_client : Specification
         services.AddSingleton(environment);
         services.AddSingleton(resolver);
         services.AddSingleton(logger);
+        services.AddSingleton(Substitute.For<IExternalServiceSecrets>().PassingThrough());
         var builder = Substitute.For<ISiloBuilder>();
         builder.Services.Returns(services);
         builder.AddExternalServiceHttpClient();

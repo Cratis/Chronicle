@@ -20,6 +20,7 @@ using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Reducers;
 using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Secrets;
 using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Transactions;
 using Cratis.Chronicle.Webhooks;
@@ -102,6 +103,12 @@ public interface IEventStore
     /// Gets the <see cref="IWebhooks"/> for the event store.
     /// </summary>
     IWebhooks Webhooks { get; }
+
+    /// <summary>
+    /// Gets the <see cref="ISecrets"/> for the event store: the write-only store of secrets the kernel uses when it calls external services.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The event store does not support secrets.</exception>
+    ISecrets Secrets => throw new NotSupportedException("Secrets are not supported by this event store.");
 
     /// <summary>
     /// Gets the <see cref="IExternalServices"/> for the event store.

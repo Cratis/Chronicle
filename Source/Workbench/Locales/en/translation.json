@@ -95,6 +95,7 @@
             "reducers": "Reducers",
             "reactors": "Reactors",
             "sinks": "Sinks",
+            "secrets": "Secrets",
             "seedData": "Seed Data"
         },
         "system": {
@@ -308,6 +309,44 @@
                     "managedIdentity": "Managed identity"
                 }
             },
+            "secrets": {
+                "title": "Secrets",
+                "empty": "No secrets stored",
+                "neverShown": "The value of a secret is never shown. Set the secret again to replace it.",
+                "actions": {
+                    "set": "Add or replace",
+                    "setGlobal": "Add or replace global",
+                    "remove": "Remove"
+                },
+                "columns": {
+                    "name": "Name",
+                    "scope": "Scope",
+                    "namespace": "Namespace",
+                    "modified": "Last set"
+                },
+                "scopes": {
+                    "global": "Global",
+                    "eventStore": "Event store",
+                    "namespace": "Namespace"
+                },
+                "dialogs": {
+                    "setSecret": {
+                        "title": "Set Secret",
+                        "name": "Name",
+                        "namespace": "Namespace (leave empty for the whole event store)",
+                        "value": "Value (never shown again)"
+                    },
+                    "setGlobalSecret": {
+                        "title": "Set Global Secret",
+                        "name": "Name",
+                        "value": "Value (never shown again)"
+                    },
+                    "removeSecret": {
+                        "title": "Remove Secret",
+                        "message": "Are you sure you want to remove the secret '{name}'? Operations that use it fail until it is stored again."
+                    }
+                }
+            },
             "externalServices": {
                 "title": "External Services",
                 "empty": "No external services found",
@@ -330,6 +369,22 @@
                     "writesReadOnly": "Read only",
                     "operations": "Operations"
                 },
+                "idempotency": {
+                    "column": "Idempotency",
+                    "role": "Role",
+                    "method": "Method",
+                    "route": "Route",
+                    "replayability": "Replay",
+                    "replayable": "Can be replayed: every write operation is idempotent",
+                    "notReplayable": "A sink without replay stated cannot be replayed through this service. Not idempotent: {operations}",
+                    "descriptions": {
+                        "idempotent": "Idempotent",
+                        "notIdempotent": "Not idempotent",
+                        "byVerbIdempotent": "by verb: idempotent",
+                        "byVerbNotIdempotent": "by verb: not idempotent",
+                        "notApplicable": "Read: safe to repeat"
+                    }
+                },
                 "dialogs": {
                     "addExternalService": {
                         "title": "Add External Service",
@@ -344,6 +399,8 @@
                         "oauthClientId": "Client ID",
                         "oauthClientSecret": "Client Secret",
                         "oauthScope": "Scope (optional)",
+                        "managedIdentityClientId": "Client ID (optional, leave empty for the system-assigned identity)",
+                        "managedIdentityScope": "Scope (for example api://<service-application-id>/.default)",
                         "host": "Host",
                         "port": "Port",
                         "database": "Database",
@@ -365,7 +422,8 @@
                     "none": "None",
                     "basic": "Basic",
                     "bearer": "Bearer Token",
-                    "oauth": "OAuth (Client Credentials)"
+                    "oauth": "OAuth (Client Credentials)",
+                    "managedIdentity": "Managed identity"
                 }
             },
             "projections": {

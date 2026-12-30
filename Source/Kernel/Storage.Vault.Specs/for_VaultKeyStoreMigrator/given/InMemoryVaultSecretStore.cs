@@ -124,6 +124,14 @@ public class InMemoryVaultSecretStore : IVaultSecretStore
         return Task.FromResult<int?>(version);
     }
 
+    Task IVaultSecretStore.Write(string path, IReadOnlyDictionary<string, string> data)
+    {
+        ThrowIfFailing();
+        Writes++;
+        Put(path, data);
+        return Task.CompletedTask;
+    }
+
     Task IVaultSecretStore.Remove(string path)
     {
         ThrowIfFailing();
