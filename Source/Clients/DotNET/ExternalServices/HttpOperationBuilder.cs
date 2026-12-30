@@ -20,12 +20,27 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
     readonly Dictionary<string, string> _responseMatch = [];
     bool _withoutBody;
     ExternalServiceOperationBody? _body;
+    ExternalServiceOperationIdempotency _idempotency;
     string _responsePath = string.Empty;
 
     /// <inheritdoc/>
     public IHttpOperationBuilder WithHeader(string key, string value)
     {
         _headers[key] = value;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder Idempotent()
+    {
+        _idempotency = ExternalServiceOperationIdempotency.Idempotent;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IHttpOperationBuilder NotIdempotent()
+    {
+        _idempotency = ExternalServiceOperationIdempotency.NotIdempotent;
         return this;
     }
 
@@ -108,6 +123,7 @@ public class HttpOperationBuilder(ExternalServiceOperationRole role, HttpMethod 
             BodyOmit = _bodyOmit,
             BodyValues = _bodyValues,
             ResponsePath = _responsePath,
-            ResponseMatch = _responseMatch
+            ResponseMatch = _responseMatch,
+            Idempotency = _idempotency
         };
 }

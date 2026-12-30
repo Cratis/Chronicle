@@ -149,6 +149,14 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         AddGrpc(name, ExternalServiceOperationRole.Upsert, method, keyField, bodyField);
 
     /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcUpsert(string name, string method, string keyField, ExternalServiceIdempotency idempotency, string bodyField = "") =>
+        AddGrpc(name, ExternalServiceOperationRole.Upsert, method, keyField, bodyField, idempotency);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcRemove(string name, string method, string keyField, ExternalServiceIdempotency idempotency) =>
+        AddGrpc(name, ExternalServiceOperationRole.Remove, method, keyField, string.Empty, idempotency);
+
+    /// <inheritdoc/>
     public IExternalServiceBuilder GrpcRemove(string name, string method, string keyField) =>
         AddGrpc(name, ExternalServiceOperationRole.Remove, method, keyField, string.Empty);
 
@@ -214,6 +222,13 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         };
     }
 
+    static Contracts.ExternalServices.ExternalServiceOperationIdempotency ToContract(ExternalServiceIdempotency? idempotency) => idempotency switch
+    {
+        ExternalServiceIdempotency.Idempotent => Contracts.ExternalServices.ExternalServiceOperationIdempotency.Idempotent,
+        ExternalServiceIdempotency.NotIdempotent => Contracts.ExternalServices.ExternalServiceOperationIdempotency.NotIdempotent,
+        _ => Contracts.ExternalServices.ExternalServiceOperationIdempotency.Unspecified
+    };
+
     static bool IsServiceMethod(string method)
     {
         var slash = method.IndexOf('/', StringComparison.Ordinal);
@@ -232,12 +247,12 @@ public partial class ExternalServiceBuilder : IExternalServiceBuilder
         return this;
     }
 
-    ExternalServiceBuilder AddGrpc(string name, ExternalServiceOperationRole role, string method, string keyField, string bodyField)
+    ExternalServiceBuilder AddGrpc(string name, ExternalServiceOperationRole role, string method, string keyField, string bodyField, ExternalServiceIdempotency? idempotency = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyField);
-        _operations[name] = new ExternalServiceOperation { Role = role, Method = method, KeyField = keyField, BodyField = bodyField };
+        _operations[name] = new ExternalServiceOperation { Role = role, Method = method, KeyField = keyField, BodyField = bodyField, Idempotency = ToContract(idempotency) };
         _grpcOperations.Add(name);
         return this;
     }

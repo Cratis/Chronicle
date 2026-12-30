@@ -9,6 +9,23 @@ namespace Cratis.Chronicle.ExternalServices;
 public interface IHttpOperationBuilder
 {
     /// <summary>
+    /// States that repeating the operation leaves the same result: the service honors the idempotency key Chronicle sends, or the write is naturally repeatable.
+    /// This overrides what the verb implies, such as for a POST.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IHttpOperationBuilder Idempotent() =>
+        throw new NotSupportedException("This builder does not support stating idempotency.");
+
+    /// <summary>
+    /// States that repeating the operation can change the result again, such as a PUT that appends. This overrides what the verb implies.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support stating idempotency.</exception>
+    IHttpOperationBuilder NotIdempotent() =>
+        throw new NotSupportedException("This builder does not support stating idempotency.");
+
+    /// <summary>
     /// Adds a header sent with every call of the operation, in addition to the headers of the service.
     /// </summary>
     /// <param name="key">The header key.</param>
