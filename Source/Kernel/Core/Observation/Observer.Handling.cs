@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Observation;
 public partial class Observer
 {
     const int MaxPendingHandledCountPartitions = 512;
+    const string UnknownSubscriberStateMessage = "The subscriber answered with an unknown state";
 
     readonly HandledEventsReportDeduplication _handledEventsReports = new();
     ObserverSubscription? _eventTypeSubscription;
@@ -506,6 +507,23 @@ public partial class Observer
                 {
                     var firstEvent = prepared.EventsToHandle[0];
                     tailEventSequenceNumber = firstEvent.Context.SequenceNumber;
+
+                    // Where the retry starts, for every answer that fails the partition.
+                    EventSequenceNumber RetryStartFor(ObserverSubscriberResult answer)
+                    {
+                        // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.
+                        if (answer.FailedAt.IsActualValue && (answer.WebhookGone is not null || answer.FailedPartition == partition))
+                        {
+                            return answer.FailedAt;
+                        }
+
+                        // A recovered retry reports its start as handled, so it has to start at an event that exists. Repeating
+                        // the last delivered event is safer than skipping an event stored later at the number after it.
+                        return answer.HandledAnyEvents
+                            ? (eventsToHandle.FirstOrDefault(_ => _.Context.SequenceNumber > answer.LastSuccessfulObservation) ?? eventsToHandle[^1]).Context.SequenceNumber
+                            : firstEvent.Context.SequenceNumber;
+                    }
+
                     var decryptedEvents = await DecryptEvents(eventsToHandle);
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
 
@@ -592,18 +610,7 @@ public partial class Observer
                         webhookGone = result.WebhookGone;
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
-
-                        // A recovered retry reports its start as handled, so it has to start at an event that exists. Repeating
-                        // the last delivered event is safer than skipping an event stored later at the number after it.
-                        tailEventSequenceNumber = result.HandledAnyEvents
-                            ? (eventsToHandle.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation) ?? eventsToHandle[^1]).Context.SequenceNumber
-                            : firstEvent.Context.SequenceNumber;
-
-                        // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.
-                        if (result.FailedAt.IsActualValue && (webhookGone is not null || result.FailedPartition == partition))
-                        {
-                            tailEventSequenceNumber = result.FailedAt;
-                        }
+                        tailEventSequenceNumber = RetryStartFor(result);
                     }
                     else if (result.State == ObserverSubscriberState.Disconnected)
                     {
@@ -614,6 +621,13 @@ public partial class Observer
                         if (_resumingFromDormancy) LeaveDepartedClientWhileWaking();
                         else await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
+                    }
+                    else if (result.State != ObserverSubscriberState.Ok)
+                    {
+                        failed = true;
+                        failureKind = FailureKind.Handling;
+                        exceptionMessages = [UnknownSubscriberStateMessage];
+                        tailEventSequenceNumber = RetryStartFor(result);
                     }
 
                     if (result.State == ObserverSubscriberState.Ok) SettleHandledPageEvents(page, partition, eventsToHandle, result);
