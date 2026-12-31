@@ -223,7 +223,8 @@ static class StoredDocument
               "version": null,
               "scope": 1,
               "storageFormatVersion": 1,
-              "graph": null
+              "graph": null,
+              "isVariant": false
             }
           }
         }
