@@ -4,10 +4,10 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage;
 using Cratis.Choreography.Storage.Jobs;
-using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation.for_Observer.given;
 using Cratis.Monads;
 using Orleans.TestKit;
+using JobSummary = Cratis.Chronicle.Jobs.JobSummary;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ReindexConstraints.given;
 
