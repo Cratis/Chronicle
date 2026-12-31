@@ -595,6 +595,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.ChildrenDefini
   [Id(23,Level=1,Constructor=false)] Graph: Cratis.Chronicle.Concepts.Projections.Graphs.GraphProjectionDefinition
   [Id(24,Level=1,Constructor=false)] Version: string
   [Id(25,Level=1,Constructor=false)] HasLegacyStorageFields: bool
+  [Id(26,Level=1,Constructor=false)] IsVariant: bool
   [Id(0,Level=1,Constructor=true)] Owner: Cratis.Chronicle.Concepts.Projections.ProjectionOwner
   [Id(1,Level=1,Constructor=true)] EventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
   [Id(2,Level=1,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Projections.ProjectionId
@@ -646,6 +647,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.ProjectionDefi
   [Id(23)] Graph: Cratis.Chronicle.Concepts.Projections.Graphs.GraphProjectionDefinition
   [Id(24)] Version: string
   [Id(25)] HasLegacyStorageFields: bool
+  [Id(26)] IsVariant: bool
   [Id(0,Level=0,Constructor=true)] Owner: Cratis.Chronicle.Concepts.Projections.ProjectionOwner
   [Id(1,Level=0,Constructor=true)] EventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
   [Id(2,Level=0,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Projections.ProjectionId

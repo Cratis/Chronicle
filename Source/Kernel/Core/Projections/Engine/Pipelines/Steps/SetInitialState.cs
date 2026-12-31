@@ -64,6 +64,14 @@ public class SetInitialState(ISink sink, ILogger<SetInitialState> logger) : ICan
             return DiscardUpdateOnly(context);
         }
 
+        // A variant instance exists only from the event that creates it until the event that removes it. An event that
+        // only affects its children must not leave a placeholder behind: the children are restored when it is created.
+        if (projection.IsVariant && context.ChildrenAffected && !context.RestoresChildren &&
+            (initialState is null || IsStoredAsNotInitialized(initialState)))
+        {
+            return DiscardUpdateOnly(context);
+        }
+
         if (context.Key is FlatCompositeKey && initialState is not null) initialState = initialState.Clone();
 
         // When the sink has no instance for the key yet, this event creates the read model instance.

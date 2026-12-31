@@ -135,6 +135,11 @@ public class ProjectionDefinition
     public ProjectionScope Scope { get; set; } = ProjectionScope.Namespaced;
 
     /// <summary>
+    /// Gets or sets whether the projection is one variant of a mutually exclusive group.
+    /// </summary>
+    public bool IsVariant { get; set; }
+
+    /// <summary>
     /// Gets or sets the definition storage format. Zero identifies legacy, lossy definitions.
     /// </summary>
     public int StorageFormatVersion { get; set; }

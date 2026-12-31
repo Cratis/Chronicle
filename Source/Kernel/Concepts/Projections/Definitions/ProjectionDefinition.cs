@@ -123,6 +123,19 @@ public record ProjectionDefinition(
     public EventGenerationDelivery GenerationDelivery { get; init; }
 
     /// <summary>
+    /// Gets whether the projection is one variant of a mutually exclusive group.
+    /// </summary>
+    /// <remarks>
+    /// An instance of a variant exists only from an event that creates it until an event that removes it. An event
+    /// that adds to or changes a child collection never creates an instance, and an instance that is created gets its
+    /// child collections from the events its event source already holds. It is left out of the serialized definition
+    /// when it is false, so a definition that is not a variant keeps the digest it had before variants were recorded.
+    /// </remarks>
+    [Id(26)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsVariant { get; init; }
+
+    /// <summary>
     /// Gets the graph mappings when the projection targets a graph instead of a document or relational read model.
     /// </summary>
     /// <remarks>

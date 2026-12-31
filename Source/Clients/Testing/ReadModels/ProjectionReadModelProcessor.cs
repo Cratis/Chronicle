@@ -411,6 +411,7 @@ internal static partial class ProjectionReadModelProcessor
     /// <param name="deferredChildren">Child branches whose keys must be retried after the seeded events.</param>
     /// <param name="trackInitialization">Whether the root has update-only handlers and needs to distinguish placeholders from initialized rows.</param>
     /// <param name="joinKey">The join source value, which may differ from the resolved root key.</param>
+    /// <param name="restoresChildrenBefore">The sequence number of the event creating a variant instance, when the event is handled again to restore its children.</param>
     /// <returns>True when the event removed the root instance.</returns>
     /// <remarks>
     /// State is held per instance rather than threaded across every seeded event, mirroring the live pipeline's
@@ -428,7 +429,8 @@ internal static partial class ProjectionReadModelProcessor
         Func<ExpandoObject> createSeedState,
         List<(KernelProjectionEngine::IProjection Child, KernelAppendedEvent Event)> deferredChildren,
         bool trackInitialization,
-        object? joinKey = null)
+        object? joinKey = null,
+        KernelConceptsNs::Events.EventSequenceNumber? restoresChildrenBefore = null)
     {
         var stateKey = sink.GetKeyValue(key);
         var wasInitialized = trackInitialization && sink.Collection.TryGetValue(stateKey, out var stored) && IsInitialized(stored);
@@ -441,7 +443,11 @@ internal static partial class ProjectionReadModelProcessor
             changeset,
             projection.GetOperationTypeFor(@event.Context.EventType),
             false,
-            joinKey ?? key.Value);
+            joinKey ?? key.Value)
+        {
+            RestoresChildren = restoresChildrenBefore is not null,
+            JoinsResolvedBefore = restoresChildrenBefore
+        };
 
         await HandleEventFor(projection, context, eventSequenceStorage, sink, deferredChildren);
 

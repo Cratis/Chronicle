@@ -214,8 +214,66 @@ internal static partial class ProjectionReadModelProcessor
                 return _skipped;
             }
 
+            if (Projection.IsVariant && !await HasInstance(key))
+            {
+                var operation = Projection.GetOperationTypeFor(@event.Context.EventType);
+                if (operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.ChildrenAffected))
+                {
+                    return _skipped;
+                }
+
+                if (operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.From) &&
+                    !operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.Join) &&
+                    !operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.UpdateOnly))
+                {
+                    await RestoreChildren(@event, key);
+                }
+            }
+
             var removed = await ApplyResolvedEvent(Projection, Storage, Sink, @event, key, _statesByKey, CreateSeedState, _deferredChildren, TrackInitialization, resolvedKey.JoinKey);
             return (key, removed);
+        }
+
+        async Task<bool> HasInstance(KernelKey key) => IsInitialized(await Sink.FindOrDefault(key));
+
+        /// <summary>
+        /// A variant instance exists only from the event that creates it until the event that removes it, so the
+        /// events that affected its children while it did not exist had nowhere to go. Mirrors the kernel pipeline:
+        /// they are handled again, in the order they were appended, before the event that creates the instance.
+        /// </summary>
+        /// <param name="creating">The event that creates the instance.</param>
+        /// <param name="key">The key of the instance.</param>
+        /// <returns>Awaitable task.</returns>
+        async Task RestoreChildren(KernelAppendedEvent creating, KernelKey key)
+        {
+            var created = creating.Context.SequenceNumber;
+            if (!Projection.ChildProjections.Any() || !created.IsActualValue || created == KernelConceptsNs::Events.EventSequenceNumber.First)
+            {
+                return;
+            }
+
+            _statesByKey.Remove(Sink.GetKeyValue(key));
+            var ownEventTypes = Projection.OwnEventTypes.Select(eventType => eventType.Id).ToHashSet();
+            using var cursor = await Storage.GetRange(KernelConceptsNs::Events.EventSequenceNumber.First, created - 1, creating.Context.EventSourceId);
+            while (await cursor.MoveNext())
+            {
+                foreach (var earlier in cursor.Current)
+                {
+                    var eventType = earlier.Context.EventType;
+                    if (ownEventTypes.Contains(eventType.Id) || !Projection.ChildProjections.Any(child => child.HasKeyResolverFor(eventType)))
+                    {
+                        continue;
+                    }
+
+                    if (await Projection.GetKeyResolverFor(eventType)(Storage, Sink, earlier) is not KernelProjectionEngine::ResolvedKey { Key: var parent } ||
+                        !Equals(parent.Value, key.Value))
+                    {
+                        continue;
+                    }
+
+                    await ApplyResolvedEvent(Projection, Storage, Sink, earlier, parent, _statesByKey, CreateSeedState, _deferredChildren, TrackInitialization, restoresChildrenBefore: created);
+                }
+            }
         }
 
         /// <summary>

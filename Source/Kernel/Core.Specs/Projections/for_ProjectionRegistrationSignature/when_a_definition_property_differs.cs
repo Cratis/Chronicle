@@ -54,6 +54,7 @@ public class when_a_definition_property_differs : a_registration
         [nameof(ProjectionDefinition.NoAutoMapProperties)] = _ => _ with { NoAutoMapProperties = [(PropertyPath)"skipped"] },
         [nameof(ProjectionDefinition.Scope)] = _ => _ with { Scope = ProjectionScope.Global },
         [nameof(ProjectionDefinition.GenerationDelivery)] = _ => _ with { GenerationDelivery = Concepts.Observation.EventGenerationDelivery.Pinned },
+        [nameof(ProjectionDefinition.IsVariant)] = _ => _ with { IsVariant = true },
         [nameof(ProjectionDefinition.Version)] = _ => _ with { Version = "9.9.9" },
         [nameof(ProjectionDefinition.HasLegacyStorageFields)] = _ => _ with { HasLegacyStorageFields = !_.HasLegacyStorageFields },
         [nameof(ProjectionDefinition.Graph)] = _ => _ with

@@ -69,4 +69,7 @@ public class and_the_variant_projects_from_other_events : Specification
 
     [Fact]
     void should_declare_itself_a_variant_of_the_identity() => _builder.VariantDeclaration!.Identity.ShouldEqual(typeof(WorkItem));
+
+    [Fact]
+    void should_tell_the_kernel_it_is_a_variant() => _result.IsVariant.ShouldBeTrue();
 }

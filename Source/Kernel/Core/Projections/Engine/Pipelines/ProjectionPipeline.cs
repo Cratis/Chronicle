@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Projections.Generations;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Storage.Changes;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
@@ -37,6 +38,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="usesBulkWindow">Whether the pipeline opens bulk windows on its sink. A globally scoped projection's sink is shared by every
 /// namespace's pipeline, so one namespace ending its catch-up would end or replace another's window; such a pipeline
 /// never opens a window and its writes go to the sink per event.</param>
+/// <param name="history">The storage of the projection's event sequence, read to restore the children of a variant instance when it is created.</param>
 public partial class ProjectionPipeline(
     EngineProjection projection,
     ISink sink,
@@ -48,7 +50,8 @@ public partial class ProjectionPipeline(
     ILogger<ProjectionPipeline> logger,
     Func<Task> ensureProvenance,
     MaterializationGenerationIdentity? generation = null,
-    bool usesBulkWindow = true) : IProjectionPipeline
+    bool usesBulkWindow = true,
+    IEventSequenceStorage? history = null) : IProjectionPipeline
 {
     const int MaxFencedAttempts = 8;
 
@@ -275,6 +278,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
+                await RestoreChildrenWhenCreatingVariantInstance(@event);
                 var context = await PerformSteps(@event, retryPosition, isReplayRetry);
                 foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
 
@@ -303,7 +307,7 @@ public partial class ProjectionPipeline(
         }
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition, bool isReplayRetry, EventSequenceNumber? restoresChildrenBefore = null)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
@@ -311,6 +315,8 @@ public partial class ProjectionPipeline(
             GenerationDelivery = projection.GenerationDelivery,
             RetryPosition = retryPosition,
             IsReplayRetry = isReplayRetry,
+            RestoresChildren = restoresChildrenBefore is not null,
+            JoinsResolvedBefore = restoresChildrenBefore,
         };
 
         foreach (var step in steps)

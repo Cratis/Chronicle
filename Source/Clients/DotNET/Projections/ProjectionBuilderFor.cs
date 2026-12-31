@@ -206,7 +206,8 @@ public class ProjectionBuilderFor<TReadModel> : ProjectionBuilder<TReadModel, IP
             Tags = _projectionType.GetTags().ToArray(),
             AutoMap = (Contracts.Projections.AutoMap)_autoMap,
             NoAutoMapProperties = [.. _noAutoMapProperties],
-            Nested = _nestedDefinitions.ToDictionary(_ => (string)_.Key, _ => _.Value)
+            Nested = _nestedDefinitions.ToDictionary(_ => (string)_.Key, _ => _.Value),
+            IsVariant = _variantIdentity is not null
         };
         RootRemovalViaJoin.Record(definition, [.. _removedWithJoinDefinitions.Keys.Select(_ => _.Id)]);
         ProjectionGenerationDeliveryValidation.Apply(definition, effectiveDelivery);

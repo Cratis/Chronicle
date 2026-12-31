@@ -144,4 +144,10 @@ public class ProjectionDefinition
     /// </summary>
     [ProtoMember(22)]
     public GraphProjectionDefinition? Graph { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the projection is one variant of a mutually exclusive group.
+    /// </summary>
+    [ProtoMember(23)]
+    public bool IsVariant { get; set; }
 }

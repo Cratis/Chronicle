@@ -278,7 +278,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         // while every later event for an existing child silently went nowhere. A counting read model with
         // a root total alongside a membership set kept its total accurate and quietly stopped applying
         // updates and removals to its children.
-        if (parentEventTypeIds.Length == 0 || parentKeyIsConstant)
+        //
+        // The parent is a variant instance: it exists only from the event that creates it until the event that
+        // removes it, so an earlier event of its own says nothing about whether it exists now. The child is placed
+        // by its parent key, and whether there is an instance to place it in is decided when its state is read.
+        if (parentEventTypeIds.Length == 0 || parentKeyIsConstant || (!parentProjection.HasParent && parentProjection.IsVariant))
         {
             return KeyResolverResult.Resolved(parentKey with { ArrayIndexers = new ArrayIndexers([new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, key.Value)]) });
         }
