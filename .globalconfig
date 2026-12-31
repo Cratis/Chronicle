@@ -148,3 +148,10 @@ dotnet_diagnostic.MA0165.severity = none
 dotnet_diagnostic.MA0169.severity = none
 dotnet_diagnostic.MA0176.severity = none
 dotnet_diagnostic.MA0193.severity = none
+
+# Cratis Arc 25.95 brings slice-shape analyzers for command and query handlers. Four kernel slices predate them
+# (EventStoreNames, CompleteImport, ContributeToEventStoreSubscription, WithdrawEventStoreSubscriptionContribution):
+# they take IServiceProvider for services that are optional in some hosts, and two take seven dependencies.
+# Reported, not enforced, until those slices are reshaped.
+dotnet_diagnostic.ARC0035.severity = suggestion
+dotnet_diagnostic.ARC0036.severity = suggestion

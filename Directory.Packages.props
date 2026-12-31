@@ -28,14 +28,14 @@
     <PackageVersion Include="Cratis.Fundamentals" Version="7.42.0" />
     <PackageVersion Include="Cratis.Metrics.Roslyn" Version="7.39.2" />
     <!-- Match the Arc.Availability version required by Choreography; Chronicle.Testing declares Arc dependencies for its embedded kernel. -->
-    <PackageVersion Include="Cratis.Arc" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.Core" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.Connections.Azure" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.EntityFrameworkCore" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.MongoDB" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.ProxyGenerator.Build" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.Swagger" Version="25.87.1" />
-    <PackageVersion Include="Cratis.Arc.Testing" Version="25.87.1" />
+    <PackageVersion Include="Cratis.Arc" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.Core" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.Connections.Azure" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.EntityFrameworkCore" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.MongoDB" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.ProxyGenerator.Build" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.Swagger" Version="25.95.1" />
+    <PackageVersion Include="Cratis.Arc.Testing" Version="25.95.1" />
     <PackageVersion Include="Cratis.Screenplay" Version="7.12.2" />
     <!-- Microsoft -->
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
@@ -89,10 +89,10 @@
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="10.4.2" />
     <PackageVersion Include="OrleansTestKit10" Version="10.0.0" />
     <PackageVersion Include="Orleans.Providers.MongoDB" Version="9.5.0" />
-    <PackageVersion Include="Cratis.Choreography" Version="2.12.0" />
-    <PackageVersion Include="Cratis.Choreography.Storage" Version="2.12.0" />
-    <PackageVersion Include="Cratis.Choreography.Storage.MongoDB" Version="2.12.0" />
-    <PackageVersion Include="Cratis.Choreography.Storage.Sql" Version="2.12.0" />
+    <PackageVersion Include="Cratis.Choreography" Version="2.26.1" />
+    <PackageVersion Include="Cratis.Choreography.Storage" Version="2.26.1" />
+    <PackageVersion Include="Cratis.Choreography.Storage.MongoDB" Version="2.26.1" />
+    <PackageVersion Include="Cratis.Choreography.Storage.Sql" Version="2.26.1" />
     <!-- Open Telemetry -->
     <PackageVersion Include="OpenTelemetry" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />

@@ -61,6 +61,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     readonly ConcurrentDictionary<EventSequenceId, IUniqueConstraintsStorage> _uniqueConstraints = new();
     readonly ConcurrentDictionary<EventSequenceId, IUniqueEventTypesConstraintsStorage> _uniqueEventTypesConstraints = new();
     readonly ConcurrentDictionary<EventSequenceId, IClosedStreamsConstraintStorage> _closedStreamsConstraints = new();
+    readonly Lazy<Choreography.Storage.JobsStorage> _jobs;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventStoreNamespaceStorage"/> class.
@@ -109,8 +110,10 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
                         ? new ChangesetStorage(eventStoreNamespaceDatabase)
                         : new NullChangesetStorage();
         Identities = new IdentityStorage(eventStoreNamespaceDatabase, loggerFactory.CreateLogger<IdentityStorage>());
-        Jobs = jobsStorage.GetFor(eventStore, @namespace).Jobs;
-        JobSteps = jobsStorage.GetFor(eventStore, @namespace).JobSteps;
+
+        // Resolved on first use: with Cratis.Choreography 2.26 resolving the jobs storage of a namespace asks the server
+        // which database the namespace has, and constructing namespace storage must not need a server.
+        _jobs = new(() => jobsStorage.GetFor(eventStore, @namespace), LazyThreadSafetyMode.ExecutionAndPublication);
         Observers = createObserverStateStorage?.Invoke(eventStoreNamespaceDatabase) ?? new ObserverStateStorage(eventStoreNamespaceDatabase);
         ObserverDefinitionChanges = new(
             new ObserverDefinitionChangeRows<ObserverProgressRecord>(eventStoreNamespaceDatabase),
@@ -170,10 +173,10 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     public IIdentityStorage Identities { get; }
 
     /// <inheritdoc/>
-    public IJobStorage Jobs { get; }
+    public IJobStorage Jobs => _jobs.Value.Jobs;
 
     /// <inheritdoc/>
-    public IJobStepStorage JobSteps { get; }
+    public IJobStepStorage JobSteps => _jobs.Value.JobSteps;
 
     /// <inheritdoc/>
     public IObserverStateStorage Observers { get; }

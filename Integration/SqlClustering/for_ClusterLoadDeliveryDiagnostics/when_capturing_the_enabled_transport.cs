@@ -95,10 +95,10 @@ public class when_capturing_the_enabled_transport : Specification
         _activitySource = new ActivitySource(ClusterLoadDeliveryDiagnosticsLogging.Category);
         var traces = typeof(ChronicleClient).Assembly.GetType("Cratis.Chronicle.Reactors.ReactorTraces")!;
         var contextType = typeof(ChronicleClient).Assembly.GetType("Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing.ObserverSpanContext", throwOnError: true)!;
-        var handle = traces.GetMethod("Handle", BindingFlags.NonPublic | BindingFlags.Static, [typeof(IActivitySource<ReactorService>), contextType, typeof(ClientSpanNames)])
-            ?? throw new MissingMethodException(traces.FullName, "Handle(IActivitySource<Reactors>, ObserverSpanContext, ClientSpanNames)");
+        var handle = traces.GetMethod("Handle", BindingFlags.NonPublic | BindingFlags.Static, [typeof(IActivitySource<ReactorService>), contextType, typeof(ClientSpanNames), typeof(ActivityContext)])
+            ?? throw new MissingMethodException(traces.FullName, "Handle(IActivitySource<Reactors>, ObserverSpanContext, ClientSpanNames, ActivityContext)");
         var context = Activator.CreateInstance(contextType, "synthetic-store", "synthetic-namespace", "synthetic-sequence", "cluster-integrity")!;
-        _span = (IDisposable)handle.Invoke(null, [new TraceSource(_activitySource), context, ClientSpanNames.Legacy])!;
+        _span = (IDisposable)handle.Invoke(null, [new TraceSource(_activitySource), context, ClientSpanNames.Legacy, default(ActivityContext)])!;
     }
 
     async Task MeasureArm(Type? type, string samplePath)
