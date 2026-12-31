@@ -41,12 +41,15 @@ public class CompositeKeyExpressionResolver(IEventValueProviderExpressionResolve
             throw new InvalidCompositeKeyPropertyMappingExpression(projection.Identifier, identifiedByProperty, exception.Component);
         }
 
+        // The key of a child lives in the child's own schema. Reading it from the root read model finds nothing,
+        // and every part then became text - a child stored with a number in its key was never found again.
+        var schema = projection.HasParent ? projection.TargetReadModelSchema : projection.ReadModel.GetSchemaForLatestGeneration();
         var propertiesWithKeyValueProviders = parsed.Mappings.Select(mapping =>
         {
             TemplateExpression.RefuseAsKey(mapping.Expression);
             var actualProperty = identifiedByProperty + mapping.Property;
 
-            var schemaProperty = projection.ReadModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(actualProperty);
+            var schemaProperty = schema.GetSchemaPropertyForPropertyPath(actualProperty);
             schemaProperty ??= new JsonSchemaProperty
             {
                 Type = JsonObjectType.String
