@@ -123,6 +123,9 @@ public class Projection : IProjection, IDisposable
     /// <inheritdoc/>
     public ProjectionScope Scope { get; }
 
+    /// <inheritdoc/>
+    public bool IsVariant { get; init; }
+
     /// <summary>
     /// Gets the event generation delivery policy.
     /// </summary>

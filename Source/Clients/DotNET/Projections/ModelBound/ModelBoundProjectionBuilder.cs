@@ -203,6 +203,7 @@ internal class ModelBoundProjectionBuilder(
         }
 
         VariantReclassifier.Reclassify(definition.From, definition.Join, entersOnEventTypeIds, GetOwnKeyPropertyName(modelType));
+        definition.IsVariant = true;
     }
 
     void ApplyEntersOnKey(ProjectionDefinition definition, EventType eventTypeId, Attribute entersOn)

@@ -129,7 +129,7 @@ public static class ProjectionEventContextExtensions
                     var tryGetLastEvent = Task.Run(() => eventSequenceStorage.TryGetLastEventBefore(
                         joinEventType.Id,
                         onValue.ToString()!,
-                        context.EventSequenceNumber)).GetAwaiter().GetResult();
+                        context.JoinsResolvedBefore ?? context.EventSequenceNumber)).GetAwaiter().GetResult();
 #pragma warning restore CA2007
 
                     tryGetLastEvent.Switch(

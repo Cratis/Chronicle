@@ -216,6 +216,7 @@ message ProjectionDefinition {
    repeated string NoAutoMapProperties = 20;
    EventGenerationDelivery GenerationDelivery = 21;
    GraphProjectionDefinition Graph = 22;
+   bool IsVariant = 23;
 }
 enum ProjectionOwner {
    PROJECTION_OWNER_None = 0;

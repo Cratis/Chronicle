@@ -14,6 +14,7 @@ public class when_comparing_kernel_definitions : given.a_decision_reader
         ["ReadModel"] = _ => _.ReadModel = "other",
         ["EventSequenceId"] = _ => _.EventSequenceId = "other",
         ["GenerationDelivery"] = _ => _.GenerationDelivery = EventGenerationDelivery.Pinned,
+        ["IsVariant"] = _ => _.IsVariant = true,
         ["SubscribesToAllEvents"] = _ => _.SubscribesToAllEvents = true,
         ["Join"] = _ => _.Join = new Dictionary<Contracts.Events.EventType, JoinDefinition> { [new() { Id = "joined" }] = new() },
         ["RemovedWithJoin"] = _ => _.RemovedWithJoin = new Dictionary<Contracts.Events.EventType, RemovedWithJoinDefinition> { [new() { Id = "removed" }] = new() },

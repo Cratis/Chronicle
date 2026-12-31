@@ -54,4 +54,7 @@ public class and_the_variant_has_other_event_handlers : given.a_model_bound_proj
         var join = _result.Join.Single(kvp => kvp.Key.IsEqual(eventType)).Value;
         join.Properties.Keys.ShouldContain(nameof(PullRequestItem.BuildStatus));
     }
+
+    [Fact]
+    void should_tell_the_kernel_it_is_a_variant() => _result.IsVariant.ShouldBeTrue();
 }

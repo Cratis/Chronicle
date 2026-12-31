@@ -37,6 +37,18 @@ If you also declare `[Join<TEvent>]` for that non-entering event, Chronicle pres
 
 These entry rules apply to non-entering events. An entering event still creates its variant, including during replay. See [Joins](joins.mdx) for how join keys select existing read models.
 
+## Children of a variant
+
+A variant can have child collections, declared the same way as on any other projection. They follow the same entry rule as the variant's own properties:
+
+- An event that adds, changes or removes a child never creates the variant. While the entity is in another variant, or has not entered any, the event changes nothing in this one.
+- When an entering event creates the variant, Chronicle fills its child collections from the events the entity's event source already holds, in the order they were appended. A child added and later removed is not there; a child added while the entity was in another variant is.
+- A child that joins an event from another event source gets the value known when the variant is created, not the value known when the child was added.
+
+Only child events appended to the variant's own event source are restored on entry. A child whose parent key comes from an event property, so that its events live on another event source, is added while the variant exists but is not restored when the variant is entered later.
+
+An entering event that also adds a child adds it for that entry only: the children its earlier occurrences added are not restored.
+
 ## Sharing handlers across variants
 
 Declare common mappings once on a type marked `[GlobalFor<TIdentity>]`. Use the same identity type as the variants so, for example, one title-change mapping keeps the title current in whichever stage is active:

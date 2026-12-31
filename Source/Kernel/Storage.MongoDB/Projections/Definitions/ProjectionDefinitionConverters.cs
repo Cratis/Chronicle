@@ -61,6 +61,7 @@ public static class ProjectionDefinitionConverters
             Scope: source.Scope)
         {
             GenerationDelivery = source.GenerationDelivery,
+            IsVariant = source.IsVariant,
             Version = source.Version,
             Graph = source.Graph is null ? null : JsonSerializer.Deserialize<GraphProjectionDefinition>(source.Graph, _graphOptions),
             HasLegacyStorageFields = source.StorageFormatVersion < LosslessStorageFormatVersion
@@ -111,6 +112,7 @@ public static class ProjectionDefinitionConverters
             SubscribesToAllEvents = source.SubscribesToAllEvents,
             NoAutoMapProperties = (source.NoAutoMapProperties ?? []).Select(_ => (string)_).ToList(),
             Scope = source.Scope,
+            IsVariant = source.IsVariant,
 
             // Re-saving an unreconciled legacy definition must not claim its defaulted fields were known.
             StorageFormatVersion = source.HasLegacyStorageFields ? 0 : LosslessStorageFormatVersion

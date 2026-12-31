@@ -25,6 +25,7 @@ internal static class ProjectionDefinitionConverters
         return new()
         {
             GenerationDelivery = (Contracts.Observation.EventGenerationDelivery)definition.GenerationDelivery,
+            IsVariant = definition.IsVariant,
             EventSequenceId = definition.EventSequenceId,
             Identifier = definition.Identifier,
             ReadModel = definition.ReadModel,
@@ -81,6 +82,7 @@ internal static class ProjectionDefinitionConverters
             NoAutoMapProperties: contract.NoAutoMapProperties.Select(_ => new PropertyPath(_)).ToList())
         {
             GenerationDelivery = (Concepts.Observation.EventGenerationDelivery)contract.GenerationDelivery,
+            IsVariant = contract.IsVariant,
             Graph = contract.Graph?.ToChronicle()
         };
     }

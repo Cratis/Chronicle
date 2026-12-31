@@ -22,6 +22,7 @@ public sealed partial class DecisionReads
         if (kernel.ReadModel != client.ReadModel) yield return nameof(kernel.ReadModel);
         if (kernel.EventSequenceId != client.EventSequenceId) yield return nameof(kernel.EventSequenceId);
         if (kernel.GenerationDelivery != client.GenerationDelivery) yield return nameof(kernel.GenerationDelivery);
+        if (kernel.IsVariant != client.IsVariant) yield return nameof(kernel.IsVariant);
         if (kernel.SubscribesToAllEvents != client.SubscribesToAllEvents) yield return nameof(kernel.SubscribesToAllEvents);
         if ((kernel.Join?.Count ?? 0) != (client.Join?.Count ?? 0)) yield return nameof(kernel.Join);
         if ((kernel.RemovedWithJoin?.Count ?? 0) != (client.RemovedWithJoin?.Count ?? 0)) yield return nameof(kernel.RemovedWithJoin);

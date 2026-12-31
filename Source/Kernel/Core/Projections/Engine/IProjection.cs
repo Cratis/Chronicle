@@ -148,6 +148,16 @@ public interface IProjection
     ProjectionScope Scope { get; }
 
     /// <summary>
+    /// Gets whether the projection is one variant of a mutually exclusive group.
+    /// </summary>
+    /// <remarks>
+    /// An instance of a variant exists only from an event that creates it until an event that removes it, so an
+    /// event that only affects its children never creates one, and its children are restored from the events its
+    /// event source holds when it is created.
+    /// </remarks>
+    bool IsVariant => false;
+
+    /// <summary>
     /// Gets whether properties should be auto-mapped from events at the projection level.
     /// </summary>
     AutoMap AutoMap { get; }

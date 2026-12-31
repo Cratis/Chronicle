@@ -65,6 +65,21 @@ public record ProjectionEventContext(
     public Concepts.Observation.EventGenerationDelivery GenerationDelivery { get; init; }
 
     /// <summary>
+    /// Gets whether the event is one the event source already held when its variant instance is created, handled
+    /// again to restore the instance's children.
+    /// </summary>
+    public bool RestoresChildren { get; init; }
+
+    /// <summary>
+    /// Gets the sequence number joined events are resolved before, when it is not the one of the event being handled.
+    /// </summary>
+    /// <remarks>
+    /// An event handled again to restore children is older than the event that creates the instance. What it joins
+    /// has to be what is known when the instance is created, not what was known when the event was appended.
+    /// </remarks>
+    public EventSequenceNumber? JoinsResolvedBefore { get; init; }
+
+    /// <summary>
     /// Gets the collection of deferred futures that need to be stored.
     /// </summary>
     public IEnumerable<ProjectionFuture> DeferredFutures => _deferredFutures;

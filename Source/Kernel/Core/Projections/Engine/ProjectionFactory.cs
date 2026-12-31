@@ -1088,6 +1088,7 @@ public class ProjectionFactory(
             projectionDefinition.Scope)
         {
             GenerationDelivery = generationDelivery,
+            IsVariant = projectionDefinition.IsVariant,
             ReleaseStoredEvent = releaseStoredEvent,
             ReleaseCompatibilityFutureEvent = releaseCompatibilityEvent,
             DateTimes = context.Plan.DateTimes,
