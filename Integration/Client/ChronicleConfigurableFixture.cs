@@ -105,7 +105,8 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
     /// <remarks>
     /// The kernel container is built from the constructor of this class, so an override must not depend on state the derived constructor assigns.
     /// </remarks>
-    protected virtual IReadOnlyDictionary<string, string> KernelEnvironment => new Dictionary<string, string>();
+    protected virtual IReadOnlyDictionary<string, string> KernelEnvironment =>
+        for_Observers.when_a_delivery_outlasts_the_subscriber_timeout.SubscriberTimeouts.KernelEnvironment;
 
     internal string ImportGateDirectory => _importGateDirectory.Value;
 

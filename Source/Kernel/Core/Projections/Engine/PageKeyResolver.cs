@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
@@ -14,15 +13,15 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 /// <param name="resolver">The unchanged runtime resolver.</param>
 /// <param name="plan">The optional read-only plan.</param>
-internal sealed class PageKeyResolver(KeyResolver resolver, Func<AppendedEvent, PageParentReads, Task<Key?>> plan)
+internal sealed class PageKeyResolver(KeyResolver resolver, Func<AppendedEvent, PageParentReads, Task<KeyResolverResult?>> plan)
 {
-    readonly Func<AppendedEvent, PageParentReads, Task<Key?>> _plan = plan;
+    readonly Func<AppendedEvent, PageParentReads, Task<KeyResolverResult?>> _plan = plan;
 
     /// <summary>Associates an IO-free framework resolver with its read-only plan.</summary>
     /// <param name="resolver">The IO-free resolver.</param>
     /// <returns>The runtime resolver with preparation metadata.</returns>
     internal static KeyResolver Pure(KeyResolver resolver) => new PageKeyResolver(resolver, async (@event, _) =>
-        (await resolver(null!, null!, @event) as ResolvedKey)?.Key).Resolve;
+        await resolver(null!, null!, @event)).Resolve;
 
     /// <summary>Plans only the directly knowable parent path, never hierarchy fallback.</summary>
     /// <param name="resolver">The unchanged hierarchy resolver.</param>
@@ -34,11 +33,13 @@ internal sealed class PageKeyResolver(KeyResolver resolver, Func<AppendedEvent, 
         new PageKeyResolver(resolver, async (@event, reads) =>
         {
             using var scope = ParentKeyResolutionScope.ForChild(@event.Context.SequenceNumber);
-            var parentKey = await Plan(parentKeyResolver, @event, reads);
-            if (parentKey?.Value is null) return null;
+            var result = await Plan(parentKeyResolver, @event, reads);
+            if (result is UnresolvableKey) return result;
+            if (result is not ResolvedKey { Key.Value: not null } resolved) return null;
+            var parentKey = resolved.Key;
             var parent = projection.HasParent ? projection.Parent! : projection;
             var types = parent.OwnEventTypes.Select(type => type.Id).ToArray();
-            if (!projection.HasParent || constant || types.Length == 0) return parentKey;
+            if (!projection.HasParent || constant || types.Length == 0) return resolved;
 
             // Creation-event fallback, joins and sink-based hierarchy discovery remain on the normal resolver path.
             var parentEvent = types.Contains(@event.Context.EventType.Id)
@@ -55,8 +56,8 @@ internal sealed class PageKeyResolver(KeyResolver resolver, Func<AppendedEvent, 
     /// <param name="event">The event being planned.</param>
     /// <param name="reads">This page's parent reads.</param>
     /// <returns>A root candidate when it can be known without further IO.</returns>
-    internal static Task<Key?> Plan(KeyResolver resolver, AppendedEvent @event, PageParentReads reads) =>
-        resolver.Target is PageKeyResolver preparable ? preparable._plan(@event, reads) : Task.FromResult<Key?>(null);
+    internal static Task<KeyResolverResult?> Plan(KeyResolver resolver, AppendedEvent @event, PageParentReads reads) =>
+        resolver.Target is PageKeyResolver preparable ? preparable._plan(@event, reads) : Task.FromResult<KeyResolverResult?>(null);
 
     Task<KeyResolverResult> Resolve(IEventSequenceStorage storage, ISink sink, AppendedEvent @event) => resolver(storage, sink, @event);
 }

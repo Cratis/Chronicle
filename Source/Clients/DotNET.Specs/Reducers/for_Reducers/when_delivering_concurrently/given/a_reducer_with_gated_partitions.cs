@@ -72,10 +72,11 @@ public class a_reducer_with_gated_partitions : for_Reducers.given.all_dependenci
         _traceSource.Dispose();
     }
 
-    protected void Deliver(string partition, ulong sequenceNumber, ulong deliveryId) => _observations.OnNext(new ReduceOperationMessage
+    protected void Deliver(string partition, ulong sequenceNumber, ulong deliveryId, ulong deliverWithinMilliseconds = 0) => _observations.OnNext(new ReduceOperationMessage
     {
         Partition = partition,
         DeliveryId = deliveryId,
+        DeliverWithinMilliseconds = deliverWithinMilliseconds,
         Events = [new Contracts.Events.AppendedEvent
         {
             Context = (EventContext.Empty with

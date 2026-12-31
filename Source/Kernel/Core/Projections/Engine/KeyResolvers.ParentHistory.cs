@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Monads;
 
 namespace Cratis.Chronicle.Projections.Engine;
 
@@ -28,8 +27,8 @@ public partial class KeyResolvers
     /// <param name="parentProjection">The parent projection.</param>
     /// <param name="eventSequenceStorage">The event sequence storage to read parent history from.</param>
     /// <param name="sink">The sink used when a parent candidate defers.</param>
-    /// <returns>The parent event, if one exists within the boundary.</returns>
-    async Task<Option<AppendedEvent>> TryResolveParentEventFromSequence(
+    /// <returns>The parent event, or the key failure when only parent events with an unusable key exist within the boundary.</returns>
+    async Task<ParentEventResult?> TryResolveParentEventFromSequence(
         Key parentKey,
         IProjection parentProjection,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage,
@@ -39,6 +38,7 @@ public partial class KeyResolvers
         var types = ParentHierarchyEventTypes(parentProjection).Select(type => type.Id).ToArray();
         var from = ParentKeyResolutionScope.Current.SequenceNumber;
         var inclusive = ParentKeyResolutionScope.Current.Inclusive;
+        ParentEventResult? unusable = null;
         while (inclusive || from > EventSequenceNumber.First)
         {
             var upTo = inclusive ? from : from - 1;
@@ -49,34 +49,42 @@ public partial class KeyResolvers
             }
 
             var resolved = await TryResolveParentCandidate(parentProjection, eventSequenceStorage, sink, candidate);
-            if (resolved.HasValue)
+            if (resolved?.ParentEvent is not null)
             {
                 return resolved;
             }
 
-            // Fetch further back only after a candidate defers, never the whole source history.
+            unusable ??= resolved;
+
+            // Fetch further back only after a candidate defers or has an unusable key, never the whole source history.
             from = candidate.Context.SequenceNumber;
             inclusive = false;
         }
-        return Option<AppendedEvent>.None();
+        return unusable;
     }
 
-    async Task<Option<AppendedEvent>> TryResolveParentCandidate(IProjection parentProjection, Storage.EventSequences.IEventSequenceStorage storage, Storage.Sinks.ISink sink, AppendedEvent candidate)
+    async Task<ParentEventResult?> TryResolveParentCandidate(IProjection parentProjection, Storage.EventSequences.IEventSequenceStorage storage, Storage.Sinks.ISink sink, AppendedEvent candidate)
     {
         var projection = RecursiveChildProjections.OwnerOf(parentProjection, candidate.Context.EventType.Id);
         var eventType = projection.EventTypes.FirstOrDefault(type => type.Id == candidate.Context.EventType.Id);
         if (eventType is null)
         {
-            return Option<AppendedEvent>.None();
+            return null;
         }
         candidate = await projection.ReleaseEvent(eventType, candidate);
         candidate = projection.ForProjection(candidate);
         var result = await projection.GetKeyResolverFor(eventType)(storage, sink, candidate);
         if (result is ResolvedKey)
         {
-            return new Option<AppendedEvent>(candidate);
+            return new ParentEventResult(candidate, null);
         }
+        if (TemporalFailureOf(result) is { } unusable)
+        {
+            // Only the reason travels on. The future belongs to the historical event, not to the one being resolved.
+            return new ParentEventResult(null, unusable);
+        }
+
         logger.FromParentHierarchySkippingDeferredParentEvent(candidate.Context.SequenceNumber.Value);
-        return Option<AppendedEvent>.None();
+        return null;
     }
 }

@@ -39,7 +39,15 @@ internal sealed class InlineFutureExaminer(IEventStoreNamespaceStorage storage, 
         // A redaction keeps the event source and changes the event type, so it has to be recognized before the types are compared.
         if (stored.Context.EventType.Id == GlobalEventTypes.Redaction)
         {
-            return new(InlineFutureOutcome.Redacted);
+            if (future.EventSequenceId is not null || ProjectionFutureCopies.IsRedactionOf(stored, expected.EventType.Id))
+            {
+                return new(InlineFutureOutcome.Redacted);
+            }
+
+            // Without a known event sequence, the redacted event can be another event from the same source. Only the redaction can tell.
+            return ProjectionFutureCopies.GetRedactedEventType(stored) is null
+                ? new(InlineFutureOutcome.PossiblyRedacted, Reason: ParkReason.EventNotFound)
+                : await ExamineSubject(future.Id);
         }
 
         return stored.Context.EventType.Id == expected.EventType.Id

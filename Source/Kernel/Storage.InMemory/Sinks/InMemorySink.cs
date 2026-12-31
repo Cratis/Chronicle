@@ -46,6 +46,8 @@ public partial class InMemorySink(
     readonly Dictionary<string, ulong> _rewindAppliedPositions = [];
     readonly Subject<object> _changeSubject = new();
     readonly Lock _collectionLock = new();
+    readonly JsonSchema _writeSchema = readModel.GetSchemaForLatestGeneration();
+    readonly ITypeFormats _writeTypeFormats = typeFormats;
     readonly Type? _keyTargetType = readModel.GetSchemaForLatestGeneration().GetTargetTypeForPropertyPath("id", typeFormats);
     bool _isReplaying;
 
@@ -143,7 +145,7 @@ public partial class InMemorySink(
         var keyValue = GetKeyValue(key);
         lock (_collectionLock)
         {
-            if (Collection.TryGetValue(keyValue, out var value)) return Task.FromResult<ExpandoObject?>(value);
+            if (Collection.TryGetValue(keyValue, out var value)) return Task.FromResult<ExpandoObject?>(value.Clone());
         }
 
         return Task.FromResult<ExpandoObject?>(null);
@@ -155,7 +157,7 @@ public partial class InMemorySink(
         var keyValue = GetKeyValue(key);
         lock (_collectionLock)
         {
-            return Task.FromResult(_collection.GetValueOrDefault(keyValue));
+            return Task.FromResult(_collection.GetValueOrDefault(keyValue)?.Clone());
         }
     }
 

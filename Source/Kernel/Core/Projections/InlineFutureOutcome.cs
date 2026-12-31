@@ -26,5 +26,10 @@ internal enum InlineFutureOutcome
     /// <summary>
     /// The event could not be found again, and no erasure is recorded.
     /// </summary>
-    Unverified = 3
+    Unverified = 3,
+
+    /// <summary>
+    /// A redaction is stored where the event would be, and it does not tell which event it replaced. The content must go, but the future stays parked.
+    /// </summary>
+    PossiblyRedacted = 4
 }

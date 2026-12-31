@@ -7,19 +7,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
 using Cratis.Json;
-using Cratis.Types;
 
 namespace Cratis.Chronicle.Json;
 
 public partial class ExpandoObjectConverter
 {
-    static object ConvertToDecimal(Type targetType, object input) => input switch
-    {
-        double value => DecimalValues.FromDouble(value),
-        float value => DecimalValues.FromSingle(value),
-        _ => TypeConversion.Convert(targetType, input)
-    };
-
     JsonNode? ConvertToJsonNode(object? value, JsonSchema schemaProperty)
     {
         // Compliance handlers replace protected scalar values with opaque strings while the registered schema
@@ -100,13 +92,13 @@ public partial class ExpandoObjectConverter
         }
 
         var targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
-        var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        if (input is DateTimeOffset dateTimeOffset && underlyingType == typeof(DateTime))
+        if (input is DateTimeOffset timestamp && (Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(DateTime))
         {
-            return DateTimeValues.ToJsonValue(dateTimeOffset);
+            return DateTimeValues.ToJsonValue(timestamp);
         }
 
-        input = underlyingType == typeof(decimal) ? ConvertToDecimal(targetType, input) : TypeConversion.Convert(targetType, input);
-        return input.ToJsonValue();
+        return PropertyValueConversion.TryConvert(targetType, input, out var converted, roundDecimal: false)
+            ? converted?.ToJsonValue()
+            : null;
     }
 }

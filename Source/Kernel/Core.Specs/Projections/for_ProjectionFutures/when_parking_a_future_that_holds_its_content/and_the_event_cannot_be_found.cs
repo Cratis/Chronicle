@@ -14,7 +14,8 @@ public class and_the_event_cannot_be_found : given.a_pending_future_with_content
         Missing = 0,
         OtherEventType = 1,
         OtherEventSource = 2,
-        RedactionOfAnotherEventSource = 3
+        RedactionOfAnotherEventSource = 3,
+        RedactionOfAnotherEventType = 4
     }
 
     [Theory]
@@ -22,6 +23,7 @@ public class and_the_event_cannot_be_found : given.a_pending_future_with_content
     [InlineData(Mismatch.OtherEventType)]
     [InlineData(Mismatch.OtherEventSource)]
     [InlineData(Mismatch.RedactionOfAnotherEventSource)]
+    [InlineData(Mismatch.RedactionOfAnotherEventType)]
     public async Task should_park_it_with_its_content(Mismatch mismatch)
     {
         ArrangeMismatch(mismatch);
@@ -35,6 +37,7 @@ public class and_the_event_cannot_be_found : given.a_pending_future_with_content
     [Theory]
     [InlineData(Mismatch.Missing, false)]
     [InlineData(Mismatch.RedactionOfAnotherEventSource, false)]
+    [InlineData(Mismatch.RedactionOfAnotherEventType, false)]
     [InlineData(Mismatch.Missing, true)]
     public async Task should_strip_it_when_the_subject_is_erased_even_if_a_new_key_is_allowed(Mismatch mismatch, bool newKeyAllowed)
     {
@@ -91,6 +94,10 @@ public class and_the_event_cannot_be_found : given.a_pending_future_with_content
 
             case Mismatch.RedactionOfAnotherEventSource:
                 Redact(_future, "another-source");
+                break;
+
+            case Mismatch.RedactionOfAnotherEventType:
+                Redact(_future, originalEventType: "another");
                 break;
         }
     }

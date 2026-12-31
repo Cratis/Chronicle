@@ -52,7 +52,18 @@ public sealed class FederationPeerEnrollment(
         try
         {
             var now = timeProvider.GetUtcNow();
-            var current = await identities.Get();
+            FederationEnrolledIdentity? current = null;
+            FederationIdentityUnreadable? unreadable = null;
+            try
+            {
+                current = await identities.Get();
+            }
+            catch (FederationIdentityUnreadable ex) when (ex.EnrollmentId != parsed.EnrollmentId)
+            {
+                // Only the code of another enrollment can replace an identity that cannot be unwrapped. The code it came from is spent.
+                unreadable = ex;
+            }
+
             var holdsOne = current is not null && current.AuthorityFingerprint == parsed.AuthorityFingerprint && current.NotAfter > now;
             if (holdsOne && current!.EnrollmentId == parsed.EnrollmentId)
             {
@@ -64,9 +75,14 @@ public sealed class FederationPeerEnrollment(
             using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
                 ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
 
+            if (unreadable is not null)
+            {
+                await identities.DiscardUnusablePendingKey(FederationIssuanceReasons.Enrollment, unreadable.Serial);
+            }
+
             // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
             // same certificate request, which the authority answers for as long as the grace allows.
-            var pending = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now, current?.Serial)
+            var pending = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now, current?.Serial ?? unreadable?.Serial)
                 ?? throw new InvalidFederationEnrollment("the pending enrollment changed; retry with the current identity");
             using var key = pending.Key;
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
@@ -98,6 +114,11 @@ public sealed class FederationPeerEnrollment(
 
             var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null, parsed.EnrollmentId)
                 ?? throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
+            if (unreadable is not null)
+            {
+                logger.ReplacedUnreadableIdentity(unreadable.Serial, unreadable.EnrollmentId, parsed.EnrollmentId);
+            }
+
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
         }

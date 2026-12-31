@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 
@@ -199,13 +200,18 @@ public static class ProtobufMessageEncoder
     static string Text(JsonNode? node) => node switch
     {
         null => string.Empty,
-        JsonValue value when value.TryGetValue<string>(out var text) => text,
+        JsonValue value when value.GetValueKind() == JsonValueKind.String => JsonValues.GetString(value),
         _ => node.ToJsonString().Trim('"')
     };
 
     static void WriteTimestamp(CodedOutputStream output, JsonNode? node)
     {
-        var moment = DateTimeOffset.Parse(Text(node), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUniversalTime();
+        var text = Text(node);
+
+        // A time without a date goes on the first day. Parsing it alone would add today's date, so a replay would send another value.
+        var moment = TimeOnly.TryParseExact(text, "HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock)
+            ? new DateTimeOffset(DateOnly.MinValue.ToDateTime(clock), TimeSpan.Zero)
+            : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUniversalTime();
         var seconds = moment.ToUnixTimeSeconds();
         var subSecondTicks = moment.Ticks % TimeSpan.TicksPerSecond;
         var nanos = (int)(subSecondTicks * 100);
@@ -277,7 +283,7 @@ public static class ProtobufMessageEncoder
                 {
                     case JsonValueKind.String:
                         output.WriteTag(3, WireFormat.WireType.LengthDelimited);
-                        output.WriteString(value.GetValue<string>());
+                        output.WriteString(JsonValues.GetString(value));
                         break;
                     case JsonValueKind.Number:
                         output.WriteTag(2, WireFormat.WireType.Fixed64);

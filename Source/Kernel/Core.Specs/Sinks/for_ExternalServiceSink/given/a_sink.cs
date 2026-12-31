@@ -51,6 +51,42 @@ public class a_sink : Specification
             new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
 
+        _sink = CreateSink(_definition, _configuration, _transport, _breaker);
+    }
+
+    protected ExternalServiceSink CreateSink(JsonSchema schema, recording_transport transport) =>
+        CreateSink(_definition with { Schemas = new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema } }, _configuration, transport, new());
+
+    protected static IChangeset<AppendedEvent, ExpandoObject> Fold(string name, long age, ulong number, IEnumerable<Causation>? causation = null)
+    {
+        var next = new ExpandoObject();
+        ((IDictionary<string, object?>)next)["Name"] = name;
+        ((IDictionary<string, object?>)next)["Age"] = age;
+        return Fold(next, number, causation);
+    }
+
+    protected static IChangeset<AppendedEvent, ExpandoObject> Fold(ExpandoObject next, ulong number, IEnumerable<Causation>? causation = null)
+    {
+        var context = EventContext.From("store", "tenant", new("Source", EventTypeGeneration.First), EventSourceType.Default, "key", EventStreamType.All, EventStreamId.Default, number, Guid.Parse("00000000-0000-0000-0000-000000000001"), null, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "someone") with
+        {
+            CausedBy = Identity.System,
+            Causation = causation ?? []
+        };
+        var comparer = new ObjectComparer();
+        var initial = new ExpandoObject();
+        var changeset = new Changeset<AppendedEvent, ExpandoObject>(comparer, new AppendedEvent(context, new ExpandoObject()), initial);
+        comparer.Compare(initial, next, out var differences);
+        changeset.ReplaceState(next, differences);
+        return changeset;
+    }
+
+    protected static IEnumerable<Causation> CapturedFrom(string service) =>
+    [
+        new(DateTimeOffset.UtcNow, new("capture"), new Dictionary<string, string> { ["captureName"] = "customers", ["externalService"] = service, ["route"] = "/customers" })
+    ];
+
+    ExternalServiceSink CreateSink(ReadModelDefinition definition, ExternalServiceSinkConfiguration configuration, recording_transport transport, ExternalServiceEchoBreaker breaker)
+    {
         var service = new ExternalServiceDefinition(
             "customers-api",
             Service,
@@ -67,30 +103,7 @@ public class a_sink : Specification
                     })));
         var transports = Substitute.For<IExternalServiceTransports>();
         transports.Find(Arg.Any<EventStoreName>(), Arg.Any<ExternalServiceName>()).Returns(service);
-        transports.Create(Arg.Any<EventStoreName>(), Arg.Any<ExternalServiceDefinition>()).Returns(_transport);
-        _sink = new(Store, Tenant, _definition, _configuration, transports, new ExpandoObjectConverter(new TypeFormats()), _breaker);
+        transports.Create(Arg.Any<EventStoreName>(), Arg.Any<ExternalServiceDefinition>()).Returns(transport);
+        return new(Store, Tenant, definition, configuration, transports, new ExpandoObjectConverter(new TypeFormats()), breaker);
     }
-
-    protected static IChangeset<AppendedEvent, ExpandoObject> Fold(string name, long age, ulong number, IEnumerable<Causation>? causation = null)
-    {
-        var context = EventContext.From("store", "tenant", new("Source", EventTypeGeneration.First), EventSourceType.Default, "key", EventStreamType.All, EventStreamId.Default, number, Guid.Parse("00000000-0000-0000-0000-000000000001"), null, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "someone") with
-        {
-            CausedBy = Identity.System,
-            Causation = causation ?? []
-        };
-        var comparer = new ObjectComparer();
-        var initial = new ExpandoObject();
-        var changeset = new Changeset<AppendedEvent, ExpandoObject>(comparer, new AppendedEvent(context, new ExpandoObject()), initial);
-        var next = new ExpandoObject();
-        ((IDictionary<string, object?>)next)["Name"] = name;
-        ((IDictionary<string, object?>)next)["Age"] = age;
-        comparer.Compare(initial, next, out var differences);
-        changeset.ReplaceState(next, differences);
-        return changeset;
-    }
-
-    protected static IEnumerable<Causation> CapturedFrom(string service) =>
-    [
-        new(DateTimeOffset.UtcNow, new("capture"), new Dictionary<string, string> { ["captureName"] = "customers", ["externalService"] = service, ["route"] = "/customers" })
-    ];
 }

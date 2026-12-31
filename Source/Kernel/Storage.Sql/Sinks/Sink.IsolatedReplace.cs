@@ -8,6 +8,7 @@ using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
@@ -120,7 +121,7 @@ public partial class Sink
             }
             else if (values.TryGetValue(column.Name, out var value))
             {
-                replacement[column.Name] = column.IsJson ? SerializeJsonColumnReplacement(value, column) : CoerceForColumn(column, value);
+                replacement[column.Name] = column.IsJson ? SerializeJsonColumnReplacement(PrepareJsonValue(column.Name, value), column) : CoerceForWrite(column, _schema.GetSchemaPropertyForPropertyPath(column.Name), value);
             }
         }
         replacement[WellKnownProperties.LastHandledEventSequenceNumber] = watermark;

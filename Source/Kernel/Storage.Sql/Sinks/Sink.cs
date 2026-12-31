@@ -51,6 +51,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </summary>
 public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 {
+    static readonly TypeFormats _writeTypeFormats = new();
     static readonly IEnumerable<FailedPartition> _noFailedPartitions = [];
     static readonly SinkWriteResult _appliedWrite = SinkWriteResult.Applied(_noFailedPartitions);
 

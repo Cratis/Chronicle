@@ -28,7 +28,11 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
 
         if (context.IsUnresolvable)
         {
-            logger.SkippingDueToUnresolvableKey(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
+            if (!context.IsTemporalKeyUnusable)
+            {
+                logger.SkippingDueToUnresolvableKey(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
+            }
+
             return context;
         }
 
@@ -58,7 +62,7 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
                 if (keyResult is DeferredKey deferredChild)
                 {
                     logger.ChildKeyResolutionDeferred(child.Path, eventType.Id, context.Event.Context.SequenceNumber);
-                    context.AddDeferredFuture(deferredChild.Future);
+                    ResolveKey.QueueDeferredKey(child, context, deferredChild, logger);
                     continue;
                 }
 
@@ -69,16 +73,29 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
                 }
 
                 // Handle permanently unresolvable key — skip this child with no future created
+                if (keyResult is UnusableTemporalKey unusable)
+                {
+                    logger.TemporalKeyUnusable(child.ReadModel.Identifier, eventType.Id, context.EventSequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+                    context.MarkTemporalKeyUnusable();
+                    return context;
+                }
+
                 if (keyResult is UnresolvableKey)
                 {
                     logger.ChildKeyUnresolvable(child.Path, eventType.Id, context.Event.Context.SequenceNumber);
                     continue;
                 }
 
-                var key = (keyResult as ResolvedKey)!.Key;
+                if (keyResult is not ResolvedKey resolvedChild) continue;
+                var key = resolvedChild.Key;
                 logger.ChildHasKeyResolver(child.Path, eventType.Id, key.Value);
                 var operationType = child.GetOperationTypeFor(eventType);
-                await Perform(child, context with { Key = key, OperationType = operationType });
+                var childContext = await Perform(child, context with { Key = key, OperationType = operationType });
+                if (childContext.IsTemporalKeyUnusable)
+                {
+                    context.MarkTemporalKeyUnusable();
+                    return context;
+                }
             }
             else
             {
@@ -87,6 +104,14 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
                 // this event — descending would walk the subtree only to do nothing.
                 logger.ChildNoKeyResolver(child.Path, eventType.Id);
             }
+        }
+
+        if (!projection.HasParent && context.ChildJoinMappings.Select(mapping => mapping.TargetResultFor(context).Failure)
+            .OfType<UnusableTemporalKey>().FirstOrDefault() is { } unusableJoin)
+        {
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, eventType.Id, context.EventSequenceNumber, unusableJoin.Property, unusableJoin.SourceType, unusableJoin.TargetType);
+            context.MarkTemporalKeyUnusable();
+            return context;
         }
 
         if (context.NeedsInitialState && !context.Changeset.HasJoined())

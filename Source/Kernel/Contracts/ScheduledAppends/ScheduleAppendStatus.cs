@@ -26,5 +26,9 @@ public enum ScheduleAppendStatus
     /// <summary>
     /// The event cannot be scheduled: its type is not registered, its content does not satisfy its schema, or it carries personal data.
     /// </summary>
-    Rejected = 3
+    Rejected = 3,
+    /// <summary>
+    /// The events were appended together with the schedule, but the acknowledgment was lost and what happened to this schedule could not be established. Read the schedule to see what is stored for the key now.
+    /// </summary>
+    OutcomeUnknown = 4
 }

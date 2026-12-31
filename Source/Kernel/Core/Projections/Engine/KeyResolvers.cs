@@ -48,7 +48,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         PageKeyResolver.Pure(CreateKeyResolver(nameof(FromEventValueProvider), (_, _, @event) =>
         {
             var key = eventValueProvider(@event);
-            return Task.FromResult(KeyResolverResult.Resolved(new Key(key, ArrayIndexers.NoIndexers)));
+            return Task.FromResult(key is UnresolvableKey failure ? failure : KeyResolverResult.Resolved(new Key(StateValues.Copy(key), ArrayIndexers.NoIndexers)));
         }));
 
     /// <inheritdoc/>
@@ -56,6 +56,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         PageKeyResolver.Pure(CreateKeyResolver(nameof(FromEventValueProviderWithFallbackToEventSourceId), (_, _, @event) =>
         {
             var key = eventValueProvider(@event);
+            if (key is UnresolvableKey failure)
+            {
+                return Task.FromResult<KeyResolverResult>(failure);
+            }
+
             var willUseFallback = key is null;
             logger.FromEventValueProviderWithFallback(willUseFallback);
 
@@ -64,7 +69,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             // but doesn't contain the parent key in its content
             key ??= EventValueProviders.EventSourceId(@event);
 
-            return Task.FromResult(KeyResolverResult.Resolved(new Key(key, ArrayIndexers.NoIndexers)));
+            return Task.FromResult(KeyResolverResult.Resolved(new Key(StateValues.Copy(key), ArrayIndexers.NoIndexers)));
         }));
 
     /// <summary>
@@ -78,9 +83,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             var key = new ExpandoObject();
             foreach (var keyValue in propertiesWithKeyValueProviders)
             {
+                var value = keyValue.Value(@event);
+                if (value is UnresolvableKey failure)
+                {
+                    return Task.FromResult<KeyResolverResult>(failure);
+                }
+
                 var actualTarget =
                     key.EnsurePath(keyValue.Key, ArrayIndexers.NoIndexers) as IDictionary<string, object>;
-                actualTarget[keyValue.Key.LastSegment.Value] = keyValue.Value(@event);
+                actualTarget[keyValue.Key.LastSegment.Value] = StateValues.Copy(value);
             }
 
             return Task.FromResult(KeyResolverResult.Resolved(new Key(key, ArrayIndexers.NoIndexers)));
@@ -95,6 +106,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             foreach (var (property, provider) in parts)
             {
                 var value = provider(@event) ?? throw new FlatCompositeKeyPartHasNoValue(property);
+                if (value is UnresolvableKey failure)
+                {
+                    return Task.FromResult<KeyResolverResult>(failure);
+                }
+
                 values[property] = value switch
                 {
                     string or bool or char or byte or sbyte or short or ushort or int or uint or long or ulong or
@@ -119,18 +135,16 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         {
             var keyResult = await keyResolver(eventSequenceStorage, sink, @event);
 
-            // If the key resolution was deferred, propagate the deferred result
-            if (keyResult is DeferredKey deferred)
+            if (keyResult is not ResolvedKey resolvedKey)
             {
-                return deferred;
+                return keyResult;
             }
 
-            var resolvedKey = (keyResult as ResolvedKey)!;
             var key = resolvedKey.Key;
 
             if (!projection.HasParent)
             {
-                var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value!);
+                var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value);
                 if (rootKeyResult.TryGetValue(out var rootKey))
                 {
                     return KeyResolverResult.Resolved(rootKey, key.Value);
@@ -141,7 +155,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
 
             var arrayIndexers = new List<ArrayIndexer>
             {
-                new(projection.ChildrenPropertyPath, identifiedByProperty, key.Value!)
+                new(projection.ChildrenPropertyPath, identifiedByProperty, key.Value)
             };
 
             return KeyResolverResult.Resolved(key with { ArrayIndexers = new ArrayIndexers(arrayIndexers) });
@@ -163,12 +177,12 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         logger.FromParentHierarchyEntry(@event.Context.EventType.Id.ToString(), @event.Context.SequenceNumber.Value);
 
         var parentKeyResult = await ResolveParentKey(parentKeyResolver, eventSequenceStorage, sink, @event);
-        if (parentKeyResult is DeferredKey deferredParent)
+        if (parentKeyResult is not ResolvedKey resolvedParentInput)
         {
-            return deferredParent;
+            return parentKeyResult;
         }
 
-        var parentKey = (parentKeyResult as ResolvedKey)!.Key;
+        var parentKey = resolvedParentInput.Key;
         logger.FromParentHierarchyStart(projection.Path, projection.HasParent);
 
         if (!projection.HasParent)
@@ -177,12 +191,12 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var childKeyResult = await ResolveChildKey(keyResolver, eventSequenceStorage, sink, @event, projection.ChildrenPropertyPath, identifiedByProperty);
-        if (childKeyResult is DeferredKey deferredChild)
+        if (childKeyResult is not ResolvedKey resolvedChildInput)
         {
-            return deferredChild;
+            return childKeyResult;
         }
 
-        var key = (childKeyResult as ResolvedKey)!.Key;
+        var key = resolvedChildInput.Key;
         if (StoredFutureKeyScope.TryCapture(@event, parentKey, key))
         {
             // A stored reference only needs its routing inputs here; the placement is resolved like any other future.
@@ -198,6 +212,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         // Only relevant when the same event is also handled by a descendant (self-referential) child projection —
         // i.e. it can target a node at this level or deeper. For such events, resolve to the node's actual
         // location via its creation event so a keyed UPDATE reaches the existing node at whatever depth it lives.
+        UnusableTemporalKey? unusableOwnCreationKey = null;
         if (IsEventHandledByDescendantProjection(projection, @event.Context.EventType.Id))
         {
             var viaOwnCreationEvent = await TryResolveViaCreationEventSource(
@@ -208,6 +223,8 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 eventSequenceStorage,
                 sink,
                 returnParentEvent: false);
+
+            unusableOwnCreationKey = TemporalFailureOf(viaOwnCreationEvent?.KeyResolverResult);
 
             // Only take over when the node lives in a collection strictly deeper than this projection's own.
             if (viaOwnCreationEvent?.KeyResolverResult is ResolvedKey resolvedViaCreation &&
@@ -267,9 +284,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var parentEventResult = await FindParentEvent(@event, parentKey, parentProjection, parentEventTypeIds, eventSequenceStorage, sink, projection, identifiedByProperty, key);
-        if (parentEventResult.KeyResolverResult is not null)
+        if (parentEventResult.KeyResolverResult is { } parentResult)
         {
-            return parentEventResult.KeyResolverResult;
+            return WithTemporalFailure(parentResult, unusableOwnCreationKey);
         }
 
         var parentEvent = parentEventResult.ParentEvent!;
@@ -278,7 +295,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var resolvedParentKeyResult = await ResolveParentKeyFromEvent(parentProjection, parentEvent, eventSequenceStorage, sink);
         if (resolvedParentKeyResult is not ResolvedKey resolvedParent)
         {
-            return resolvedParentKeyResult;
+            return WithTemporalFailure(resolvedParentKeyResult, unusableOwnCreationKey);
         }
 
         var resolvedParentKey = resolvedParent.Key;
@@ -294,6 +311,23 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             projection,
             parentKeyResolver,
             parentKeyIsConstant);
+
+    static UnusableTemporalKey? TemporalFailureOf(KeyResolverResult? result) => result switch
+    {
+        UnusableTemporalKey unusable => unusable,
+        DeferredByUnusableTemporalKey deferred => deferred.Unusable,
+        _ => null
+    };
+
+    static KeyResolverResult WithTemporalFailure(KeyResolverResult result, UnusableTemporalKey? unusable)
+    {
+        if (unusable is null || result is ResolvedKey)
+        {
+            return result;
+        }
+
+        return result is DeferredKey deferred ? new DeferredByUnusableTemporalKey(deferred.Future, unusable) : unusable;
+    }
 
     static PropertyPath? GetParentIdentifiedByProperty(IProjection projection)
     {
@@ -452,7 +486,8 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 returnParentEvent: false,
                 requestingProjection: projection);
 
-            return viaChildCreation ?? new ParentEventResult(@event, null);
+            // An earlier event with an unusable key says nothing about where the current event belongs.
+            return viaChildCreation?.KeyResolverResult is ResolvedKey ? viaChildCreation : new ParentEventResult(@event, null);
         }
 
         logger.FromParentHierarchyLookupParentEvent();
@@ -465,9 +500,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             eventSequenceStorage,
             sink);
 
-        if (resolvedParentEvent.TryGetValue(out var parentEvent))
+        if (resolvedParentEvent?.ParentEvent is not null)
         {
-            return new ParentEventResult(parentEvent, null);
+            return resolvedParentEvent;
         }
 
         logger.FromParentHierarchyNoParentEventFound();
@@ -488,7 +523,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             identifiedByProperty,
             eventSequenceStorage,
             sink);
-        if (childCreationResult is not null)
+        if (childCreationResult?.KeyResolverResult is ResolvedKey)
         {
             return childCreationResult;
         }
@@ -496,7 +531,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         logger.FromParentHierarchyChildCreationKeyNotResolved(projection.Path, @event.Context.EventType.Id.ToString(), @event.Context.SequenceNumber.Value);
         logger.FromParentHierarchyFallingBackToSink();
 
-        return await TryFindParentByFallback(parentProjection, sink, projection, identifiedByProperty, parentKey, @event, childKey);
+        var fallback = await TryFindParentByFallback(parentProjection, sink, projection, identifiedByProperty, parentKey, @event, childKey);
+        var earlierResult = resolvedParentEvent ?? childCreationResult;
+        if (fallback.KeyResolverResult is DeferredKey deferred && TemporalFailureOf(earlierResult?.KeyResolverResult) is { } unusable)
+        {
+            // The ancestor's future would wait for the wrong event. Keep the fallback future for this child.
+            return new ParentEventResult(null, new DeferredByUnusableTemporalKey(deferred.Future, unusable));
+        }
+
+        return fallback.KeyResolverResult is ResolvedKey ? fallback : earlierResult ?? fallback;
     }
 
     async Task<ParentEventResult?> TryResolveViaChildCreationEvent(
@@ -534,9 +577,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return new ParentEventResult(null, KeyResolverResult.Resolved(resolvedKey with { ArrayIndexers = childArrayIndexers }));
         }
 
-        if (Equals(parentKey.Value, childKey.Value))
+        if (Equals(parentKey.Value, childKey.Value) ||
+            (StructuralKeyEquality.IsComposite(parentKey.Value) && StructuralKeyEquality.IsComposite(childKey.Value) &&
+                StructuralKeyEquality.AreEqual(parentKey.Value, childKey.Value)))
         {
-            return null;
+            return childCreationResult;
         }
 
         var parentCreationEvent = await TryGetCreationEventSource(
@@ -547,13 +592,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             eventSequenceStorage);
         if (parentCreationEvent is null)
         {
-            return null;
+            return childCreationResult;
         }
 
         var projectionEventType = projection.EventTypes.FirstOrDefault(et => et.Id == parentCreationEvent.Context.EventType.Id);
         if (projectionEventType == default)
         {
-            return null;
+            return childCreationResult;
         }
 
         var projectionResolver = projection.GetKeyResolverFor(projectionEventType);
@@ -562,9 +607,14 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         parentCreationEvent = projection.ForProjection(parentCreationEvent);
 
         var resolvedProjectionResult = await projectionResolver(eventSequenceStorage, sink, parentCreationEvent);
+        if (TemporalFailureOf(resolvedProjectionResult) is { } unusable)
+        {
+            return childCreationResult ?? new ParentEventResult(null, unusable);
+        }
+
         if (resolvedProjectionResult is not ResolvedKey resolvedProjectionKey)
         {
-            return null;
+            return childCreationResult;
         }
 
         var resolvedChildrenPath = ResolvedCollectionPath.ForChild(
@@ -623,6 +673,12 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         creationEvent = resolverProjection.ForProjection(creationEvent);
 
         var resolvedResult = await resolver(eventSequenceStorage, sink, creationEvent);
+        if (TemporalFailureOf(resolvedResult) is { } unusable)
+        {
+            // Only the reason travels on. The future belongs to the earlier event, not to the one being resolved.
+            return new ParentEventResult(null, unusable);
+        }
+
         if (resolvedResult is not ResolvedKey resolvedKey)
         {
             return null;

@@ -39,11 +39,27 @@ public partial class ReadModelPropertyExpressionResolvers(
         _resolvers.Any(_ => _.CanResolve(targetProperty, expression));
 
     /// <inheritdoc/>
-    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
+    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression) =>
+        Resolve(targetProperty, targetPropertySchema, expression, isIdentity: false);
+
+    /// <summary>
+    /// Resolves an expression, converting it like a key when it is mapped to the identity property.
+    /// </summary>
+    /// <param name="targetProperty">The property to map to.</param>
+    /// <param name="targetPropertySchema">The schema of the target property.</param>
+    /// <param name="expression">The mapped expression.</param>
+    /// <param name="isIdentity">Whether the target is the identity property.</param>
+    /// <returns>The property mapper.</returns>
+    internal PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression, bool isIdentity)
     {
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(targetProperty, expression));
         ThrowIfUnsupportedModelPropertyExpression(targetProperty, expression, resolver);
-        return resolver!.Resolve(targetProperty, targetPropertySchema, expression);
+        return resolver switch
+        {
+            SetExpressionResolver set when isIdentity => set.ResolveIdentity(targetProperty, targetPropertySchema, expression),
+            SetOnceExpressionResolver setOnce when isIdentity => setOnce.ResolveIdentity(targetProperty, targetPropertySchema, expression),
+            _ => resolver!.Resolve(targetProperty, targetPropertySchema, expression)
+        };
     }
 
     void ThrowIfUnsupportedModelPropertyExpression(PropertyPath targetProperty, string expression, IReadModelPropertyExpressionResolver? resolver)

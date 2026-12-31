@@ -24,4 +24,5 @@ public class a_single_source_batch_with_static_and_call_tags : given.an_append_w
     [Fact] void should_notify_for_both_events() => _notifications.Length.ShouldEqual(2);
     [Fact] void should_capture_the_batch_tags_for_the_first_event() => _notifications[0].SubmittedTags.ToArray().ShouldEqual(["static", "call", "call"]);
     [Fact] void should_capture_the_batch_tags_for_the_second_event() => _notifications[1].SubmittedTags.ToArray().ShouldEqual(["static", "call", "call"]);
+    [Fact] void should_have_the_distinct_tags_on_each_event_context() => _notifications.Select(_ => string.Join(',', _.Event.Context.Tags.Select(tag => tag.Value))).ToArray().ShouldEqual(["static,call", "static,call"]);
 }

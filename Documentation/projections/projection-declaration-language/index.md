@@ -152,6 +152,18 @@ stored product expressions. This delivery adds no SQL-specific sink functionalit
 composite keys and flat composite identities are not yet supported; typed composite keys retain
 their existing behavior.
 
+## Typed property and key values
+
+Date and time parts use UTC for values with an offset and for local `DateTime` values.
+UTC and unspecified `DateTime` values use their date and time as written. A date-only
+value mapped to a timestamp becomes midnight UTC. An empty or unreadable value written
+to a typed non-text property clears the stored value to null.
+
+If a supplied `DateOnly`, `TimeOnly`, `DateTimeOffset`, or `TimeSpan` key value cannot be
+converted, Chronicle skips the event rather than writing under a default key. This also
+applies to individual parts of a composite key. `Guid` and `DateTime` keys, including
+parts of composite keys, keep unreadable text as supplied.
+
 ## Text templates
 
 Enclose a text template in backticks. Write event property paths using their serialized names and wrap each expression in `${...}`.

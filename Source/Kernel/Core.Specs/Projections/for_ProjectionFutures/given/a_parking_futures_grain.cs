@@ -88,12 +88,18 @@ public class a_parking_futures_grain : Specification
     protected void Append(ProjectionFuture future, EventSequenceId? eventSequenceId = null) =>
         _events[(eventSequenceId ?? _currentSequence, future.Event.Context.SequenceNumber)] = future.Event;
 
-    protected void Redact(ProjectionFuture future, EventSourceId? eventSourceId = null) =>
-        Append(WithContext(future, context => context with
-        {
-            EventType = new(GlobalEventTypes.Redaction, 1),
-            EventSourceId = eventSourceId ?? context.EventSourceId
-        }));
+    protected void Redact(
+        ProjectionFuture future,
+        EventSourceId? eventSourceId = null,
+        EventTypeId? originalEventType = null,
+        EventSequenceId? eventSequenceId = null)
+    {
+        var content = new ExpandoObject();
+        ((IDictionary<string, object?>)content)[RedactionEventContent.OriginalEventTypeField] = (originalEventType ?? future.Event.Context.EventType.Id).Value;
+        Redact(future, content, eventSourceId, eventSequenceId);
+    }
+
+    protected void RedactWithoutOriginalEventType(ProjectionFuture future) => Redact(future, new ExpandoObject());
 
     protected void Erase(EncryptionKeyIdentifier identifier, bool newKeyAllowed = false) =>
         _keys.GetErasureForRelease(FuturesTelemetry.Key.EventStore, FuturesTelemetry.Key.Namespace, identifier)
@@ -174,6 +180,16 @@ public class a_parking_futures_grain : Specification
     }
 
     void Destroy() => _telemetry.Dispose();
+
+    void Redact(ProjectionFuture future, ExpandoObject content, EventSourceId? eventSourceId = null, EventSequenceId? eventSequenceId = null)
+    {
+        var redaction = WithContext(future, context => context with
+        {
+            EventType = new(GlobalEventTypes.Redaction, 1),
+            EventSourceId = eventSourceId ?? context.EventSourceId
+        });
+        Append(redaction with { Event = redaction.Event with { Content = content } }, eventSequenceId);
+    }
 
     IEventSequenceStorage EventsOf(EventSequenceId eventSequenceId)
     {

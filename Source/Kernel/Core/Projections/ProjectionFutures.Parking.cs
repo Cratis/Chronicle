@@ -223,7 +223,7 @@ public partial class ProjectionFutures
         }
 
         var at = _clock.GetUtcNow();
-        var affected = examination?.Outcome == InlineFutureOutcome.Erased
+        var affected = examination?.Outcome is InlineFutureOutcome.Erased or InlineFutureOutcome.PossiblyRedacted
             ? await persisted.StripAndPark(projectionId, future.Id, reason, at)
             : await persisted.Park(projectionId, future.Id, reason, at);
         if (affected == 0)

@@ -87,10 +87,11 @@ public class a_delegate_with_gated_batches : for_Reactors.given.all_dependencies
     {
     }
 
-    protected void Deliver(string partition, ulong sequenceNumber, ulong deliveryId) => _observed.OnNext(new EventsToObserve
+    protected void Deliver(string partition, ulong sequenceNumber, ulong deliveryId, ulong deliverWithinMilliseconds = 0) => _observed.OnNext(new EventsToObserve
     {
         Partition = partition,
         DeliveryId = deliveryId,
+        DeliverWithinMilliseconds = deliverWithinMilliseconds,
         Events = [new ContractAppendedEvent
         {
             Context = (EventContext.Empty with

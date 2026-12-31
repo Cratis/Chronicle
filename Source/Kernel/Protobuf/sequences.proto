@@ -1121,6 +1121,7 @@ enum ScheduleAppendStatus {
    AlreadyScheduled = 1;
    SCHEDULE_APPEND_STATUS_Delivering = 2;
    Rejected = 3;
+   OutcomeUnknown = 4;
 }
 message ScheduledAppendSnapshotResponse {
    string EventSequenceId = 1;

@@ -21,6 +21,11 @@ public class recording_transport : IExternalServiceTransport
 
     public List<(string Operation, string Key, JsonObject? State, ExternalServiceCall Call)> Calls { get; } = [];
 
+    /// <summary>
+    /// Gets the state the sink read back, as it was passed along with each write.
+    /// </summary>
+    public List<JsonObject?> ReadBackWithWrites { get; } = [];
+
     public Exception? Failure { get; set; }
 
     public IEnumerable<(string Operation, string Key, JsonObject? State, ExternalServiceCall Call)> Upserts => Calls.Where(_ => _.Operation == "PutCustomer");
@@ -35,6 +40,7 @@ public class recording_transport : IExternalServiceTransport
     public Task Upsert(string operation, ExternalServiceKey key, JsonObject state, ExternalServiceCall call, CancellationToken cancellationToken, JsonObject? current = null)
     {
         Calls.Add((operation, key.Text, state, call));
+        ReadBackWithWrites.Add(current);
         Log?.Add($"{Name}:{operation}");
         if (Failure is not null) throw Failure;
         Stored[key.Text] = state;

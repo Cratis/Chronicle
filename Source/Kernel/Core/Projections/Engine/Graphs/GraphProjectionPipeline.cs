@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Storage.Graphs;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
@@ -121,7 +122,20 @@ public class GraphProjectionPipeline(
         await VerifyProvenance();
         @event = projection.ForProjection(@event);
         var context = ProjectionEventContext.Empty(objectComparer, @event);
-        var changeset = await builder.Build(@event);
+        var (changeset, unresolvable) = await builder.BuildWithKeyResult(@event);
+        if (unresolvable is UnusableTemporalKey unusable)
+        {
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, context.EventType.Id, context.EventSequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+            context.MarkTemporalKeyUnusable();
+            return context;
+        }
+
+        if (unresolvable is not null)
+        {
+            context.MarkKeyUnresolvable();
+            return context;
+        }
+
         if (!changeset.HasChanges)
         {
             logger.NothingToApply(@event.Context.SequenceNumber);

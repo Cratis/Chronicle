@@ -355,7 +355,7 @@ internal sealed class ReadModels(
 
             return new GetInstanceByKeyResponse
             {
-                ReadModel = ReleasedClientValues.Normalize(releasedReadModel, immediateSchema).ToJsonString(jsonSerializerOptions),
+                ReadModel = ReleasedClientValues.NormalizeReadModel(releasedReadModel, immediateSchema).ToJsonString(jsonSerializerOptions),
                 ProjectedEventsCount = (ulong)result.ProjectedEventsCount,
                 LastHandledEventSequenceNumber = result.LastHandledEventSequenceNumber,
                 StreamScoped = streamScoped
@@ -409,7 +409,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.NormalizeReadModel(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = (ulong)reducerEvents.Count,
             LastHandledEventSequenceNumber = reduceResult.ObserverResult.LastSuccessfulObservation
         };
@@ -484,7 +484,7 @@ internal sealed class ReadModels(
                     readModelSchema,
                     reduceResult.ReadModelState);
 
-                reducedReadModels.Add(ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions));
+                reducedReadModels.Add(ReleasedClientValues.NormalizeReadModel(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions));
             }
 
             return new GetAllInstancesResponse
@@ -640,7 +640,7 @@ internal sealed class ReadModels(
                 {
                     Namespace = namespaceName,
                     ModelKey = readModelKey,
-                    ReadModel = ReleasedClientValues.Normalize(decrypted, schema).ToJsonString(jsonSerializerOptions),
+                    ReadModel = ReleasedClientValues.NormalizeReadModel(decrypted, schema).ToJsonString(jsonSerializerOptions),
                     Removed = change.ChangeType == Concepts.ReadModels.ReadModelChangeType.Removed,
                     ChangeType = change.ChangeType switch
                     {
@@ -748,7 +748,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.NormalizeReadModel(jsonObject, schema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = 0,
             LastHandledEventSequenceNumber = instance.GetLastHandledEventSequenceNumber()
         };
@@ -778,7 +778,7 @@ internal sealed class ReadModels(
             jsonObject[WellKnownProperties.LastHandledEventSequenceNumber] = JsonValue.Create(lastHandled.Value);
         }
 
-        return ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions);
+        return ReleasedClientValues.NormalizeReadModel(jsonObject, schema).ToJsonString(jsonSerializerOptions);
     }
 
     async Task<Concepts.ReadModels.ReadModelDefinition> WaitForReadModelDefinition(IReadModel readModel, ReadModelIdentifier readModelIdentifier, CancellationToken cancellationToken)

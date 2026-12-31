@@ -35,7 +35,7 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
         if (keyResult is DeferredKey deferredKey)
         {
             logger.KeyResolutionDeferred(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
-            context.AddDeferredFuture(deferredKey.Future);
+            QueueDeferredKey(projection, context, deferredKey, logger);
             return context;
         }
 
@@ -48,6 +48,13 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
         }
 
         // Handle permanently unresolvable key - all resolution strategies exhausted with no parent found
+        if (keyResult is UnusableTemporalKey unusable)
+        {
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, context.EventType.Id, context.EventSequenceNumber, unusable.Property, unusable.SourceType, unusable.TargetType);
+            context.MarkTemporalKeyUnusable();
+            return context;
+        }
+
         if (keyResult is UnresolvableKey)
         {
             logger.KeyUnresolvable(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
@@ -55,7 +62,7 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
             return context;
         }
 
-        var resolvedKey = (keyResult as ResolvedKey)!;
+        if (keyResult is not ResolvedKey resolvedKey) return context;
         var key = resolvedKey.Key;
         key = EnsureCorrectTypeForArrayIndexersOnKey(projection, key);
 
@@ -65,6 +72,22 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
             ? context.OperationType & ~ProjectionOperationType.Join
             : context.OperationType;
         return context with { Key = key, JoinKey = resolvedKey.JoinKey ?? key.Value, JoinMatch = resolvedKey.JoinMatch, OperationType = operationType };
+    }
+
+    /// <summary>
+    /// Queues the deferred event and reports an unusable temporal key only on the first insertion.
+    /// </summary>
+    /// <param name="projection">The projection for which the key was resolved.</param>
+    /// <param name="context">The event context that owns the queue.</param>
+    /// <param name="deferredKey">The deferred result.</param>
+    /// <param name="logger">The pipeline step logger.</param>
+    internal static void QueueDeferredKey(IProjection projection, ProjectionEventContext context, DeferredKey deferredKey, ILogger logger)
+    {
+        if (context.TryAddDeferredFuture(deferredKey.Future) && deferredKey is DeferredByUnusableTemporalKey temporal)
+        {
+            var failure = temporal.Unusable;
+            logger.TemporalKeyUnusable(projection.ReadModel.Identifier, context.EventType.Id, context.EventSequenceNumber, failure.Property, failure.SourceType, failure.TargetType);
+        }
     }
 
     Key EnsureCorrectTypeForArrayIndexersOnKey(IProjection projection, Key key)

@@ -51,6 +51,8 @@ public class all_dependencies : Specification
 
     protected virtual TimeSpan ReconnectDelay => TimeSpan.FromSeconds(2);
 
+    private protected virtual ReactorDeliveryShutdown? DeliveryShutdown => null;
+
     protected virtual Func<double> ReconnectJitter => Random.Shared.NextDouble;
 
     protected virtual Func<TimeSpan, CancellationToken, Task> WaitBeforeReconnect => WaitOnAStoppedClock;
@@ -138,6 +140,7 @@ public class all_dependencies : Specification
         {
             StartPacer = CreateStartPacer(connection),
             ClientLifetime = _clientLifetime.Token,
+            DeliveryShutdown = DeliveryShutdown,
             GenerationDelivery = GenerationDelivery,
             MaxConcurrentPartitions = MaxConcurrentPartitions,
             ReconnectDelay = ReconnectDelay,

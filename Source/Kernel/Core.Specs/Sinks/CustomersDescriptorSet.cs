@@ -38,7 +38,8 @@ public static class CustomersDescriptorSet
             Field("tags", 6, Repeated, String),
             Field("address", 7, Optional, Message, ".customers.Address"),
             Field("balance", 8, Optional, Int64),
-            Field("score", 9, Optional, Double));
+            Field("score", 9, Optional, Double),
+            Field("opens_at", 10, Optional, Message, ".google.protobuf.Timestamp"));
         var getRequest = MessageOf("GetRequest", Field("id", 1, Optional, String));
         var putRequest = MessageOf("PutRequest", Field("id", 1, Optional, String), Field("customer", 2, Optional, Message, ".customers.Customer"));
         var getResponse = MessageOf("GetResponse", Field("customer", 1, Optional, Message, ".customers.Customer"));
@@ -56,6 +57,7 @@ public static class CustomersDescriptorSet
         {
             Text(_, 1, "customers.proto");
             Text(_, 2, "customers");
+            Text(_, 3, "google/protobuf/timestamp.proto");
             Embedded(_, 4, address);
             Embedded(_, 4, customer);
             Embedded(_, 4, getRequest);
