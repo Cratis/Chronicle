@@ -15,7 +15,7 @@ public class when_the_projection_contract_changes
             [
                 "EventSequenceId", "Identifier", "ReadModel", "IsActive", "IsRewindable", "InitialModelState", "From", "Join",
                 "Children", "FromEvery", "All", "FromEventProperty", "RemovedWith", "RemovedWithJoin", "LastUpdated", "Tags",
-                "AutoMap", "Nested", "SubscribesToAllEvents", "NoAutoMapProperties", "GenerationDelivery", "Graph"
+                "AutoMap", "Nested", "SubscribesToAllEvents", "NoAutoMapProperties", "GenerationDelivery", "Graph", "IsVariant"
             ]
         },
         {
