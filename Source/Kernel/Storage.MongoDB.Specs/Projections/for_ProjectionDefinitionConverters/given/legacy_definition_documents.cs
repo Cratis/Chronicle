@@ -16,6 +16,7 @@ public static class legacy_definition_documents
         var document = definition.ToMongoDB().ToBsonDocument();
         document.Remove("storageFormatVersion");
         document.Remove("scope");
+        document.Remove("isVariant");
         RemoveEveryEventSettings(document);
         return document;
     }
