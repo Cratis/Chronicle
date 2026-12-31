@@ -83,6 +83,11 @@ public static class StorageProviderExtensions
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverState, CreateAdmittedResilientStorageFor<ObserverStateGrainStorageProvider>(NamespaceGrainScopes.Observer));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.FailedPartitions, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Observation.FailedPartitionGrainStorageProvider>(NamespaceGrainScopes.Observer));
             services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.Jobs, CreateAdmittedResilientStorageFor<Cratis.Choreography.Jobs.JobGrainStorageProvider>(NamespaceGrainScopes.Job));
+
+            // Registered by hand: from Cratis.Choreography 2.14 the provider also has a constructor that takes the write
+            // deadline as a TimeSpan, and with two constructors the self-binding convention no longer registers it.
+            services.AddSingleton(serviceProvider => new Cratis.Choreography.Jobs.JobStepGrainStorageProvider(
+                serviceProvider.GetRequiredService<Cratis.Choreography.Storage.IJobsStorage>()));
             services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps, CreateAdmittedResilientStorageFor<Cratis.Choreography.Jobs.JobStepGrainStorageProvider>(NamespaceGrainScopes.JobStep));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Recommendations, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Recommendations.RecommendationGrainStorageProvider>(NamespaceGrainScopes.Recommendation));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Projections, CreateResilientStorageFor<Cratis.Chronicle.Projections.ProjectionDefinitionStorageProvider>);

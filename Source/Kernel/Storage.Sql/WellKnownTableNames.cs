@@ -141,6 +141,21 @@ public static class WellKnownTableNames
     public const string FailedJobSteps = "FailedJobSteps";
 
     /// <summary>
+    /// The table that holds the evidence of job steps having succeeded.
+    /// </summary>
+    public const string JobStepEvidence = "JobStepEvidence";
+
+    /// <summary>
+    /// The table that holds the dispatches of job steps and their outcomes.
+    /// </summary>
+    public const string JobStepDispatch = "JobStepDispatch";
+
+    /// <summary>
+    /// The table that holds the executions job steps were dispatched for.
+    /// </summary>
+    public const string JobDispatchExecutions = "JobDispatchExecutions";
+
+    /// <summary>
     /// The table that holds recommendations.
     /// </summary>
     public const string Recommendations = "Recommendations";
