@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1798342372324,
+  "lastUpdate": 1798860524469,
   "repoUrl": "https://github.com/Cratis/Chronicle",
   "entries": {
     "Cratis Benchmarks": [
@@ -10526,6 +10526,568 @@
             "value": 560150382.2,
             "unit": "ns",
             "range": "± 10219231.538033117"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "github-actions[bot]",
+            "username": "github-actions[bot]",
+            "email": "github-actions[bot]@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "github-actions[bot]",
+            "username": "github-actions[bot]",
+            "email": "github-actions[bot]@users.noreply.github.com"
+          },
+          "id": "7c07088bbbeea962a3b0b83be6f61a4a5cf6980b",
+          "message": "Update coverage statistics for release 19.286.1 [skip ci]",
+          "timestamp": "2026-12-31T17:25:55Z",
+          "url": "https://github.com/Cratis/Chronicle/commit/7c07088bbbeea962a3b0b83be6f61a4a5cf6980b"
+        },
+        "date": 1798860524466,
+        "tool": "benchmarkdotnet",
+        "benches": [
+          {
+            "name": "Cratis.Chronicle.Benchmarks.AppendBenchmark.AppendSingleEvent",
+            "value": 9108916.855510753,
+            "unit": "ns",
+            "range": "± 1259485.9807489363"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.AppendManyBenchmark.AppendManyEvents(EventCount: 10)",
+            "value": 13719086.343390804,
+            "unit": "ns",
+            "range": "± 2479729.455700673"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.AppendManyBenchmark.AppendManyEvents(EventCount: 100)",
+            "value": 25613769.208059993,
+            "unit": "ns",
+            "range": "± 4188461.663345247"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.AppendManyBenchmark.AppendManyEvents(EventCount: 1000)",
+            "value": 147660447.60942763,
+            "unit": "ns",
+            "range": "± 11641468.53479774"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ConcurrentDecisionReadBenchmark.ConcurrentDecisionReads(Workers: 1)",
+            "value": 11891447,
+            "unit": "ns",
+            "range": "± 663909.5101939721"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ConcurrentDecisionReadBenchmark.ConcurrentDecisionReads(Workers: 8)",
+            "value": 42688909.4,
+            "unit": "ns",
+            "range": "± 5991215.511841674"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ConcurrentDecisionReadBenchmark.ConcurrentDecisionReads(Workers: 32)",
+            "value": 128928004.6,
+            "unit": "ns",
+            "range": "± 6776971.515547066"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.MaterializedRead(HistoryLength: 10)",
+            "value": 6249433.25,
+            "unit": "ns",
+            "range": "± 298858.08895234874"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.PassiveRead(HistoryLength: 10)",
+            "value": 10390858.75,
+            "unit": "ns",
+            "range": "± 132436.64661357898"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.DecisionRead(HistoryLength: 10)",
+            "value": 11623583,
+            "unit": "ns",
+            "range": "± 1132471.1053411032"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.MaterializedRead(HistoryLength: 100)",
+            "value": 7102614.6,
+            "unit": "ns",
+            "range": "± 1223252.650862568"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.PassiveRead(HistoryLength: 100)",
+            "value": 15685788.25,
+            "unit": "ns",
+            "range": "± 335804.4113382819"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.DecisionRead(HistoryLength: 100)",
+            "value": 24479254.25,
+            "unit": "ns",
+            "range": "± 2316630.234014969"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.MaterializedRead(HistoryLength: 1000)",
+            "value": 5525994.4,
+            "unit": "ns",
+            "range": "± 357066.6470363761"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.PassiveRead(HistoryLength: 1000)",
+            "value": 44535981.5,
+            "unit": "ns",
+            "range": "± 2987140.4247502326"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.DecisionRead(HistoryLength: 1000)",
+            "value": 52804004.75,
+            "unit": "ns",
+            "range": "± 5598573.496213738"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.MaterializedRead(HistoryLength: 10000)",
+            "value": 3979505.4,
+            "unit": "ns",
+            "range": "± 113655.19521913638"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.PassiveRead(HistoryLength: 10000)",
+            "value": 396910126.8,
+            "unit": "ns",
+            "range": "± 5698854.30979883"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.DecisionReadBenchmark.DecisionRead(HistoryLength: 10000)",
+            "value": 402594934.8,
+            "unit": "ns",
+            "range": "± 8299548.727162471"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.FencedSinkRetrySafetyBenchmark.SingleUpdate",
+            "value": 381.9200812975566,
+            "unit": "ns",
+            "range": "± 2.0396140760078967"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.FencedSinkRetrySafetyBenchmark.BulkUpdates",
+            "value": 3947.1676063537598,
+            "unit": "ns",
+            "range": "± 39.292234034480266"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.Unguarded(HistoryLength: 10)",
+            "value": 10503557,
+            "unit": "ns",
+            "range": "± 654083.6867148576"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.DefaultStrategy(HistoryLength: 10)",
+            "value": 12564875.6,
+            "unit": "ns",
+            "range": "± 975118.0322080501"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.ExplicitScope(HistoryLength: 10)",
+            "value": 11751840.6,
+            "unit": "ns",
+            "range": "± 983910.1465674089"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.DecisionGuarded(HistoryLength: 10)",
+            "value": 13155329.6,
+            "unit": "ns",
+            "range": "± 433808.15722079267"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.Unguarded(HistoryLength: 1000)",
+            "value": 8692902.2,
+            "unit": "ns",
+            "range": "± 778767.7870994024"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.DefaultStrategy(HistoryLength: 1000)",
+            "value": 10194147.6,
+            "unit": "ns",
+            "range": "± 772765.5477344341"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.ExplicitScope(HistoryLength: 1000)",
+            "value": 8518206,
+            "unit": "ns",
+            "range": "± 892115.0487693091"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.GuardedAppendBenchmark.DecisionGuarded(HistoryLength: 1000)",
+            "value": 8383769.6,
+            "unit": "ns",
+            "range": "± 374271.55622061365"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ImportBenchmark.ImportEvents",
+            "value": 75212928358.66667,
+            "unit": "ns",
+            "range": "± 3109921428.9757733"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ImportBenchmark.ImportEvents",
+            "value": 74489681284.46153,
+            "unit": "ns",
+            "range": "± 935697129.5939416"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.PassiveVersusMaterializedReadModelBenchmark.GetMaterializedInstance(EventCount: 10)",
+            "value": 5375124,
+            "unit": "ns",
+            "range": "± 251605.68123553967"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.PassiveVersusMaterializedReadModelBenchmark.GetPassiveInstance(EventCount: 10)",
+            "value": 6653909.111111111,
+            "unit": "ns",
+            "range": "± 570499.6945221453"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.PassiveVersusMaterializedReadModelBenchmark.GetMaterializedInstance(EventCount: 100)",
+            "value": 3794278.7,
+            "unit": "ns",
+            "range": "± 218217.78687614403"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.PassiveVersusMaterializedReadModelBenchmark.GetPassiveInstance(EventCount: 100)",
+            "value": 8520510.7,
+            "unit": "ns",
+            "range": "± 1091178.2365955568"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ProjectionReplayBenchmark.ReplayProjection(EventCount: 1000)",
+            "value": 3421402.5,
+            "unit": "ns",
+            "range": "± 69327.40198266965"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ProjectionReplayBenchmark.ReplayProjection(EventCount: 10000)",
+            "value": 3530196.4,
+            "unit": "ns",
+            "range": "± 95391.07969983357"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ProjectionThroughputBenchmark.ProjectEvents(EventCount: 10)",
+            "value": 79774972.1,
+            "unit": "ns",
+            "range": "± 3614313.2774064178"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ProjectionThroughputBenchmark.ProjectEvents(EventCount: 100)",
+            "value": 401592254.1,
+            "unit": "ns",
+            "range": "± 38466566.64485192"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ProjectionThroughputBenchmark.ProjectEvents(EventCount: 1000)",
+            "value": 2892479184.2,
+            "unit": "ns",
+            "range": "± 502076603.9741598"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReactorThroughputBenchmark.ReactToEvents(EventCount: 10)",
+            "value": 78776679.7,
+            "unit": "ns",
+            "range": "± 2581777.251423568"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReactorThroughputBenchmark.ReactToEvents(EventCount: 100)",
+            "value": 265365989.33333334,
+            "unit": "ns",
+            "range": "± 5461849.536479881"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReactorThroughputBenchmark.ReactToEvents(EventCount: 1000)",
+            "value": 2055919418.375,
+            "unit": "ns",
+            "range": "± 72159585.22731161"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReducerThroughputBenchmark.ReduceEvents(EventCount: 10)",
+            "value": 73077769.2,
+            "unit": "ns",
+            "range": "± 2790285.6516586174"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReducerThroughputBenchmark.ReduceEvents(EventCount: 100)",
+            "value": 271725265.125,
+            "unit": "ns",
+            "range": "± 4512558.755356352"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.ReducerThroughputBenchmark.ReduceEvents(EventCount: 1000)",
+            "value": 1880578896.7,
+            "unit": "ns",
+            "range": "± 225337224.52171186"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"CompositeDecimal\")",
+            "value": 424.96825284428064,
+            "unit": "ns",
+            "range": "± 8.837533643022908"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"CompositeDecimal\")",
+            "value": 1249.6294006620135,
+            "unit": "ns",
+            "range": "± 5.596997343763111"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"CompositeDecimal\")",
+            "value": 92184.48322753907,
+            "unit": "ns",
+            "range": "± 720.9948249098044"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"CompositeDecimal\")",
+            "value": 1600932.1869791667,
+            "unit": "ns",
+            "range": "± 6179.401586781574"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"CompositeStrings\")",
+            "value": 301.61115169525146,
+            "unit": "ns",
+            "range": "± 0.857268438809625"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"CompositeStrings\")",
+            "value": 333.28701271329606,
+            "unit": "ns",
+            "range": "± 1.8868968072513523"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"CompositeStrings\")",
+            "value": 97821.26783970425,
+            "unit": "ns",
+            "range": "± 739.9130789099962"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"CompositeStrings\")",
+            "value": 112992.87998046874,
+            "unit": "ns",
+            "range": "± 675.6067084088107"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"Decimal\")",
+            "value": 38.92554346578462,
+            "unit": "ns",
+            "range": "± 0.10477300004363893"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"Decimal\")",
+            "value": 909.1348252296448,
+            "unit": "ns",
+            "range": "± 4.847670289269619"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"Decimal\")",
+            "value": 30971.20329938616,
+            "unit": "ns",
+            "range": "± 187.0527249400625"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"Decimal\")",
+            "value": 1187883.9196614583,
+            "unit": "ns",
+            "range": "± 6177.678470510551"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"Guid\")",
+            "value": 85.98600259849003,
+            "unit": "ns",
+            "range": "± 0.17218370983713605"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"Guid\")",
+            "value": 89.22338725839343,
+            "unit": "ns",
+            "range": "± 0.20954352919046865"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"Guid\")",
+            "value": 49311.38777378627,
+            "unit": "ns",
+            "range": "± 176.90415240901854"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"Guid\")",
+            "value": 50693.85107421875,
+            "unit": "ns",
+            "range": "± 334.73619145371"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"Int64\")",
+            "value": 2.7658648169957676,
+            "unit": "ns",
+            "range": "± 0.0010513603589365332"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"Int64\")",
+            "value": 3.824943263615881,
+            "unit": "ns",
+            "range": "± 0.006423530881502849"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"Int64\")",
+            "value": 30268.79852060171,
+            "unit": "ns",
+            "range": "± 172.4243439378985"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"Int64\")",
+            "value": 34490.79624430338,
+            "unit": "ns",
+            "range": "± 226.73838215858248"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.Old(KeyKind: \"String\")",
+            "value": 1.4000457317701407,
+            "unit": "ns",
+            "range": "± 0.0015260613510471113"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.New(KeyKind: \"String\")",
+            "value": 4.00537817577521,
+            "unit": "ns",
+            "range": "± 0.03512193240333354"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupOld(KeyKind: \"String\")",
+            "value": 61681.203072684155,
+            "unit": "ns",
+            "range": "± 454.9291519333676"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.SinkCacheKeyBenchmark.PrefetchGroupNew(KeyKind: \"String\")",
+            "value": 59536.71865234375,
+            "unit": "ns",
+            "range": "± 308.46593231874067"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionCold(StreamLength: 10)",
+            "value": 9896113.5,
+            "unit": "ns",
+            "range": "± 380330.5522047017"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarm(StreamLength: 10)",
+            "value": 8315893.25,
+            "unit": "ns",
+            "range": "± 934695.1642413959"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOwnAppend(StreamLength: 10)",
+            "value": 16422867.75,
+            "unit": "ns",
+            "range": "± 445248.2447619343"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOtherAppend(StreamLength: 10)",
+            "value": 9569241,
+            "unit": "ns",
+            "range": "± 724222.2173925624"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ReducerRead(StreamLength: 10)",
+            "value": 5785962.6,
+            "unit": "ns",
+            "range": "± 161114.78372048915"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionCold(StreamLength: 100)",
+            "value": 16276975.4,
+            "unit": "ns",
+            "range": "± 520034.2750533853"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarm(StreamLength: 100)",
+            "value": 18774934.2,
+            "unit": "ns",
+            "range": "± 519379.71183970984"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOwnAppend(StreamLength: 100)",
+            "value": 28669660.4,
+            "unit": "ns",
+            "range": "± 933608.4546274204"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOtherAppend(StreamLength: 100)",
+            "value": 19806879.6,
+            "unit": "ns",
+            "range": "± 467646.650426687"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ReducerRead(StreamLength: 100)",
+            "value": 18381415,
+            "unit": "ns",
+            "range": "± 873505.0685751629"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionCold(StreamLength: 1000)",
+            "value": 47772211,
+            "unit": "ns",
+            "range": "± 3352690.379643041"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarm(StreamLength: 1000)",
+            "value": 47382394,
+            "unit": "ns",
+            "range": "± 4416237.117432158"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOwnAppend(StreamLength: 1000)",
+            "value": 61163556,
+            "unit": "ns",
+            "range": "± 1631092.515922789"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOtherAppend(StreamLength: 1000)",
+            "value": 61761241,
+            "unit": "ns",
+            "range": "± 7069625.320725173"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ReducerRead(StreamLength: 1000)",
+            "value": 60990906.4,
+            "unit": "ns",
+            "range": "± 9726752.279500661"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionCold(StreamLength: 10000)",
+            "value": 405608452,
+            "unit": "ns",
+            "range": "± 3092962.521904956"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarm(StreamLength: 10000)",
+            "value": 392934025.6,
+            "unit": "ns",
+            "range": "± 6453594.869783453"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOwnAppend(StreamLength: 10000)",
+            "value": 407432506.8,
+            "unit": "ns",
+            "range": "± 10652443.895012436"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ProjectionWarmAfterOtherAppend(StreamLength: 10000)",
+            "value": 404998193.2,
+            "unit": "ns",
+            "range": "± 4223745.770990331"
+          },
+          {
+            "name": "Cratis.Chronicle.Benchmarks.StronglyConsistentPerKeyReadBenchmark.ReducerRead(StreamLength: 10000)",
+            "value": 611925001.6,
+            "unit": "ns",
+            "range": "± 39222556.50943213"
           }
         ]
       }
